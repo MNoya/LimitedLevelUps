@@ -4,7 +4,14 @@
 // fetch logic, fixtures, or supabase. Wired through TanStack Query so caching
 // keys, stale-time, and idle prefetch sit in one place.
 
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
 import {
@@ -84,6 +91,7 @@ import { fetchYouTubeVideos, overlayLiveMedia, toVideoEpisode, type YouTubeVideo
 import { assignEpisodeSlugs, type Episode } from "./episodes";
 import { setReviewMentionKey, type SetReviewMention, type TranscriptSegment } from "./transcript";
 import type { P0P1BallotRow, P0P1Pick, SlotKey } from "../types/p0p1";
+import type { PlayerDraftEvent } from "../types/leaderboard";
 import type { FantasyDemo, FantasyOwnBracketPick } from "../types/fantasy";
 import type { FeaturedContest } from "./p0p1Slots";
 import { resolveContestByCode, resolveFeaturedContest } from "./p0p1Slots";
@@ -417,6 +425,26 @@ export function useLifetimeStats(
     queryFn: () => fetchLifetimeStats(slug!, formatFilter, colorsFilter, seasonStart, seasonEndExclusive),
     enabled: !!slug && enabled,
     staleTime: THIRTY_MINUTES,
+  });
+}
+
+export function useYearDraftEvents(slug: string | undefined, year: number) {
+  return useQuery({
+    queryKey: ["year-events", slug, year],
+    queryFn: () => fetchYearDraftEvents(slug!, year),
+    enabled: !!slug,
+    staleTime: THIRTY_MINUTES,
+  });
+}
+
+export function usePlayerProfiles(slug: string | undefined, setCodes: string[]) {
+  return useQueries({
+    queries: setCodes.map((setCode) => ({
+      queryKey: ["player-profile", slug, setCode],
+      queryFn: () => fetchPlayerProfile(slug!, setCode),
+      enabled: !!slug,
+      staleTime: THIRTY_MINUTES,
+    })),
   });
 }
 
@@ -957,4 +985,18 @@ export function useP0P1Ratings(setCode: string) {
     queryFn: () => fetchP0P1Ratings(setCode),
     staleTime: 60 * 1000,
   });
+}
+
+async function fetchYearDraftEvents(slug: string, year: number): Promise<PlayerDraftEvent[]> {
+  const pageSize = 1000;
+  const start = `${year}-01-01`;
+  const endExclusive = `${year + 1}-01-01`;
+  const events: PlayerDraftEvent[] = [];
+  for (;;) {
+    const page = await fetchLifetimeDraftEvents(slug, events.length, pageSize, "ALL", "ALL", start, endExclusive);
+    events.push(...page);
+    if (page.length < pageSize) {
+      return events;
+    }
+  }
 }

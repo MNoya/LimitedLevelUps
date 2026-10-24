@@ -263,7 +263,47 @@ button {
   50% { transform: scaleY(1); }
 }
 
+.wrapped-story .w-rise { animation: wRise 700ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.wrapped-story .w-pop { animation: wPop 650ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards; }
+.wrapped-story .w-spin-in { animation: wSpinIn 1100ms cubic-bezier(0.2, 0.9, 0.2, 1) backwards; }
+.wrapped-story .w-grow-x { transform-origin: left; animation: wGrowX 900ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.wrapped-story .w-grow-y { transform-box: fill-box; transform-origin: bottom; animation: wGrowY 700ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.wrapped-story .w-draw { animation: wDraw 1800ms cubic-bezier(0.5, 0, 0.3, 1) backwards; }
+.wrapped-story .w-fade { animation: wFade 900ms ease-out backwards; }
+.wrapped-story .w-cell { animation: wCell 380ms cubic-bezier(0.3, 1.6, 0.5, 1) backwards; }
+.wrapped-story .w-fall { animation: wFall linear infinite; }
+.wrapped-story .w-ring { animation: wRing 2400ms ease-out infinite; }
+.wrapped-story .w-blob { animation: wDrift 14s ease-in-out infinite alternate; transition: background-color 1200ms ease; }
+.wrapped-story .w-hint { animation: wHint 1600ms ease-in-out infinite; }
+.wrapped-progress { animation-name: wProgress; animation-timing-function: linear; animation-fill-mode: forwards; }
+
+@keyframes wRise { from { opacity: 0; transform: translateY(28px); filter: blur(6px); } }
+@keyframes wPop { 0% { opacity: 0; transform: scale(0.3); } 60% { opacity: 1; transform: scale(1.08); } }
+@keyframes wSpinIn { from { opacity: 0; transform: rotate(-200deg) scale(0.2); filter: blur(10px); } }
+@keyframes wGrowX { from { transform: scaleX(0); } }
+@keyframes wGrowY { from { transform: scaleY(0); } }
+@keyframes wDraw { from { stroke-dashoffset: 1; } }
+@keyframes wFade { from { opacity: 0; } }
+@keyframes wCell { from { opacity: 0; transform: scale(0); } }
+@keyframes wFall {
+  from { transform: translateY(-15vh) rotate(0deg); }
+  to { transform: translateY(115vh) rotate(var(--w-spin, 360deg)); }
+}
+@keyframes wRing { from { opacity: 0.7; transform: scale(0.8); } to { opacity: 0; transform: scale(1.9); } }
+@keyframes wDrift {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(var(--w-dx, 40px), var(--w-dy, -30px)) scale(1.15); }
+  100% { transform: translate(calc(var(--w-dx, 40px) * -0.6), calc(var(--w-dy, -30px) * -0.8)) scale(0.95); }
+}
+@keyframes wHint { 0%, 100% { opacity: 0.45; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-4px); } }
+@keyframes wProgress { from { width: 0%; } to { width: 100%; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .wrapped-story *:not(.wrapped-progress) {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
   .draft-game * {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;

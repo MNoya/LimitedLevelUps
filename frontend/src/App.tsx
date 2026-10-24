@@ -35,6 +35,7 @@ import { TrophyMageLabPage } from "./pages/TrophyMageLabPage";
 import { WheelOfFortunePage } from "./pages/WheelOfFortunePage";
 import { WheelQuickPage } from "./pages/WheelQuickPage";
 import { BannerLab } from "./pages/BannerLab";
+import { WrappedPage } from "./pages/WrappedPage";
 import { preloadGuildLogos } from "./data/guild-art";
 
 // Browser routes. The leaderboard is one section of the site, mounted at the
@@ -117,6 +118,8 @@ export function App() {
         <Route path="/trophy-mage/:play" element={<TrophyMageLabPage />} />
 
         <Route path="/banner" element={<BannerLab />} />
+        <Route path="/wrapped/:slug" element={<WrappedPage />} />
+        <Route path="/wrapped/:slug/:year" element={<WrappedPage />} />
 
         {/* Legacy archetype routes redirect to the leaderboard — the archetype
           picker now lives there inline. */}
