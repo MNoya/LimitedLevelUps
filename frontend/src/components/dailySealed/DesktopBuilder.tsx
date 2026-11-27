@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
 import { ChartPie, Check, Copy, Hammer, RotateCcw, Share2, Undo2 } from "lucide-react";
 import { useCopyFeedback } from "../CopyTextButton";
@@ -40,7 +40,7 @@ export const DesktopBuilder = ({ view }: { view: BuilderView }) => {
     ...builder.layout.deck.map((row) => row.length),
   );
   const fittedWidth = fittedCardWidth(useWidth(paneRef) - (hiddenOpen ? hiddenWidth : 0), widestRow);
-  const zoom = useBoardZoom(paneRef);
+  const zoom = useBoardZoom(paneRef, mode === "build");
   const { dragging, ghost, overZone, cardWidth, contextProps } = usePileDrag(
     builder,
     Math.round(fittedWidth * zoom.scale),
@@ -333,7 +333,7 @@ const ZOOM_STEPS = [0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5];
 
 type BoardZoom = ReturnType<typeof useBoardZoom>;
 
-const useBoardZoom = (boardRef: RefObject<HTMLElement | null>) => {
+const useBoardZoom = (boardRef: RefObject<HTMLElement | null>, keysActive: boolean) => {
   const [stored, setStored] = usePreference<string>(ZOOM_KEY, "1");
   const scale = ZOOM_STEPS.includes(Number(stored)) ? Number(stored) : 1;
   const position = ZOOM_STEPS.indexOf(scale);
@@ -343,15 +343,44 @@ const useBoardZoom = (boardRef: RefObject<HTMLElement | null>) => {
       setStored(String(next));
     }
   };
+  const fit = () => setStored("1");
   useCtrlWheelZoom(boardRef, step);
+  useCtrlKeyZoom(keysActive, step, fit);
   return {
     scale,
     fitting: scale === 1,
     canShrink: position > 0,
     canGrow: position < ZOOM_STEPS.length - 1,
     step,
-    fit: () => setStored("1"),
+    fit,
   };
+};
+
+const useCtrlKeyZoom = (active: boolean, step: (dir: 1 | -1) => void, fit: () => void) => {
+  const handlers = useRef({ step, fit });
+  handlers.current = { step, fit };
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+        return;
+      }
+      if (event.key === "+" || event.key === "=") {
+        handlers.current.step(1);
+      } else if (event.key === "-") {
+        handlers.current.step(-1);
+      } else if (event.key === "0") {
+        handlers.current.fit();
+      } else {
+        return;
+      }
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
 };
 
 const BoardZoomControl = ({ zoom }: { zoom: BoardZoom }) => (
