@@ -165,13 +165,19 @@ const useBuilderView = (pool: DailySealedPool, isMobile: boolean, [chosenScreen,
     setChosenScreen(choice);
     rememberScreen(choice);
   };
-  const { user, signIn } = useAuth();
+  const { user, loading: authLoading, signIn } = useAuth();
   const isToday = pool.day === servingDay();
   const screen = chosenScreen?.day === pool.day ? chosenScreen : startingScreen(pool.day, isToday);
-  const { data: ownBuild, isSuccess: ownBuildLoaded } = useOwnDailySealedBuild(pool.day, !!user);
+  const {
+    data: ownBuild,
+    isSuccess: ownBuildLoaded,
+    isPending: ownBuildPending,
+  } = useOwnDailySealedBuild(pool.day, !!user);
+  const awaitingOwnBuild = authLoading || (!!user && ownBuildPending);
   const builder = useBuilder(pool.cards, `daily-sealed:v2:${pool.day}`, ownBuild);
   const submitted = !!ownBuild;
   const resultsAvailable = submitted || !isToday;
+  const resultsShown = resultsAvailable || (awaitingOwnBuild && screen.breakdown);
   const { data: builds, isPending: buildsPending } = useDailySealedBuilds(pool.day, resultsAvailable);
   const { data: days } = useDailySealedDays();
   const { data: sets } = useSets();
@@ -280,8 +286,8 @@ const useBuilderView = (pool: DailySealedPool, isMobile: boolean, [chosenScreen,
     basicCardsOf: (basics: Basics) => basicEntries(basics, basicArt.images, pool.setCode),
     notice,
     submits,
-    results: { available: resultsAvailable, builds: builds ?? [], loading: buildsPending },
-    showingBreakdown: resultsAvailable && screen.breakdown,
+    results: { available: resultsShown, builds: builds ?? [], loading: buildsPending },
+    showingBreakdown: resultsShown && screen.breakdown,
     phoneTab: screen.phoneTab,
     showBreakdown: () => chooseScreen({ ...screen, breakdown: true }),
     showBuild: (phoneTab: PhoneTab = screen.phoneTab) => {
