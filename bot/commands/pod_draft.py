@@ -30,6 +30,7 @@ from bot.services.pod_active import (
     set_rsvp_roster_hook,
 )
 from bot.services.pod_draft_manager import (
+    POD_START_MIN_PLAYERS,
     cancel_pod_event,
     post_format_vote,
     set_event_cards_per_pack,
@@ -121,7 +122,6 @@ MSG_NO_VOICE_CHANNEL = "No pod voice channel is set up here"
 YES_EMOJI = "✅"
 MAYBE_EMOJI = "🤷"
 CHAMPIONSHIP_CUT = 8
-MANUAL_READY_MIN_PLAYERS = 2
 SEEDING_YES_HEADER = f"**{YES_EMOJI} Yes ("
 SEEDING_MAYBE_HEADER = f"**{MAYBE_EMOJI} Maybe ("
 
@@ -158,7 +158,7 @@ class PodDraft(commands.Cog):
         log.info(f"ready-check: {interaction.user} in thread {interaction.channel_id}")
         actor = actor_label(interaction)
         if await guard_ready_check(
-            interaction, manager, thread, initiated_by=actor, min_players=MANUAL_READY_MIN_PLAYERS,
+            interaction, manager, thread, initiated_by=actor, min_players=POD_START_MIN_PLAYERS,
         ):
             return
         await interaction.response.defer(thinking=False)

@@ -36,8 +36,10 @@ from bot.commands.messages import (
     MSG_MOCK_COMPLETE,
     MSG_MOCK_COMPLETE_CHANNEL,
     MSG_POD_CLOSED_IDLE,
+    MSG_POD_ODD_ROSTER,
     MSG_POD_RESTARTED,
     MSG_POD_RESTARTING,
+    MSG_POD_TOO_FEW_PLAYERS,
     MSG_RIDER_SEATS_OPEN,
 )
 from bot.config import settings
@@ -167,7 +169,7 @@ _LOBBY_FULL_THRESHOLD = 8
 _LOBBY_FULL_PROMPT_DELAY_S = 10
 RIDER_WINDOW_S = 120
 _RESTART_SETTLE_S = 2.5
-_RESTART_READY_MIN_PLAYERS = 2
+POD_START_MIN_PLAYERS = 4
 _DISCONNECT_BLIP_S = 5
 _DISCONNECT_GRACE_S = 120
 DRAFTMANCER_DEFAULT_NAME = "Player_"
@@ -1065,18 +1067,24 @@ class PodDraftManager:
         return self.ready_discord_ids | self.ready_socket_ids
 
     def ready_check_blocker(self) -> str | None:
-        """The hard guards that stop a ready check outright, shared by the lobby button's pre-check and
-        initiate_ready_check so they can't drift. None means the check may run. A roster that is short, odd,
-        or holding unrecognized seats does not block here: guard_ready_check confirms those with the
-        initiator, so a pod that needs an unusual start is never left with Force Start as its only way in.
-        A running check is not a blocker either: pressing it again re-arms, which is how a pause clears."""
+        """Hard guards that stop a ready check outright; guard_ready_check confirms milder roster oddities"""
         if not self.sio.connected:
             return "Draftmancer session is not connected"
         if self.drafting or self.draft_complete:
             return "The draft has already started"
         if not self.player_session_users():
             return "Nobody in the Draftmancer lobby yet!\nJoin and wait for the table to fill before Ready Check"
-        return None
+        return self.short_roster_refusal()
+
+    def short_roster_refusal(self) -> str | None:
+        if not self._roster_rules_apply():
+            return None
+        if len(self.player_session_users()) >= POD_START_MIN_PLAYERS:
+            return None
+        return MSG_POD_TOO_FEW_PLAYERS.format(minimum=POD_START_MIN_PLAYERS)
+
+    def _roster_rules_apply(self) -> bool:
+        return self.kind != "mock" and settings.is_production
 
     def ready_check_floor(self, min_players: int | None = None) -> int:
         """Roster size below which a ready check warns and asks the initiator to confirm. `/pod-ready` passes
@@ -2369,6 +2377,9 @@ class PodDraftManager:
             return "Draft is already complete"
         if self.drafting:
             return "Draft is already in progress"
+        short_roster = self.short_roster_refusal()
+        if short_roster is not None:
+            return short_roster
         self._cancel_ready_timeout()
         self.ready_check_active = False
         self._clear_ready_answers()
@@ -2633,7 +2644,7 @@ class PodDraftManager:
         await self._mark_socket_status("connected")
         notify_card_phase(self.bot, self.event_id)
         await self.refresh_lobby_now()
-        if self.ready_check_needs_confirm([], min_players=_RESTART_READY_MIN_PLAYERS):
+        if self.ready_check_needs_confirm([], min_players=POD_START_MIN_PLAYERS):
             skip_reason = "roster is short or odd, and a restart has nobody to confirm with"
         else:
             skip_reason = await self.initiate_ready_check(thread, initiated_by=initiated_by)
@@ -2650,8 +2661,9 @@ class PodDraftManager:
         """Send the table into the draft. `_draft_start_in_flight` covers the second the seating re-push and
         the startDraft ack take, where the check is closed and `drafting` is not yet set: a lobby broadcast
         landing there rendered a pod with no check and no draft, which the cards read as a stopped check."""
-        if self._odd_roster_blocks_start():
-            await self._refuse_odd_roster_start(post=post)
+        refusal = self._roster_start_refusal()
+        if refusal is not None:
+            await self._refuse_start(refusal, post=post)
             return
         self._draft_start_in_flight = True
         try:
@@ -2715,27 +2727,24 @@ class PodDraftManager:
                     self.bot, self.event_id, player_count=seated, thread_url=thread.jump_url,
                 )
 
-    def _odd_roster_blocks_start(self) -> bool:
-        """Whether an odd roster must stop this draft. A mock plays no rounds, so it drafts happily at seven,
-        and the bench pads its tables with bots."""
-        if self.kind == "mock" or not settings.is_production:
-            return False
-        return len(self.player_session_users()) % 2 != 0
+    def _roster_start_refusal(self) -> str | None:
+        """Rechecked at the emit because a ready check can complete after someone leaves"""
+        short_roster = self.short_roster_refusal()
+        if short_roster is not None:
+            return short_roster
+        seated = len(self.player_session_users())
+        if self._roster_rules_apply() and seated % 2 != 0:
+            return MSG_POD_ODD_ROSTER.format(count=seated)
+        return None
 
-    async def _refuse_odd_roster_start(self, *, post: CardPoster | None = None) -> None:
-        """Every pairing mode needs an even table, and a ready check can complete after someone leaves.
-        Refusing before the emit keeps the lobby open instead of stranding a fully drafted pod at the endDraft
-        pairing error."""
+    async def _refuse_start(self, refusal: str, *, post: CardPoster | None = None) -> None:
         count = len(self.player_session_users())
-        log.warning(f"[DRAFT] start_refused_odd_roster event={self.event_id} players={count}")
+        log.warning(f"[DRAFT] start_refused event={self.event_id} players={count} reason={refusal!r}")
         thread = await self._fetch_thread()
         if thread is None:
             return
         try:
-            await (post or thread.send)(
-                content=f"⚠️ Pairings need an even number of players, but {count} are seated. "
-                        "The draft won't start until the roster is evened out"
-            )
+            await (post or thread.send)(content=f"⚠️ {refusal}")
         except Exception:
             log.warning("[DRAFT] start_refused.thread_post_error", exc_info=True)
 

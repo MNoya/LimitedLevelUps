@@ -415,6 +415,25 @@ def test_empty_lobby_is_still_a_hard_block():
     assert mgr.ready_check_blocker() is not None
 
 
+def test_a_community_pod_below_four_players_cannot_start(monkeypatch):
+    monkeypatch.setattr(pod_draft_manager.settings, "discord_guild_id", PRODUCTION_GUILD_ID)
+    cases = [
+        ("pod", 3, True),
+        ("pod", 4, False),
+        ("mock", 2, False),
+    ]
+
+    for kind, seated, refused in cases:
+        mgr = _setup_manager([str(i) for i in range(seated)])
+        mgr.kind = kind
+
+        blocker = mgr.ready_check_blocker()
+
+        assert (blocker is not None) is refused
+        if refused:
+            assert asyncio.run(mgr.force_start()) is not None
+
+
 def test_roster_hold_detail_pluralizes_and_covers_both_directions():
     assert "`Ada`" in roster_hold_detail(["Ada"], [])
     assert "2 players" in roster_hold_detail([], ["Ada", "Bo"])
