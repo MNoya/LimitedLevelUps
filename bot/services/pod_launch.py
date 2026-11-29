@@ -2212,12 +2212,15 @@ async def open_ondemand_lobby(
     else:
         body = build_lobby_open_body(draftmancer_url, " ".join(mentions))
     try:
-        await thread.send(
+        link_message = await thread.send(
             body, view=build_join_view(session_id),
             allowed_mentions=discord.AllowedMentions(users=True),
         )
     except discord.HTTPException:
         log.warning(f"open_ondemand_lobby: could not post in thread {thread_id}", exc_info=True)
+    else:
+        if manager is not None:
+            manager.lobby_link_message = link_message
 
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
@@ -2467,6 +2470,31 @@ def has_held(event_id: str) -> bool:
     """Whether this pod ever held, which is what says its card should carry the organizer controls at
     all. Whether they are live is `is_holding`."""
     return event_id in _holding
+
+
+async def close_lobby_for_new_time(bot: commands.Bot, event_id: str, new_time: datetime) -> None:
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    if manager is not None and (manager.drafting or manager.draft_complete):
+        return
+    if datetime.now(timezone.utc) >= new_time - timedelta(minutes=REMINDER_LEAD_MIN):
+        if manager is not None:
+            manager.scheduled_start = new_time
+        return
+    cancel_release(bot, event_id)
+    forget_hold(event_id)
+    if manager is not None:
+        await manager.abandon_session()
+        await asyncio.to_thread(_mint_fresh_session_sync, event_id)
+    await asyncio.to_thread(_rewind_to_pending_sync, event_id)
+
+
+def _rewind_to_pending_sync(event_id: str) -> None:
+    with SessionLocal() as session:
+        event = session.get(PodDraftEvent, event_id)
+        if event is None or event.socket_status in ("draft_done", "complete"):
+            return
+        event.socket_status = "pending"
+        session.commit()
 
 
 def cancel_release(bot: commands.Bot, event_id: str) -> None:

@@ -397,6 +397,7 @@ class PodDraftManager:
         self.team_voice_rooms: list["discord.VoiceChannel"] = []
         self._ready_check_started_at = 0.0
         self.lobby_status_message: object | None = None
+        self.lobby_link_message: object | None = None
         self._repost_lobby_card = False
         self.ready_check_progress_message: object | None = None
         self._lobby_post_lock = asyncio.Lock()
@@ -547,13 +548,15 @@ class PodDraftManager:
         out, so the flag goes up first and any card already posted comes down."""
         self.abandoned = True
         await self.disconnect_safely()
-        card, self.lobby_status_message = self.lobby_status_message, None
-        if card is None:
-            return
-        try:
-            await card.delete()
-        except discord.HTTPException:
-            log.warning(f"could not delete the lobby card of abandoned {self.session_id}", exc_info=True)
+        posts = (self.lobby_status_message, self.lobby_link_message)
+        self.lobby_status_message = self.lobby_link_message = None
+        for post in posts:
+            if post is None:
+                continue
+            try:
+                await post.delete()
+            except discord.HTTPException:
+                log.warning(f"could not delete a lobby post of abandoned {self.session_id}", exc_info=True)
 
     async def _on_connect(self) -> None:
         log.info(f"[LIFECYCLE] socket_connect event={self.event_id} sid={self.session_id}")

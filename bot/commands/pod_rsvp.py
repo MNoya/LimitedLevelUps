@@ -1614,6 +1614,7 @@ async def reschedule_event(
     if new_time is None:
         return MSG_BAD_TIME
     await asyncio.to_thread(_apply_new_time, event_id, new_time)
+    await pod_launch.close_lobby_for_new_time(bot, event_id, new_time)
     pod_launch.arm_scheduled_pod_jobs(bot, event_id, new_time, created_at)
     yes_roster, maybe_roster = await asyncio.gather(
         asyncio.to_thread(pod_launch.roster_for_event_sync, event_id),
@@ -1621,7 +1622,7 @@ async def reschedule_event(
     )
     mention_block = _reschedule_mentions(yes_roster, maybe_roster)
     actor_name = _actor_display_name(guild, actor_id)
-    asyncio.create_task(_update_native_event(guild, native_event_id, new_time))
+    asyncio.create_task(_update_native_event(guild, event_id, native_event_id, new_time))
     await asyncio.gather(
         _edit_scheduled_card(bot, event_id, name, new_time),
         _refresh_live_messages(bot, event_id),
@@ -1928,16 +1929,41 @@ async def _rename_native_event(
 
 
 async def _update_native_event(
-    guild: discord.Guild | None, native_event_id: str | None, new_time: datetime,
+    guild: discord.Guild | None, event_id: str, native_event_id: str | None, new_time: datetime,
 ) -> None:
     if guild is None or native_event_id is None:
         return
+    start_time, end_time = native_event_window(new_time)
     try:
         native = await guild.fetch_scheduled_event(int(native_event_id))
-        start_time, end_time = native_event_window(new_time)
-        await native.edit(start_time=start_time, end_time=end_time)
+        if native.status is discord.EventStatus.scheduled:
+            await native.edit(start_time=start_time, end_time=end_time)
+            return
+        replacement = await guild.create_scheduled_event(
+            name=native.name,
+            start_time=start_time,
+            end_time=end_time,
+            entity_type=discord.EntityType.external,
+            privacy_level=discord.PrivacyLevel.guild_only,
+            location=native.location,
+            description=native.description or "",
+        )
     except discord.HTTPException:
         log.warning(f"postpone: could not move native event {native_event_id}", exc_info=True)
+        return
+    await asyncio.to_thread(_store_native_event_id, event_id, str(replacement.id))
+    try:
+        await native.delete()
+    except discord.HTTPException:
+        log.warning(f"postpone: could not delete started native event {native_event_id}", exc_info=True)
+
+
+def _store_native_event_id(event_id: str, native_event_id: str) -> None:
+    with SessionLocal() as session:
+        event = session.get(PodDraftEvent, event_id)
+        if event is not None:
+            event.discord_scheduled_event_id = native_event_id
+            session.commit()
 
 
 async def _refresh_live_messages(bot: commands.Bot, event_id: str) -> None:
