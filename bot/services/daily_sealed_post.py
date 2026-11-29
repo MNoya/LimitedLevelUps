@@ -18,9 +18,10 @@ TOP_PAIRS = 3
 
 MSG_HEADER = "### {set_code} #{number} {role}"
 MSG_BUILD_LINK = "[**Build today's pool**]({url}) {llu}"
-MSG_YESTERDAY = "[**Yesterday**]({url}) {event} {record} {colors}"
-MSG_BUILDS = "👷 [**Builds**]({url}): {pairs}"
+MSG_YESTERDAY = "[**Yesterday's original build**]({url}) {event} {record} {colors}"
+MSG_BUILDS = "👷 [**Yesterday's builds**]({url}): {pairs}"
 BREAKDOWN_ANCHOR = "on-color"
+ORIGINAL_BUILD_ANCHOR = "original"
 PAIR_SEPARATOR = "    "
 SEALED_EVENT_NAMES = {
     "Sealed": "Sealed",
@@ -106,7 +107,9 @@ def yesterday_lines(summary: PoolSummary) -> list[str]:
     if summary.colors:
         event = SEALED_EVENT_NAMES.get(summary.event_format, summary.event_format)
         record = f"{summary.wins}-{summary.losses}"
-        lines.append(MSG_YESTERDAY.format(url=url, event=event, record=record, colors=color_glyph(summary.colors)))
+        original_url = f"{url}#{ORIGINAL_BUILD_ANCHOR}"
+        colors = color_glyph(summary.colors)
+        lines.append(MSG_YESTERDAY.format(url=original_url, event=event, record=record, colors=colors))
     if summary.pair_counts:
         pairs = PAIR_SEPARATOR.join(f"{color_glyph(pair)} {count}" for pair, count in summary.pair_counts)
         lines.append(MSG_BUILDS.format(url=f"{url}#{BREAKDOWN_ANCHOR}", pairs=pairs))

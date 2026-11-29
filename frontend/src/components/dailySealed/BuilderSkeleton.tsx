@@ -22,7 +22,13 @@ const BREAKDOWN_PILE_SIZES = [9, 7, 5, 4, 3];
 const PAIR_ROWS = 5;
 const PHONE_GRID_CARDS = 9;
 
-export const DesktopBuilderSkeleton = ({ resting = false }: { resting?: boolean }) => {
+export const DesktopBuilderSkeleton = ({
+  resting = false,
+  breakdown = false,
+}: {
+  resting?: boolean;
+  breakdown?: boolean;
+}) => {
   const dimmed = useDimmed(resting);
   const { data: sets } = useSets();
   const activeSet = sets?.find((set) => set.isActive);
@@ -47,75 +53,89 @@ export const DesktopBuilderSkeleton = ({ resting = false }: { resting?: boolean 
           </>
         )}
         <div className="ml-auto flex items-center gap-1.5 [&>*]:h-9">
-          <PreviewButton icon={<Undo2 size={15} />} label="Undo" />
-          <PreviewButton icon={<RotateCcw size={15} />} label="Reset" />
-          <DeckCount size={0} />
+          <PreviewButton icon={<Undo2 size={15} />} label="Undo" hidden={breakdown} />
+          <PreviewButton icon={<RotateCcw size={15} />} label="Reset" hidden={breakdown} />
+          <span className={cn("flex", breakdown && "invisible")}>
+            <DeckCount size={0} />
+          </span>
           <PreviewButton icon={<Copy size={15} />} label="Copy Link" />
           <PreviewButton icon={<Share2 size={15} />} label="Share" />
-          <span className="flex !h-10 items-center gap-2 rounded bg-surface2 px-4 font-display text-[14px] tracking-[0.14em] text-muted">
-            <Check size={16} strokeWidth={2.5} />
-            SUBMIT
-          </span>
+          {!breakdown && (
+            <span className="flex !h-10 items-center gap-2 rounded bg-surface2 px-4 font-display text-[14px] tracking-[0.14em] text-muted">
+              <Check size={16} strokeWidth={2.5} />
+              SUBMIT
+            </span>
+          )}
         </div>
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[max-content_minmax(0,1fr)]">
-        <div className={cn("flex min-h-0 flex-col overflow-hidden border-r border-border", SIDEBAR_WIDTH_CLASS)}>
-          <Panel title="FILTERS">
-            <PoolFilterBar
-              setCode={ACTIVE_SET_CODE}
-              cards={[]}
-              filters={NO_FILTERS}
-              onChange={() => undefined}
-              ratings={false}
-              onToggleRatings={() => undefined}
-              ratingsAvailable
-            />
-          </Panel>
-          <Panel title="BASIC LANDS">
-            <BasicsGrid basics={EMPTY_BASICS} />
-          </Panel>
-          <Panel title="DECK">
-            <DeckStats deck={[]} basics={EMPTY_BASICS} />
-          </Panel>
-        </div>
-        <div className="grid min-h-0 grid-rows-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Pane
-            zone="side"
-            title={<h2 className="font-display text-[15px] tracking-[0.18em]">SIDEBOARD</h2>}
-            count={null}
-            controls={<SortPreview />}
-            extra={<HiddenToggle count={0} open={false} onToggle={() => undefined} hovered={false} />}
-          >
-            <PileRow sizes={SIDE_PILE_SIZES} />
-          </Pane>
-          <Pane
-            zone="deck"
-            title={<h2 className="font-display text-[15px] tracking-[0.18em]">DECK</h2>}
-            count={null}
-            controls={<SortPreview />}
-            extra={
-              <SwitchToggle
-                label="SEPARATE NONCREATURES"
-                on={false}
-                onToggle={() => undefined}
-                ariaLabel="Separate noncreatures"
-                tooltip="Show noncreatures in a second row"
+      {breakdown ? (
+        <DesktopBreakdownSkeleton />
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-[max-content_minmax(0,1fr)]">
+          <div className={cn("flex min-h-0 flex-col overflow-hidden border-r border-border", SIDEBAR_WIDTH_CLASS)}>
+            <Panel title="FILTERS">
+              <PoolFilterBar
+                setCode={ACTIVE_SET_CODE}
+                cards={[]}
+                filters={NO_FILTERS}
+                onChange={() => undefined}
+                ratings={false}
+                onToggleRatings={() => undefined}
+                ratingsAvailable
               />
-            }
-          >
-            <PileRow sizes={DECK_PILE_SIZES} />
-          </Pane>
+            </Panel>
+            <Panel title="BASIC LANDS">
+              <BasicsGrid basics={EMPTY_BASICS} />
+            </Panel>
+            <Panel title="DECK">
+              <DeckStats deck={[]} basics={EMPTY_BASICS} />
+            </Panel>
+          </div>
+          <div className="grid min-h-0 grid-rows-[minmax(0,3fr)_minmax(0,2fr)]">
+            <Pane
+              zone="side"
+              title={<h2 className="font-display text-[15px] tracking-[0.18em]">SIDEBOARD</h2>}
+              count={null}
+              controls={<SortPreview />}
+              extra={<HiddenToggle count={0} open={false} onToggle={() => undefined} hovered={false} />}
+            >
+              <PileRow sizes={SIDE_PILE_SIZES} />
+            </Pane>
+            <Pane
+              zone="deck"
+              title={<h2 className="font-display text-[15px] tracking-[0.18em]">DECK</h2>}
+              count={null}
+              controls={<SortPreview />}
+              extra={
+                <SwitchToggle
+                  label="SEPARATE NONCREATURES"
+                  on={false}
+                  onToggle={() => undefined}
+                  ariaLabel="Separate noncreatures"
+                  tooltip="Show noncreatures in a second row"
+                />
+              }
+            >
+              <PileRow sizes={DECK_PILE_SIZES} />
+            </Pane>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
 
-export const PhoneBuilderSkeleton = ({ resting = false }: { resting?: boolean }) => {
+export const PhoneBuilderSkeleton = ({
+  resting = false,
+  breakdown = false,
+}: {
+  resting?: boolean;
+  breakdown?: boolean;
+}) => {
   const dimmed = useDimmed(resting);
   return (
     <div
-      className={cn("flex flex-col pb-[60px]", restingClass(resting, dimmed))}
+      className={cn("flex flex-col", breakdown ? "pb-6" : "pb-[60px]", restingClass(resting, dimmed))}
       aria-busy={!resting}
       aria-label="Loading the pool"
     >
@@ -129,38 +149,42 @@ export const PhoneBuilderSkeleton = ({ resting = false }: { resting?: boolean })
         <Block className="h-9 w-9 shrink-0" />
         <Block className="h-9 w-9 shrink-0" />
       </div>
-      <div className="flex flex-col gap-3 px-2 pt-2">
-        <div className="flex items-start justify-between gap-2">
-          <Block className="h-[52px] w-[176px]" />
-          <Block className="h-[52px] w-[128px]" />
+      {breakdown ? (
+        <div className="px-2">
+          <PhoneBreakdownSkeleton />
         </div>
-        <div className="flex items-center justify-between">
-          <Block className="h-3.5 w-16" />
-          <Block className="h-7 w-[104px]" />
-        </div>
-        {PHONE_STRIP_GROUPS.map((count, group) => (
-          <div key={group} className="flex animate-pulse flex-col gap-[3px]">
-            {Array.from({ length: count }, (_, index) => (
-              <div key={index} className="aspect-[432/42] w-full rounded-[3.8%/40%] bg-surface2" />
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 px-2 pt-2">
+            <div className="flex items-start justify-between gap-2">
+              <Block className="h-[52px] w-[176px]" />
+              <Block className="h-[52px] w-[128px]" />
+            </div>
+            <div className="flex items-center justify-between">
+              <Block className="h-3.5 w-16" />
+              <Block className="h-7 w-[104px]" />
+            </div>
+            {PHONE_STRIP_GROUPS.map((count, group) => (
+              <div key={group} className="flex animate-pulse flex-col gap-[3px]">
+                {Array.from({ length: count }, (_, index) => (
+                  <div key={index} className="aspect-[432/42] w-full rounded-[3.8%/40%] bg-surface2" />
+                ))}
+              </div>
             ))}
           </div>
-        ))}
-      </div>
-      <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-1.5 border-t border-border bg-surface px-2 py-2">
-        <Block className="h-9 w-[76px]" />
-        <Block className="h-9 w-9" />
-        <Block className="h-9 flex-1" />
-      </div>
+          <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-1.5 border-t border-border bg-surface px-2 py-2">
+            <Block className="h-9 w-[76px]" />
+            <Block className="h-9 w-9" />
+            <Block className="h-9 flex-1" />
+          </div>
+        </>
+      )}
     </div>
   );
 };
 
 export const DesktopBreakdownSkeleton = () => (
-  <div
-    className="grid min-h-0 flex-1 grid-cols-[max-content_minmax(0,1fr)]"
-    aria-busy
-    aria-label="Loading the builds"
-  >
+  <div className="grid min-h-0 flex-1 grid-cols-[max-content_minmax(0,1fr)]" aria-busy aria-label="Loading the builds">
     <div className={cn("flex min-h-0 flex-col overflow-hidden border-r border-border", SIDEBAR_WIDTH_CLASS)}>
       <Panel title="ORIGINAL BUILD">
         <div className="flex flex-col items-center gap-1.5">
@@ -273,8 +297,8 @@ const SortPreview = () => (
   </div>
 );
 
-const PreviewButton = ({ icon, label }: { icon: ReactNode; label: string }) => (
-  <span className={SURFACE_BUTTON}>
+const PreviewButton = ({ icon, label, hidden = false }: { icon: ReactNode; label: string; hidden?: boolean }) => (
+  <span className={cn(SURFACE_BUTTON, hidden && "invisible")}>
     {icon}
     <span className="uppercase">{label}</span>
   </span>

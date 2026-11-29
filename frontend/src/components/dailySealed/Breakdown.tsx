@@ -74,6 +74,7 @@ const TAB_ANCHORS: Record<Tab, string> = {
   decks: "decks",
 };
 const OVERVIEW_ANCHOR = "overview";
+const ORIGINAL_ANCHOR = "original";
 const TAB_TITLES: Record<Tab, string> = {
   decks: "DECKS",
   oncolor: "ON-COLOR",
@@ -588,6 +589,9 @@ export const setAnchor = (anchor: string | null) => {
 
 export const breakdownTabFromHash = (): Tab | null => {
   const anchor = window.location.hash.slice(1);
+  if (anchor === ORIGINAL_ANCHOR) {
+    return "decks";
+  }
   for (const [tab, name] of Object.entries(TAB_ANCHORS)) {
     if (name === anchor) {
       return tab as Tab;
@@ -595,6 +599,8 @@ export const breakdownTabFromHash = (): Tab | null => {
   }
   return null;
 };
+
+const originalAnchored = () => window.location.hash === `#${ORIGINAL_ANCHOR}`;
 
 export const breakdownAnchored = () =>
   breakdownTabFromHash() !== null || window.location.hash === `#${OVERVIEW_ANCHOR}`;
@@ -609,7 +615,7 @@ const useBreakdown = (view: BuilderView) => {
   const [markYours, setMarkYours] = useState(true);
   const [split, setSplit] = usePersistentBool("daily-sealed:breakdown-split", false);
   const [deckKey, setDeckKey] = useState<string>(
-    pool.originalMain.length > 0 && builds.length !== 1 ? "original" : "build",
+    pool.originalMain.length > 0 && (builds.length !== 1 || originalAnchored()) ? "original" : "build",
   );
   const [buildAt, setBuildAt] = useState(0);
   const pairs = useMemo(() => pairRows(builds), [builds]);

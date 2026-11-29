@@ -9,13 +9,13 @@ import { cn } from "../../lib/utils";
 import {
   BASIC_NAMES,
   basicCount,
-  colorPips,
   COLORS,
   DECK_SIZE,
   filtersActive,
   isCreature,
   isLand,
   NO_FILTERS,
+  pipTotals,
   RARITY_ORDER,
   typeGroupsIn,
   type Basics,
@@ -123,13 +123,13 @@ export const ColorToggles = ({
   onChange,
   compact,
   withColorless,
-  colorlessClassName,
+  extraTogglesClassName,
 }: {
   filters: PoolFilters;
   onChange: (filters: PoolFilters) => void;
   compact: boolean;
   withColorless: boolean;
-  colorlessClassName?: string;
+  extraTogglesClassName?: string;
 }) => {
   const toggleColor = (color: Color) => {
     const colors = filters.colors.includes(color)
@@ -152,6 +152,17 @@ export const ColorToggles = ({
           <i className={columnPipClass(color)} style={{ fontSize: 15 }} />
         </IconToggle>
       ))}
+      <IconToggle
+        active={filters.multicolor}
+        onClick={() => onChange({ ...filters, multicolor: !filters.multicolor })}
+        label="Multicolor"
+        narrow
+        compact={compact}
+        tooltip={!compact}
+        className={extraTogglesClassName}
+      >
+        <i className={columnPipClass("M")} style={{ fontSize: 19 }} />
+      </IconToggle>
       {withColorless && (
         <IconToggle
           active={filters.colorless}
@@ -160,7 +171,7 @@ export const ColorToggles = ({
           narrow
           compact={compact}
           tooltip={!compact}
-          className={colorlessClassName}
+          className={extraTogglesClassName}
         >
           <i className={columnPipClass("C")} style={{ fontSize: 15 }} />
         </IconToggle>
@@ -498,17 +509,15 @@ const CurveBars = ({
 };
 
 const PipsVsSources = ({ deck, basics, fill = false }: { deck: PoolEntry[]; basics: Basics; fill?: boolean }) => {
+  const pipsPerColor = pipTotals(deck.map((entry) => entry.card));
   const rows = COLORS.map((color) => {
-    let pips = 0;
     let sources = basics[color];
     for (const entry of deck) {
       if (isLand(entry.card)) {
         sources += entry.card.identity.includes(color) ? 1 : 0;
-      } else {
-        pips += colorPips(entry.card, color);
       }
     }
-    return { color, pips, sources };
+    return { color, pips: pipsPerColor[color], sources };
   }).filter((row) => row.pips > 0 || row.sources > 0);
   if (rows.length === 0) {
     return null;

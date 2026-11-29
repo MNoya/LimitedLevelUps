@@ -140,7 +140,7 @@ const PoolTab = ({ view, onOpenFilters }: { view: BuilderView; onOpenFilters: ()
               onChange={view.setFilters}
               compact
               withColorless
-              colorlessClassName="max-[419px]:hidden"
+              extraTogglesClassName="max-[419px]:hidden"
             />
           </FilterGroup>
           <FilterGroup stacked joined>

@@ -136,25 +136,17 @@ const easternOffsetHours = (at: Date): number => {
   return Math.round((utc.getTime() - eastern.getTime()) / 3_600_000);
 };
 
-export const colorPips = (card: PoolCard, color: Color): number =>
-  (card.cost.match(new RegExp(`\\{[^}]*${color}[^}]*\\}`, "g")) ?? []).length;
-
 export const deckColors = (cards: PoolCard[]): string => {
-  const cardsPerColor = new Map<Color, number>();
-  for (const card of cards) {
-    if (isLand(card)) {
-      continue;
-    }
+  const cardsPerColor: Record<Color, number> = { ...EMPTY_BASICS };
+  for (const pips of resolvedPips(cards)) {
     for (const color of COLORS) {
-      if (colorPips(card, color) > 0) {
-        cardsPerColor.set(color, (cardsPerColor.get(color) ?? 0) + 1);
-      }
+      cardsPerColor[color] += pips[color] > 0 ? 1 : 0;
     }
   }
   let main = "";
   let splash = "";
   for (const color of COLORS) {
-    const count = cardsPerColor.get(color) ?? 0;
+    const count = cardsPerColor[color];
     if (count > SPLASH_MAX_CARDS) {
       main += color;
     } else if (count > 0) {
@@ -162,6 +154,52 @@ export const deckColors = (cards: PoolCard[]): string => {
     }
   }
   return main + splash;
+};
+
+export const pipTotals = (cards: PoolCard[]): Record<Color, number> => {
+  const totals: Record<Color, number> = { ...EMPTY_BASICS };
+  for (const pips of resolvedPips(cards)) {
+    for (const color of COLORS) {
+      totals[color] += pips[color];
+    }
+  }
+  return totals;
+};
+
+const resolvedPips = (cards: PoolCard[]): Record<Color, number>[] => {
+  const spells = cards.filter((card) => !isLand(card));
+  const symbolsPerCard = spells.map(colorSymbols);
+  const anchorCards: Record<Color, number> = { ...EMPTY_BASICS };
+  for (const symbols of symbolsPerCard) {
+    for (const color of COLORS) {
+      anchorCards[color] += symbols.some((symbol) => symbol.length === 1 && symbol[0] === color) ? 1 : 0;
+    }
+  }
+  return symbolsPerCard.map((symbols) => {
+    const pips: Record<Color, number> = { ...EMPTY_BASICS };
+    const fixed = new Set(symbols.filter((symbol) => symbol.length === 1).map((symbol) => symbol[0]));
+    for (const symbol of symbols) {
+      pips[hybridChoice(symbol, fixed, anchorCards)] += 1;
+    }
+    return pips;
+  });
+};
+
+const colorSymbols = (card: PoolCard): Color[][] =>
+  (card.cost.match(/\{[^}]*\}/g) ?? [])
+    .map((symbol) => COLORS.filter((color) => symbol.includes(color)))
+    .filter((colors) => colors.length > 0);
+
+const hybridChoice = (options: Color[], fixed: Set<Color>, anchorCards: Record<Color, number>): Color => {
+  let choice = options[0];
+  for (const option of options) {
+    if (fixed.has(option) && !fixed.has(choice)) {
+      choice = option;
+    } else if (fixed.has(option) === fixed.has(choice) && anchorCards[option] > anchorCards[choice]) {
+      choice = option;
+    }
+  }
+  return choice;
 };
 
 export const mainColors = (colors: string): string => {
@@ -172,18 +210,8 @@ export const mainColors = (colors: string): string => {
 
 export const fillLands = (cards: PoolCard[], basics: Basics): Basics => {
   const open = LAND_TARGET - cards.filter(isLand).length;
-  const pips: Record<Color, number> = { ...EMPTY_BASICS };
-  let totalPips = 0;
-  for (const card of cards) {
-    if (isLand(card)) {
-      continue;
-    }
-    for (const color of COLORS) {
-      const count = colorPips(card, color);
-      pips[color] += count;
-      totalPips += count;
-    }
-  }
+  const pips = pipTotals(cards);
+  const totalPips = COLORS.reduce((sum, color) => sum + pips[color], 0);
   if (totalPips === 0) {
     return basics;
   }
@@ -317,6 +345,7 @@ export interface PoolFilters {
   colors: Color[];
   rarities: PoolRarity[];
   colorless: boolean;
+  multicolor: boolean;
   types: string[];
   search: string;
 }
@@ -325,6 +354,7 @@ export const NO_FILTERS: PoolFilters = {
   colors: [],
   rarities: [],
   colorless: false,
+  multicolor: false,
   types: [],
   search: "",
 };
@@ -358,15 +388,22 @@ const cardTypeWords = (card: PoolCard) =>
   card.types.flatMap((line) => line.split(/\s[-\u2014]\s/)[0].toLowerCase().split(/\s+/));
 
 export const filtersActive = (filters: PoolFilters) =>
-  filters.colors.length > 0 || filters.rarities.length > 0 || filters.colorless || filters.types.length > 0 || filters.search.trim() !== "";
+  filters.colors.length > 0 ||
+  filters.rarities.length > 0 ||
+  filters.colorless ||
+  filters.multicolor ||
+  filters.types.length > 0 ||
+  filters.search.trim() !== "";
 
 export const filterEntries = (entries: PoolEntry[], filters: PoolFilters): PoolEntry[] => {
   const search = filters.search.trim().toLowerCase();
   const selected = new Set<string>(filters.colors);
   return entries.filter(({ card }) => {
     const identity = card.identity.split("");
-    const colorFilterOn = selected.size > 0 || filters.colorless;
-    const colorMatch = identity.length === 0 ? filters.colorless : identity.some((color) => selected.has(color));
+    const colorFilterOn = selected.size > 0 || filters.colorless || filters.multicolor;
+    const multicolorMatch = filters.multicolor && identity.length > 1;
+    const colorMatch =
+      identity.length === 0 ? filters.colorless : multicolorMatch || identity.some((color) => selected.has(color));
     if (colorFilterOn && !colorMatch) {
       return false;
     }

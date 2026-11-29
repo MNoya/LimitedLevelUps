@@ -52,6 +52,7 @@ export const DailySealedPage = () => {
   const screen = useState<ScreenChoice | null>(null);
 
   const awaitingFirstPool = !isPending && !isError && !pool && !day;
+  const opensOnBreakdown = startingScreen(day ?? servingDay(), !day || day === servingDay()).breakdown;
   const fullScreen = !isMobile && (!!pool || isPending || awaitingFirstPool);
   useNoPageScrollbarGutter(fullScreen);
   if (fullScreen) {
@@ -62,7 +63,7 @@ export const DailySealedPage = () => {
         ) : awaitingFirstPool ? (
           <FirstPoolTeaser isMobile={false} />
         ) : (
-          <DesktopBuilderSkeleton />
+          <DesktopBuilderSkeleton breakdown={opensOnBreakdown} />
         )}
       </div>
     );
@@ -71,7 +72,7 @@ export const DailySealedPage = () => {
   return (
     <PageShell subtitle="TOOLS" fill={!isMobile} footer={false}>
       {isPending ? (
-        <PhoneBuilderSkeleton />
+        <PhoneBuilderSkeleton breakdown={opensOnBreakdown} />
       ) : isError ? (
         <PageMessage text="Pool didn't load. Refresh to try again" />
       ) : awaitingFirstPool ? (
@@ -321,7 +322,10 @@ const screenKey = (day: string) => `daily-sealed:screen:${day}`;
 
 const rememberScreen = (choice: ScreenChoice) => {
   try {
-    localStorage.setItem(screenKey(choice.day), JSON.stringify({ breakdown: choice.breakdown, phoneTab: choice.phoneTab }));
+    localStorage.setItem(
+      screenKey(choice.day),
+      JSON.stringify({ breakdown: choice.breakdown, phoneTab: choice.phoneTab }),
+    );
   } catch {
     return;
   }
