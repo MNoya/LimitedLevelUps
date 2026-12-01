@@ -37,7 +37,7 @@ from bot.database import SessionLocal
 from bot.models import PodDraftEvent, PodDraftParticipant
 from bot.scripts.draftmancer_log import simulate
 from bot.services.pod_card_extract import reingest_pod_card_facts, tracks_card_data
-from bot.services.discord_attachments import refresh_attachment_urls
+from bot.services.discord_attachments import attachment_identity, refresh_attachment_urls
 from bot.services.pod_deck_correction import apply_correction, revert_correction
 
 MATCH_MIN = 80
@@ -205,7 +205,7 @@ def run(event_ids: list[str], commit: bool, force: bool) -> None:
                 if corr and not force:
                     continue
                 prior = seen.get(seat_key(event.id, seat))
-                if prior and prior["url"] == url:
+                if prior and attachment_identity(prior["url"]) == attachment_identity(url):
                     already_read += 1
                     if prior["action"] == "FLAG":
                         flags.append({"event_id": event.id, "seat": seat, **prior})
