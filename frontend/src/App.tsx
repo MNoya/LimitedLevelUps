@@ -9,6 +9,7 @@ import { EpisodesPage } from "./pages/EpisodesPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { PlayerPage } from "./pages/PlayerPage";
+import { MyProfilePage } from "./pages/MyProfilePage";
 import { PodDraftsPage, PodsRoute } from "./pages/PodDraftsPage";
 import { PodGuidePage } from "./pages/PodGuidePage";
 import { HallOfFamePage } from "./pages/HallOfFamePage";
@@ -30,6 +31,7 @@ import {
   PRO_PLAY_BASE,
 } from "./components/fantasy/fantasyEvents";
 import { CraftToolPage } from "./pages/CraftToolPage";
+import { DailySealedPage } from "./pages/DailySealedPage";
 import { ToolsPage } from "./pages/ToolsPage";
 import { TrophyMageLabPage } from "./pages/TrophyMageLabPage";
 import { WheelOfFortunePage } from "./pages/WheelOfFortunePage";
@@ -69,6 +71,7 @@ export function App() {
         <Route path="/leaderboard/about" element={<AboutPage />} />
         <Route path="/leaderboard/:setCode" element={<LeaderboardPage />} />
 
+        <Route path="/player/profile" element={<MyProfilePage />} />
         <Route path="/player/:slug" element={<PlayerPage />} />
         <Route path="/player/:slug/:setCode" element={<PlayerPage />} />
         <Route path="/player/:slug/:setCode/:trackerTab" element={<PlayerPage />} />
@@ -110,6 +113,8 @@ export function App() {
         <Route path="/tools" element={<ToolsPage />} />
         <Route path="/tools/craft" element={<CraftToolPage />} />
         <Route path="/tools/craft/:setCode" element={<CraftToolPage />} />
+        <Route path="/daily-sealed" element={<DailySealedPage />} />
+        <Route path="/daily-sealed/:day" element={<DailySealedPage />} />
         <Route path="/wheel-of-fortune" element={<WheelOfFortunePage />} />
         <Route path="/wheel-of-fortune/quick" element={<WheelQuickPage />} />
         <Route path="/wheel-of-fortune/:play/:packNumber?" element={<WheelOfFortunePage />} />

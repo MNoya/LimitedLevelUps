@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta, timezone
 
 import discord
@@ -17,20 +18,20 @@ from bot.commands.event_scribe import (
 from bot.commands.messages import MSG_EVENT_LIVE
 from bot.config import settings
 from bot.discord_helpers import channel_matching_name
-from bot.services import mtgscribe
 from bot.tasks.format_schedule_post import create_pinned_schedule, pinned_schedule
+from bot.services.pro_events import HEADLINER_ORDER, CoveredEvent, load_pro_events
 from bot.services.watch_party import (
     CHANNEL_TZ,
-    HEADLINER_ORDER,
+    UPCOMING_LEAD,
     CoverageWindow,
-    CoveredEvent,
     channel_name,
+    coverage_windows,
+    named_window,
     upcoming_windows,
 )
 
 TICK_MINUTES = 15
 TICK = timedelta(minutes=TICK_MINUTES)
-UPCOMING_LEAD = timedelta(days=7)
 
 MSG_TOPIC_LEAD = "Discuss the latest pro-level events"
 MSG_TOPIC_NOW = "Now: {names} - {dates}"
@@ -49,36 +50,35 @@ MSG_ANNOUNCEMENT_SUBJECT = "Subject: {name} - {subject}"
 
 log = logging.getLogger(__name__)
 
-_bot: commands.Bot | None = None
-
-
 def init_watch_party(bot: commands.Bot) -> None:
-    global _bot
-    _bot = bot
     if not settings.watch_party_enabled:
         log.info("WATCH_PARTY_ENABLED=false; watch party tick disabled")
         return
     every_tick = f"*/{TICK_MINUTES}"
-    bot.pod_scheduler.add_job(fire_watch_party, "cron", minute=every_tick, id="watch-party", replace_existing=True)
+    bot.pod_scheduler.add_job(
+        fire_watch_party, "cron", args=[bot], minute=every_tick, id="watch-party", replace_existing=True,
+    )
     log.info(f"watch-party armed every {TICK_MINUTES} minutes")
 
 
-async def fire_watch_party() -> None:
-    channel = _bot.get_channel(settings.watch_party_channel_id) if _bot is not None else None
+async def fire_watch_party(bot: commands.Bot) -> None:
+    channel = bot.get_channel(settings.watch_party_channel_id)
     if not isinstance(channel, discord.TextChannel):
         log.debug(f"watch-party: channel {settings.watch_party_channel_id} unavailable; skipping tick")
         return
     now = datetime.now(timezone.utc)
-    events = mtgscribe.load_events(arena_only=False)
-    windows = upcoming_windows(events, now.astimezone(CHANNEL_TZ).date())
-    await _sync_channel(channel, windows, now.astimezone(CHANNEL_TZ).date())
-    await _refresh_coverage_pin(channel, events)
+    events = load_pro_events()
+    today = now.astimezone(CHANNEL_TZ).date()
+    windows = upcoming_windows(events, today)
+    await _sync_channel(channel, named_window(coverage_windows(events), today), channel_topic(windows, today))
+    emojis = {emoji.name: emoji for emoji in await bot.fetch_application_emojis()}
+    await _refresh_coverage_pin(channel, events, emojis)
     if not windows:
         return
     tick = tick_start(now)
-    await _post_window_embeds(channel, windows, tick)
+    await _post_window_embeds(channel, windows, tick, emojis)
     await _create_scheduled_events(channel, windows[0], now)
-    await _announce_started_events(channel, windows[0], tick)
+    await _announce_started_events(channel, windows[0], tick, emojis)
 
 
 def channel_topic(windows: list[CoverageWindow], today: date) -> str:
@@ -87,24 +87,20 @@ def channel_topic(windows: list[CoverageWindow], today: date) -> str:
         return "\n".join(lines)
     current = windows[0]
     if current.first_day <= today:
-        lines.append(MSG_TOPIC_NOW.format(names=_names(current), dates=_window_dates(current)))
+        lines.append(MSG_TOPIC_NOW.format(names=_names(current), dates=_dates(current)))
         following = windows[1] if len(windows) > 1 else None
     else:
         following = current
     if following is not None:
-        lines.append(MSG_TOPIC_NEXT.format(names=_names(following), dates=_window_dates(following)))
+        lines.append(MSG_TOPIC_NEXT.format(names=_names(following), dates=_dates(following)))
     urls = _stream_urls(current)
     if urls:
         lines.append(MSG_TOPIC_STREAMS.format(urls=_join(urls)))
     return "\n".join(lines)
 
 
-def scheduled_event_candidates(window: CoverageWindow) -> list[CoveredEvent]:
-    return [covered for covered in window.events if covered.kind.scheduled_event]
-
-
-def announcement_candidates(window: CoverageWindow) -> list[CoveredEvent]:
-    return [covered for covered in window.events if covered.kind.announced]
+def headline_events(window: CoverageWindow) -> list[CoveredEvent]:
+    return [covered for covered in window.events if covered.kind.headline]
 
 
 def tick_start(now: datetime) -> datetime:
@@ -136,7 +132,7 @@ def build_window_embed(window: CoverageWindow, emojis: dict, *, live: bool) -> d
         ))
     else:
         lines.append(MSG_WINDOW_DATES.format(
-            dates=_event_dates(headliner), relative=format_dt(headliner.starts_at(), "R"),
+            dates=_dates(headliner), relative=format_dt(headliner.starts_at(), "R"),
         ))
     others = [covered for covered in _ranked(window) if covered is not headliner]
     if others:
@@ -173,9 +169,8 @@ def announcement_marker(covered: CoveredEvent) -> str:
     return MSG_ANNOUNCEMENT_SUBJECT.format(name=covered.name, subject=covered.first_subject())
 
 
-async def _sync_channel(channel: discord.TextChannel, windows: list[CoverageWindow], today: date) -> None:
-    name = channel_name(windows[0] if windows else None)
-    topic = channel_topic(windows, today)
+async def _sync_channel(channel: discord.TextChannel, window: CoverageWindow | None, topic: str) -> None:
+    name = channel_name(window)
     if channel.name == name and (channel.topic or "") == topic:
         return
     try:
@@ -185,8 +180,7 @@ async def _sync_channel(channel: discord.TextChannel, windows: list[CoverageWind
         log.warning(f"watch-party: could not rename the channel to {name}", exc_info=True)
 
 
-async def _refresh_coverage_pin(channel: discord.TextChannel, events: list) -> None:
-    emojis = {emoji.name: emoji for emoji in await _bot.fetch_application_emojis()}
+async def _refresh_coverage_pin(channel: discord.TextChannel, events: Sequence[CoveredEvent], emojis: dict) -> None:
     payload = build_coverage_payload(events, emojis)
     try:
         message = await pinned_schedule(channel, schedule_title_marker(COVERAGE_SCOPE))
@@ -205,21 +199,22 @@ async def _refresh_coverage_pin(channel: discord.TextChannel, events: list) -> N
         log.warning("watch-party: could not edit the Coverage pin", exc_info=True)
 
 
-async def _post_window_embeds(channel: discord.TextChannel, windows: list[CoverageWindow], tick: datetime) -> None:
+async def _post_window_embeds(
+    channel: discord.TextChannel, windows: list[CoverageWindow], tick: datetime, emojis: dict,
+) -> None:
     previous = None
     for window in windows:
         live = window_embed_state(window, previous, tick)
         previous = window
         if live is None:
             continue
-        emojis = {emoji.name: emoji for emoji in await _bot.fetch_application_emojis()}
         await channel.send(embed=build_window_embed(window, emojis, live=live))
         log.info(f"watch-party: posted {window_marker(window, live=live)}")
 
 
 async def _create_scheduled_events(channel: discord.TextChannel, window: CoverageWindow, now: datetime) -> None:
     existing = {event.name for event in channel.guild.scheduled_events}
-    for covered in scheduled_event_candidates(window):
+    for covered in headline_events(window):
         if covered.name in existing or covered.starts_at() <= now:
             continue
         try:
@@ -237,23 +232,24 @@ async def _create_scheduled_events(channel: discord.TextChannel, window: Coverag
             log.warning(f"watch-party: could not create the {covered.name} scheduled event", exc_info=True)
 
 
-async def _announce_started_events(channel: discord.TextChannel, window: CoverageWindow, tick: datetime) -> None:
-    for covered in announcement_candidates(window):
+async def _announce_started_events(
+    channel: discord.TextChannel, window: CoverageWindow, tick: datetime, emojis: dict,
+) -> None:
+    for covered in headline_events(window):
         if not _is_due(covered.starts_at(), tick):
             continue
         await channel.send(build_announcement(covered), allowed_mentions=discord.AllowedMentions.none())
         log.info(f"watch-party: announced {covered.name}")
-        await _post_redirect(channel, covered)
+        await _post_redirect(channel, covered, emojis)
 
 
-async def _post_redirect(channel: discord.TextChannel, covered: CoveredEvent) -> None:
+async def _post_redirect(channel: discord.TextChannel, covered: CoveredEvent, emojis: dict) -> None:
     redirect_name = settings.watch_party_redirect_channel_name
     redirect = channel_matching_name(channel.guild, redirect_name)
     if redirect is None:
         log.warning(f"watch-party: no {redirect_name} channel to point at the {covered.name} watch party")
         return
     try:
-        emojis = {emoji.name: emoji for emoji in await _bot.fetch_application_emojis()}
         await redirect.send(build_redirect(covered, channel, emojis), allowed_mentions=discord.AllowedMentions.none())
         log.info(f"watch-party: pointed {redirect.name} at the {covered.name} watch party")
     except discord.HTTPException:
@@ -273,18 +269,12 @@ def _ranked(window: CoverageWindow) -> list[CoveredEvent]:
 
 
 def _also_line(covered: CoveredEvent) -> str:
-    parts = [covered.name, covered.details, _event_dates(covered)]
+    parts = [covered.name, covered.details, _dates(covered)]
     return ", ".join(part for part in parts if part)
 
 
-def _event_dates(covered: CoveredEvent) -> str:
-    return date_range(covered.event.start_local, covered.event.end_local)
-
-
-def _window_dates(window: CoverageWindow) -> str:
-    start = datetime.combine(window.first_day, datetime.min.time())
-    end = datetime.combine(window.last_day, datetime.min.time())
-    return date_range(start, end)
+def _dates(span: CoverageWindow | CoveredEvent) -> str:
+    return date_range(span.first_day, span.last_day)
 
 
 def _stream_urls(window: CoverageWindow) -> list[str]:

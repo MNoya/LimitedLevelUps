@@ -23,6 +23,7 @@ from bot.commands.craft import setup as setup_craft
 from bot.commands.delete_account import setup as setup_delete_account
 from bot.commands.event_scribe import setup as setup_event_scribe
 from bot.commands.guide import setup as setup_guide
+from bot.commands.trophy_card import setup as setup_trophy_card
 from bot.commands.help import PrefixHelpCommand, setup as setup_help
 from bot.commands.link_17lands import setup as setup_link_17lands
 from bot.commands.messages import MSG_TOKEN_INVALIDATED
@@ -42,8 +43,10 @@ from bot.commands.pod_schedule import setup as setup_pod_schedule
 from bot.commands.report_results import setup as setup_report_results
 from bot.commands.roles import RolesView, setup as setup_roles
 from bot.commands.fantasy_round import setup as setup_fantasy_round
+from bot.commands.pod_second_table import setup as setup_pod_second_table
 from bot.commands.pod_stage import setup as setup_pod_stage
 from bot.commands.pod_table import setup as setup_pod_table
+from bot.commands.pod_drop import setup as setup_pod_drop
 from bot.commands.peasant import setup as setup_peasant
 from bot.commands.preview_season_awards import setup as setup_preview_season_awards
 from bot.commands.save_resource import setup as setup_save_resource
@@ -61,16 +64,18 @@ from bot.commands.test_group import setup as setup_test_group
 from bot.commands.testads import setup as setup_testads
 from bot.commands.testp0p1reminder import setup as setup_testp0p1reminder
 from bot.commands.testp0p1podium import setup as setup_testp0p1podium
+from bot.commands.testp0p1midway import setup as setup_testp0p1midway
 from bot.commands.testawards import setup as setup_testawards
 from bot.commands.testchampcard import setup as setup_testchampcard
 from bot.commands.testpeasanttrophy import setup as setup_testpeasanttrophy
+from bot.commands.testdailysealed import setup as setup_testdailysealed
 from bot.commands.testchampionship import setup as setup_testchampionship
 from bot.commands.testcomponent import setup as setup_testcomponent
 from bot.commands.testcraft import setup as setup_testcraft
 from bot.commands.testdms import setup as setup_testdms
 from bot.commands.testlobby import setup as setup_testlobby
 from bot.commands.testmockcard import setup as setup_testmockcard
-from bot.commands.testsandbox import SandboxButton, setup as setup_testsandbox
+from bot.commands.testsandbox import SandboxButton, SplitSandboxButton, setup as setup_testsandbox
 from bot.commands.testschedule import setup as setup_testschedule
 from bot.commands.testthreadintro import setup as setup_testthreadintro
 from bot.commands.testpolls import setup as setup_testpolls
@@ -94,7 +99,7 @@ from bot.services.cube_seasons import sync_cube_seasons
 from bot.services.lobby_embed import LobbyReadyButtonView, ReadyCheckAnswerView
 from bot.services.pod_draft_manager import rehydrate_active_lobbies
 from bot.services.pod_team_board import TeamReportButton, TeamRevealReportButton
-from bot.services.pod_hold_view import AttendeesButton, OpenTablesButton
+from bot.services.pod_hold_view import AttendeesButton, OpenTablesButton, ShuffleTablesButton
 from bot.services.pod_join_button import JoinDraftButton, MockJoinDraftButton
 from bot.services.pod_link_dm import DmLinkArenaButton
 from bot.services.pod_disconnect import DisconnectVoteButton
@@ -138,6 +143,7 @@ from bot.tasks.format_schedule_post import init_format_schedule
 from bot.tasks.pod_schedule_post import fire_schedule_post, init_pod_schedule_post
 from bot.tasks.format_vote_post import fire_format_vote_tick, init_format_vote
 from bot.services.pod_schedule_controls import PodScheduleView, ViewScheduleButton
+from bot.services.pod_split_card import SplitCardButton
 from bot.services.pod_format_vote import (
     AddFormatItem as VoteAddFormatItem,
     ManageVotesItem,
@@ -149,6 +155,8 @@ from bot.tasks.set_awards_post import init_set_awards_schedule
 from bot.tasks.watch_party_post import init_watch_party
 from bot.tasks.championship_post import init_championship_schedule, rearm_deadline
 from bot.tasks.p0p1_reminder_post import init_p0p1_reminder
+from bot.tasks.prerelease_trophy_post import init_prerelease_trophy_post
+from bot.tasks.daily_sealed_post import DailySealedRoleButton, init_daily_sealed_post
 from bot.tasks.p0p1_ceremony_post import init_p0p1_ceremony
 from bot.tasks.fantasy_sync_tick import init_fantasy_sync
 from bot.tasks.pod_organizer import init_table_organizer
@@ -249,7 +257,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         bot.bot_log = BotLog(bot, settings.discord_botlog_channel_id)
         error_alerts.install(bot)
 
-        bot.tracker_http_runner = await start_tracker_http_server()
+        bot.tracker_http_runner = await start_tracker_http_server(bot)
 
         await emojis.load(bot)
 
@@ -258,7 +266,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         bot.pod_scheduler = AsyncIOScheduler()
         bot.pod_scheduler.start()
         init_reminder(bot)
-        init_underfill(bot)
+        init_underfill()
         init_format_schedule(bot)
         init_pod_schedule_post(bot)
         init_format_vote(bot)
@@ -266,6 +274,8 @@ def build_bot(guild_id: int) -> commands.Bot:
         init_watch_party(bot)
         init_championship_schedule(bot)
         init_p0p1_reminder(bot)
+        init_prerelease_trophy_post(bot)
+        init_daily_sealed_post(bot)
         init_p0p1_ceremony(bot)
         init_fantasy_sync(bot)
         init_launch(bot)
@@ -285,6 +295,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         await setup_trophy(bot)
         await setup_save_resource(bot)
         await setup_guide(bot)
+        await setup_trophy_card(bot)
         await setup_advertise(bot)
         await setup_p0p1_poll(bot)
         await setup_help(bot)
@@ -303,7 +314,9 @@ def build_bot(guild_id: int) -> commands.Bot:
         await setup_fantasy_round(bot)
         await setup_mock_draft(bot)
         await setup_pod_stage(bot)
+        await setup_pod_second_table(bot)
         await setup_pod_table(bot)
+        await setup_pod_drop(bot)
         await setup_peasant(bot)
         await setup_preview_season_awards(bot)
         await setup_set_awards(bot)
@@ -322,6 +335,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         await setup_testads(bot)
         await setup_testp0p1reminder(bot)
         await setup_testp0p1podium(bot)
+        await setup_testp0p1midway(bot)
         await setup_testawards(bot)
         await setup_testsandbox(bot)
         await setup_testschedule(bot)
@@ -336,6 +350,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         await setup_testchampionship(bot)
         await setup_testchampcard(bot)
         await setup_testpeasanttrophy(bot)
+        await setup_testdailysealed(bot)
         await setup_testmockcard(bot)
         register_pod_views(bot)
         bot.add_dynamic_items(TeamReportButton)
@@ -352,7 +367,9 @@ def build_bot(guild_id: int) -> commands.Bot:
         bot.add_dynamic_items(JoinDraftButton)
         bot.add_dynamic_items(AttendeesButton)
         bot.add_dynamic_items(OpenTablesButton)
-        bot.add_dynamic_items(SandboxButton)
+        bot.add_dynamic_items(ShuffleTablesButton)
+        bot.add_dynamic_items(SandboxButton, SplitSandboxButton)
+        bot.add_dynamic_items(SplitCardButton)
         bot.add_dynamic_items(MockJoinDraftButton)
         bot.add_dynamic_items(DmLinkArenaButton)
         bot.add_dynamic_items(ChampionshipConfirmButton)
@@ -362,6 +379,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         bot.add_dynamic_items(SlotSignUpButton)
         bot.add_dynamic_items(BoardLeaveButton)
         bot.add_dynamic_items(PlayAgainButton)
+        bot.add_dynamic_items(DailySealedRoleButton)
         _log_startup_summary()
         bot.tree.copy_global_to(guild=guild)
 
@@ -709,8 +727,8 @@ def build_bot(guild_id: int) -> commands.Bot:
             await reconcile_rolled_slots(bot)
             await catch_up_daily_poll(bot)
             if settings.pod_schedule_enabled:
-                await fire_schedule_post()
-                await fire_format_vote_tick()
+                await fire_schedule_post(bot)
+                await fire_format_vote_tick(bot)
             await reconcile_unannounced_championships(bot)
             await rearm_deadline(bot)
             try:

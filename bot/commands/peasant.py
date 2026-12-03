@@ -8,7 +8,7 @@ from discord.ext import commands
 
 from bot import emojis
 from bot.discord_helpers import EM_SPACE, NBSP
-from bot.services.pod_format import MEMA_CUBE_ID, PEASANT_CODE, cube_id_for
+from bot.services.pod_format import MEMA_CUBE_ID, PEASANT_CODE, TENHAVEN_CUBE_ID, cube_id_for
 
 LEAD_EMOJI_NAME = "cube"
 FALLBACK_LEAD_EMOJI = "🧊"
@@ -35,13 +35,16 @@ class CubeLink:
     shortcuts: tuple[Shortcut, ...] | None = None
     overview_heading: bool = False
     indent_shortcuts: bool = False
+    list_only: bool = False
+    changelog_url: str | None = None
 
 
-def _default_shortcuts(cube_id: str) -> tuple[Shortcut, ...]:
+def _default_shortcuts(cube_id: str, changelog_url: str | None) -> tuple[Shortcut, ...]:
+    changelog_url = changelog_url or f"https://cubecobra.com/cube/about/{cube_id}?view=blog"
     return (
         Shortcut("Tier List", f"https://cubecobra.com/cube/list/{cube_id}?view=mainboard&s1=Tags", fallback_emoji="📊"),
         Shortcut("Primer", f"https://cubecobra.com/cube/about/{cube_id}?view=primer", fallback_emoji="📖"),
-        Shortcut("Changelog", f"https://cubecobra.com/cube/about/{cube_id}?view=blog", fallback_emoji="📝"),
+        Shortcut("Changelog", changelog_url, fallback_emoji="📝"),
     )
 
 
@@ -54,8 +57,11 @@ MEMA_SHORTCUTS = (
 
 
 CUBE_COMMANDS = {
-    "peasant": CubeLink(cube_id_for(PEASANT_CODE), "daneelius", aliases=("daneelius", "peasantcube")),
+    "peasant": CubeLink(
+        cube_id_for(PEASANT_CODE), "daneelius", aliases=("daneelius", "peasantcube"),
+        changelog_url="https://cubesquash.com/c/daneeliuspeasantallstars"),
     "sampcube": CubeLink("samp", "samp", aliases=("samp",)),
+    "10haven": CubeLink(TENHAVEN_CUBE_ID, aliases=("tenhaven",), list_only=True),
     "mema": CubeLink(
         MEMA_CUBE_ID, aliases=("ltr", "hob", "masters"), lead_emoji_name="mema",
         shortcuts=MEMA_SHORTCUTS, overview_heading=True, indent_shortcuts=True),
@@ -98,6 +104,8 @@ def _find_member_by_name(guild: discord.Guild | None, name: str) -> discord.Memb
 def _cube_message(link: CubeLink, owner_mention: str | None) -> str:
     cube_id = link.cube_id
     lead = emojis.get(link.lead_emoji_name) or FALLBACK_LEAD_EMOJI
+    if link.list_only:
+        return f"{lead} [cubecobra.com/cube/list/{cube_id}](<https://cubecobra.com/cube/list/{cube_id}>)"
     overview_url = f"https://cubecobra.com/cube/overview/{cube_id}"
     if link.overview_heading:
         overview_link = f"## {lead} {overview_url}"
@@ -106,7 +114,7 @@ def _cube_message(link: CubeLink, owner_mention: str | None) -> str:
         if owner_mention is not None:
             overview_link = f"{overview_link} {owner_mention}"
     shortcuts = (EM_SPACE * 2).join(
-        _shortcut_text(shortcut) for shortcut in (link.shortcuts or _default_shortcuts(cube_id))
+        _shortcut_text(shortcut) for shortcut in (link.shortcuts or _default_shortcuts(cube_id, link.changelog_url))
     )
     if link.indent_shortcuts:
         shortcuts = f"{NBSP}{shortcuts}"

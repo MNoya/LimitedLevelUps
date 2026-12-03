@@ -35,15 +35,23 @@ import { categoryFromSlug, episodeSlugBase } from "../frontend/src/data/episodes
 import { cubeForBoard, cubeVariantForBoard } from "../frontend/src/data/cubeVariants";
 import { CUBE_LIFETIME, isCubeSeasonCode, stripDiscriminator } from "../frontend/src/data/utils";
 import { POD_SEASON_PARAM, podSeasons } from "../frontend/src/data/podSeasons";
+import {
+  POD_DRAFTS_DESCRIPTION,
+  POD_DRAFTS_TITLE,
+  POD_GUIDE_DESCRIPTION,
+  POD_GUIDE_TITLE,
+} from "../frontend/src/data/podPageMeta";
 import { skeletonsFor } from "../frontend/src/data/skeletons";
 import { scryfallWebp } from "../frontend/src/data/scryfallImage";
+import { SET_ROWS_QUERY, type SetRow, restGet, restRows, toSetSummary } from "./_shared/public-data";
 import {
-  SET_ROWS_QUERY,
-  type SetRow,
-  restGet,
-  restRows,
-  toSetSummary,
-} from "./_shared/public-data";
+  type PodEventSummary,
+  communityCrawlHtml,
+  crawlArticle,
+  homeCrawlHtml,
+  podCrawlHtml,
+  podEventCrawlHtml,
+} from "./_shared/crawl-text";
 
 const EPISODE_CATEGORY_DESCRIPTIONS: Record<string, string> = {
   "Set Review": "Card-by-card set reviews and first impressions for MTG limited",
@@ -62,7 +70,8 @@ const TRANSCRIPT_READ_DESCRIPTION = "Read this episode";
 
 const LEADERBOARD_DESCRIPTION =
   "Check ranks and trophies from the community. /join on Discord to share your drafts and climb the leaderboard";
-const HOME_DESCRIPTION = "Weekly episodes, set reviews, strategy and community events. Join the Discord and climb the leaderboard.";
+const HOME_DESCRIPTION =
+  "Weekly episodes, set reviews, strategy and community events. Join the Discord and climb the leaderboard.";
 
 const P0P1_PICK_SENTENCE = "Pick a team of eight cards you think will perform best from the upcoming set.";
 
@@ -75,9 +84,10 @@ const p0p1Meta = (contest: FeaturedContest | null, now: number): RouteMeta => {
 
   let description = P0P1_PICK_SENTENCE;
   if (now > contest.votingDeadline.getTime()) {
-    description = now < contest.scoringDate.getTime()
-      ? `${P0P1_PICK_SENTENCE} Preliminary data now available!`
-      : `${P0P1_PICK_SENTENCE} Final standings now available!`;
+    description =
+      now < contest.scoringDate.getTime()
+        ? `${P0P1_PICK_SENTENCE} Preliminary data now available!`
+        : `${P0P1_PICK_SENTENCE} Final standings now available!`;
   }
   return page("P0P1 Challenge", description, { kind: "setSymbol", code: contest.code });
 };
@@ -96,6 +106,7 @@ type RouteMeta = {
   description: string | null;
   image: ImageIntent;
   noImagePreview?: boolean;
+  crawlHtml?: string;
 };
 
 const page = (label: string, description: string | null, image: ImageIntent = null): RouteMeta => ({
@@ -106,7 +117,13 @@ const page = (label: string, description: string | null, image: ImageIntent = nu
   image,
 });
 
-const HOME_META: RouteMeta = { ogTitle: SITE, tabTitle: SITE, siteName: null, description: HOME_DESCRIPTION, image: null };
+const HOME_META: RouteMeta = {
+  ogTitle: SITE,
+  tabTitle: SITE,
+  siteName: null,
+  description: HOME_DESCRIPTION,
+  image: null,
+};
 
 const slugToName = (slug: string): string => slug.replace(/-/g, " ");
 
@@ -161,9 +178,21 @@ const episodeSlugMeta = async (slug: string): Promise<RouteMeta | null> => {
 const EPISODE_SUMMARY_MAX = 300;
 const EPISODE_SUMMARY_MIN = 12;
 const EPISODE_BOILERPLATE_MARKERS = [
-  "http://", "https://", "bit.ly", "limited level-ups patreon", "llu patreon", "llu tierlist",
-  "tierlist:", "limited level-ups discord", "llu discord", "alex's stream", "alex's coaching",
-  "limited level-ups podcast", "untappedgg", "set primer playlist", "set review playlist",
+  "http://",
+  "https://",
+  "bit.ly",
+  "limited level-ups patreon",
+  "llu patreon",
+  "llu tierlist",
+  "tierlist:",
+  "limited level-ups discord",
+  "llu discord",
+  "alex's stream",
+  "alex's coaching",
+  "limited level-ups podcast",
+  "untappedgg",
+  "set primer playlist",
+  "set review playlist",
 ];
 const EPISODE_TRAILING_LABEL = /\s+[A-Za-z][A-Za-z'\- ]{0,40}:$/;
 const EPISODE_TRAILING_TAGS = /(?:\s+#\S+)+$/;
@@ -222,7 +251,8 @@ export const onRequest: PagesFunction = async (context) => {
   if (context.request.method !== "GET") return context.next();
 
   const lastSegment = url.pathname.split("/").pop() ?? "";
-  if (lastSegment.includes(".") || url.pathname.startsWith("/api/")) return context.next();
+  if (url.pathname.startsWith("/api/")) return context.next();
+  if (lastSegment.includes(".")) return missingFileAsNotFound(await context.next(), lastSegment);
 
   const userAgent = context.request.headers.get("user-agent") ?? "";
   const segments = url.pathname.split("/").filter(Boolean);
@@ -273,6 +303,12 @@ export const onRequest: PagesFunction = async (context) => {
     });
   }
 
+  const { crawlHtml } = meta;
+  if (crawlHtml) {
+    const article = crawlArticle(crawlHtml);
+    rewriter = rewriter.on("div#root", { element: (el) => el.setInnerContent(article, { html: true }) });
+  }
+
   if (route.notFound) {
     rewriter = rewriter.on("head", {
       element: (el) => el.append('<meta name="robots" content="noindex">', { html: true }),
@@ -291,6 +327,14 @@ export const onRequest: PagesFunction = async (context) => {
   }
 
   return rewriter.transform(baseResponse);
+};
+
+const missingFileAsNotFound = (response: Response, fileName: string): Response => {
+  const servedSpaShell = response.headers.get("content-type")?.startsWith("text/html") ?? false;
+  if (!servedSpaShell || fileName.endsWith(".html")) {
+    return response;
+  }
+  return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
 };
 
 const isLinkPreviewCrawler = (userAgent: string): boolean =>
@@ -315,7 +359,7 @@ const resolveRoute = async (
   wantsCardMeta: boolean,
 ): Promise<RouteResolution> => {
   if (segments.length === 0) {
-    return resolved({ ...HOME_META, noImagePreview: true }, "/");
+    return resolved({ ...HOME_META, noImagePreview: true, crawlHtml: homeCrawlHtml() }, "/");
   }
   const legacyPath = legacyRedirectPath(segments);
   if (legacyPath) {
@@ -327,6 +371,9 @@ const resolveRoute = async (
   const section = segments[0].toLowerCase();
   const rest = segments.slice(1);
 
+  if (section === "player" && rest.length === 1 && rest[0].toLowerCase() === "profile") {
+    return resolved(page("Your Profile", "Your decks and results on Limited Level-Ups"), "/player/profile");
+  }
   if (section === "player") {
     return playerRoute(rest[0], rest[1]);
   }
@@ -354,6 +401,9 @@ const resolveRoute = async (
   if (section === "pro-play") {
     return proPlayRoute(rest);
   }
+  if (section === "daily-sealed") {
+    return dailySealedRoute(rest[0]);
+  }
   if (section === "wheel-of-fortune") {
     const wheelArt: ImageIntent = { kind: "asset", path: "/games/wheel-of-fortune/og-image.gif" };
     const wheelPath = ["/wheel-of-fortune", ...rest.map((part) => part.toLowerCase())].join("/");
@@ -365,7 +415,8 @@ const resolveRoute = async (
     return resolved(page("Trophy Mage", "Can you guess which decks trophied?", trophyArt), trophyPath);
   }
   if (section === "community") {
-    return resolved(page("Community", "Learn about us, the show and the community behind it"), "/community");
+    const communityMeta = page("Community", "Learn about us, the show and the community behind it");
+    return resolved({ ...communityMeta, crawlHtml: communityCrawlHtml() }, "/community");
   }
   return resolved({ ...HOME_META, description: null }, `/${section}`);
 };
@@ -430,6 +481,8 @@ const matchesAppRoute = (segments: string[]): boolean => {
     "/tools/trophy-mage",
     "/trophy-mage",
     "/trophy-mage/:play",
+    "/daily-sealed",
+    "/daily-sealed/:day",
     "/wheel-of-fortune",
     "/wheel-of-fortune/:play",
     "/pro-play",
@@ -471,16 +524,19 @@ const leaderboardRoute = async (rawCode: string | undefined): Promise<RouteResol
   // "Cube" / "Cube SOS" / the cube's own name, resolving the symbol from the base CUBE set.
   const baseCode = setCode.startsWith("CUBE-") ? "CUBE" : setCode;
   const variant = cubeVariantForBoard(setCode);
-  const label = setCode === "CUBE" ? "Cube"
-    : variant ? variant.name
-    : setCode.startsWith("CUBE-") ? `Cube ${setCode.slice("CUBE-".length)}`
-    : setCode;
+  const label =
+    setCode === "CUBE"
+      ? "Cube"
+      : variant
+        ? variant.name
+        : setCode.startsWith("CUBE-")
+          ? `Cube ${setCode.slice("CUBE-".length)}`
+          : setCode;
   const setName = variant?.name ?? setNameFor(sets, baseCode);
-  const meta = page(
-    `${label} Leaderboard`,
-    `Check ${setName} ranks and trophies on the leaderboard`,
-    { kind: "setSymbol", code: baseCode },
-  );
+  const meta = page(`${label} Leaderboard`, `Check ${setName} ranks and trophies on the leaderboard`, {
+    kind: "setSymbol",
+    code: baseCode,
+  });
   const boardExists = await leaderboardBoardExists(setCode, sets);
   return resolved(meta, `/leaderboard/${setCode}`, boardExists === false);
 };
@@ -554,17 +610,22 @@ const podsRoute = async (
 ): Promise<RouteResolution> => {
   const [first, second, third] = rest;
   if (first === undefined) {
-    return resolved(page("Pod Drafts", "Check community pod draft results and standings"), "/pods");
+    return resolved(podCrawlMeta(POD_DRAFTS_TITLE, POD_DRAFTS_DESCRIPTION), "/pods");
   }
   if (second?.toLowerCase() === "data" && rest.length <= 3) {
     const requestedSeason = wantsCardMeta ? searchParams.get(POD_SEASON_PARAM) : null;
     return podCardDataRoute(first.toUpperCase(), third, requestedSeason, wantsCardMeta);
   }
   if (rest.length === 1 && first.toLowerCase() === "guide") {
-    return resolved(page("Pod Drafts Guide", "How to play on our community Pod Drafts"), "/pods/guide");
+    return resolved(podCrawlMeta(POD_GUIDE_TITLE, POD_GUIDE_DESCRIPTION), "/pods/guide");
   }
   return podSlugRoute(first, rest.slice(1));
 };
+
+const podCrawlMeta = (title: string, description: string): RouteMeta => ({
+  ...page(title, description),
+  crawlHtml: podCrawlHtml(title),
+});
 
 const podCardDataRoute = async (
   board: string,
@@ -639,10 +700,24 @@ const podSlugRoute = async (rawSlug: string, tail: string[]): Promise<RouteResol
   const split = rawSlug.lastIndexOf("-");
   const boardQuery = (setCode: string) =>
     `public_pod_draft_events?select=set_code,format_label&set_code=ilike.${queryValue(setCode)}`;
+  const eventFields = [
+    "slug",
+    "name",
+    "set_code",
+    "event_date",
+    "format_label",
+    "total_rounds",
+    "participant_count",
+    "is_team_draft",
+    "is_finalized",
+    "champion_player_slug",
+    "champion_display_name",
+    "champion_record",
+  ].join(",");
   const [sets, boards, events, windowBoards] = await Promise.all([
     fetchSets(),
     viewRows<PodBoardRow>(`${boardQuery(rawSlug)}&order=format_label.nullslast&limit=1`),
-    viewRows<{ slug: string }>(`public_pod_draft_events?select=slug&slug=ilike.${queryValue(rawSlug)}&limit=1`),
+    viewRows<PodEventRow>(`public_pod_draft_events?select=${eventFields}&slug=ilike.${queryValue(rawSlug)}&limit=1`),
     split > 0 ? viewRows<PodBoardRow>(`${boardQuery(rawSlug.slice(0, split))}&limit=1`) : [],
   ]);
   const meta = podSlugMeta(rawSlug, sets, boards?.[0]?.format_label ?? null);
@@ -664,10 +739,46 @@ const podSlugRoute = async (rawSlug: string, tail: string[]): Promise<RouteResol
     return resolved(meta, `/pods/${rawSlug.toLowerCase()}`);
   }
   if (event) {
-    return resolved(meta, `/pods/${event.slug}`);
+    return resolved({ ...meta, crawlHtml: podEventCrawlHtml(podEventSummary(event, sets)) }, `/pods/${event.slug}`);
   }
   const lookupFailed = sets === null || boards === null || events === null || windowBoards === null;
   return resolved(meta, `/pods/${rawSlug}`, !lookupFailed);
+};
+
+type PodEventRow = {
+  slug: string;
+  name: string;
+  set_code: string;
+  event_date: string;
+  format_label: string | null;
+  total_rounds: number;
+  participant_count: number;
+  is_team_draft: boolean;
+  is_finalized: boolean;
+  champion_player_slug: string | null;
+  champion_display_name: string | null;
+  champion_record: string | null;
+};
+
+const podEventSummary = (event: PodEventRow, sets: SetRow[] | null): PodEventSummary => {
+  const setName = sets?.find((set) => set.code === event.set_code)?.name;
+  const date = new Date(`${event.event_date}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return {
+    name: event.name,
+    formatName: event.format_label ?? setName ?? event.set_code,
+    date,
+    playerCount: event.participant_count,
+    rounds: event.total_rounds,
+    isTeamDraft: event.is_team_draft,
+    championName: event.is_finalized ? event.champion_display_name : null,
+    championSlug: event.is_finalized ? event.champion_player_slug : null,
+    championRecord: event.champion_record,
+  };
 };
 
 const podSlugMeta = (rawSlug: string, sets: SetRow[] | null, formatLabel: string | null): RouteMeta => {
@@ -717,11 +828,10 @@ const hallOfFameRoute = async (rawCode: string | undefined, view: string | undef
   const day = calendar?.[0]?.day ?? null;
   const exists = setName !== null && (event !== undefined || day !== null);
   const lookupFailed = sets === null || events === null || calendar === null;
-  const meta = page(
-    `${code} Set Championship`,
-    setName ? championshipDescription(setName, event, day) : null,
-    { kind: "setSymbol", code },
-  );
+  const meta = page(`${code} Set Championship`, setName ? championshipDescription(setName, event, day) : null, {
+    kind: "setSymbol",
+    code,
+  });
   return resolved(meta, canonicalPath, !knownTab || (!exists && !lookupFailed));
 };
 
@@ -784,11 +894,10 @@ const episodesMeta = async (rest: string[]): Promise<RouteMeta> => {
   const setCode = slug.toUpperCase();
   const setName = await fetchEpisodeSetName(setCode);
   if (setName) {
-    return page(
-      `${setCode} Episodes`,
-      `Episodes, set reviews and draft guides for ${setName}`,
-      { kind: "setSymbol", code: setCode },
-    );
+    return page(`${setCode} Episodes`, `Episodes, set reviews and draft guides for ${setName}`, {
+      kind: "setSymbol",
+      code: setCode,
+    });
   }
   const episodeMeta = await episodeSlugMeta(slug);
   return episodeMeta ?? page(titleCaseSlug(slug, new Set()), EPISODE_WATCH_FALLBACK);
@@ -894,6 +1003,26 @@ const toolsRoute = async (rest: string[]): Promise<RouteResolution> => {
   };
   return resolved(meta, `/tools/craft/${setCode}`);
 };
+
+const DAILY_SEALED_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+const dailySealedRoute = async (rawDay: string | undefined): Promise<RouteResolution> => {
+  const day = rawDay && DAILY_SEALED_DAY.test(rawDay) ? rawDay : null;
+  const filter = day ? `day=eq.${day}` : "order=day.desc&limit=1";
+  const pools = await viewRows<{ day: string; set_code: string; pool_number: number }>(
+    `public_daily_sealed_pools?select=day,set_code,pool_number&${filter}`,
+  );
+  const pool = pools?.[0];
+  const path = day ? `/daily-sealed/${day}` : "/daily-sealed";
+  if (!pool) {
+    return resolved(page("Daily Sealed", DAILY_SEALED_DESCRIPTION), path, rawDay !== undefined);
+  }
+  const setName = setNameFor(await fetchSets(), pool.set_code);
+  const symbol: ImageIntent = { kind: "setSymbol", code: pool.set_code };
+  return resolved(page(`Daily Sealed: ${setName} Pool #${pool.pool_number}`, DAILY_SEALED_DESCRIPTION, symbol), path);
+};
+
+const DAILY_SEALED_DESCRIPTION = "Build from the same Sealed pool and see what the community picked each day";
 
 const setNameFor = (sets: SetRow[] | null, code: string): string =>
   sets?.find((set) => set.code === code)?.name ?? TIER_LIST_PREVIEW_SETS[code]?.name ?? mtgoSetName(code);

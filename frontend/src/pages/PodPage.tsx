@@ -33,10 +33,11 @@ import {
 } from "../data/hooks";
 import { resolveDeck } from "../data/draft-artifact";
 import { usePodDecklistAccess } from "../data/podDecklistAccess";
+import { useDeckEditor } from "../components/pod/useDeckEditor";
 import { useCardImageMap } from "../data/cardImages";
 import { isChampionshipEvent, podDiscordName, podEventTitle, podSeatName } from "../data/utils";
 import { ChampionshipBracket } from "../components/hallOfFame/ChampionshipBracket";
-import { PlayerProfileCard } from "../components/hallOfFame/PlayerProfileCard";
+import { Top8Cards } from "../components/hallOfFame/Top8Cards";
 import { useChampionship } from "../components/hallOfFame/useChampionship";
 import {
   championshipMedia,
@@ -162,9 +163,9 @@ export function PodPage({
   const { data: matches, isLoading: matchesLoading } = usePodEventMatches(eventId, live);
   const { data: replays, isLoading: replaysLoading } = usePodEventReplays(eventId);
   const decklistAccess = usePodDecklistAccess(event, participantRows);
-  const isChampionship = event ? isChampionshipEvent(event.name) : false;
+  const isChampionship = event ? isChampionshipEvent(event) : false;
   const { data: setEvents } = usePodEvents(event && !isChampionship ? event.setCode : undefined);
-  const championshipPod = event ? championshipPodNumber(event.name) : null;
+  const championshipPod = event ? championshipPodNumber(event) : null;
   const championship = useChampionship(
     isChampionship && event ? event : undefined,
     live,
@@ -203,6 +204,7 @@ export function PodPage({
     () => (draftArtifact && deckTarget ? resolveDeck(draftArtifact, deckTarget.seatIndex) : null),
     [draftArtifact, deckTarget],
   );
+  const deckEditor = useDeckEditor(deckTarget ? draftArtifact : undefined, eventId ?? "", deckTarget?.seatIndex ?? -1);
   const neighbourDeck = (direction: number): PodSeat | null => {
     if (!deckTarget) return null;
     const index = seats.findIndex((s) => s.seatIndex === deckTarget.seatIndex);
@@ -217,7 +219,7 @@ export function PodPage({
   };
 
   const siblingEvents = isChampionship
-    ? championshipEvents?.filter((e) => championshipPodNumber(e.name) === null)
+    ? championshipEvents?.filter((e) => championshipPodNumber(e) === null)
     : setEvents;
   const { prevEvent, nextEvent } = useMemo(() => {
     if (!siblingEvents || !event) return { prevEvent: null, nextEvent: null };
@@ -248,7 +250,8 @@ export function PodPage({
   const chromeOffset = isLandscapePhone ? CHROME_OFFSET_LANDSCAPE : CHROME_OFFSET;
   const panelMinWidth = isLandscapePhone ? PANEL_MIN_WIDTH_LANDSCAPE : PANEL_MIN_WIDTH;
   const mainClass = `flex-1 flex flex-col px-3 min-h-0 ${isLandscapePhone ? "pb-2" : "md:px-6 pb-5"}`;
-  const tableColumnPad = isLandscapePhone ? "py-1 pr-2" : "py-3 md:py-4 pr-5 md:pr-7";
+  const panelGutter = isChampionship && championshipView === "top8" ? "" : "pr-5 md:pr-7";
+  const tableColumnPad = isLandscapePhone ? "py-1 pr-2" : `py-3 md:py-4 ${panelGutter}`;
   const contentRowPad = isLandscapePhone ? "py-1" : "py-2";
   const pageHeader = isLandscapePhone ? (
     <MobilePageHeader
@@ -460,6 +463,7 @@ export function PodPage({
       onTabChange={(tab) => replaceDeck(deckHrefFor(deckTarget, tab))}
       draftLogHref={draftArtifact ? podDraftLogHref(event.slug, deckTarget) : null}
       cardImages={warmedImages}
+      editor={deckEditor}
       onClose={closeDeck}
       onPrev={prevDeckHref ? () => replaceDeck(prevDeckHref) : undefined}
       onNext={nextDeckHref ? () => replaceDeck(nextDeckHref) : undefined}
@@ -495,15 +499,8 @@ export function PodPage({
             />
           </div>
         ) : isChampionship && championshipView === "top8" ? (
-          <div className="px-3 py-4 flex flex-col gap-3">
-            {championship.players.map((player) => (
-              <PlayerProfileCard
-                key={player.key}
-                player={player}
-                setCode={event.setCode}
-                loading={championship.statsLoading}
-              />
-            ))}
+          <div className="px-3 py-4">
+            <Top8Cards players={championship.players} setCode={event.setCode} loading={championship.statsLoading} />
           </div>
         ) : (
           <MobileSeatStack
@@ -580,16 +577,7 @@ export function PodPage({
                 <span className="flex-[1_1_140px]" />
               </div>
             ) : isChampionship && championshipView === "top8" ? (
-              <div className="w-full grid grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-4 self-start">
-                {championship.players.map((player) => (
-                  <PlayerProfileCard
-                    key={player.key}
-                    player={player}
-                    setCode={event.setCode}
-                    loading={championship.statsLoading}
-                  />
-                ))}
-              </div>
+              <Top8Cards players={championship.players} setCode={event.setCode} loading={championship.statsLoading} />
             ) : (
               <PodTable
                 participants={seats}

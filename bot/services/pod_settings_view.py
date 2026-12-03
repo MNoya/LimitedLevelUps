@@ -20,6 +20,7 @@ from bot.services.pod_format import (
     default_pick_timer_for, format_change_message, settings_change_message, settings_notice_marker,
     settings_notice_markers,
 )
+from bot.services.pod_event_settings import standard_pick_timer
 from bot.services.pod_notices import send_settings_notice
 from bot.services.pod_drafts import is_championship
 from bot.services.pod_registration_embed import update_registered_embed
@@ -37,8 +38,9 @@ from bot.services.pod_seating_select import (
     seating_mode_change_message,
     seating_mode_options,
 )
-from bot.services.pod_tournament import actor_label, is_pod_organizer
+from bot.services.pod_tournament import actor_label, closed_decklist_after_pairing, is_pod_organizer
 from bot.services.pod_schedule import SCHEDULE_TZ
+from bot.services.pod_table_trim import Seat
 from bot.discord_helpers import run_detached
 from bot.sets import active_set_code
 
@@ -46,6 +48,8 @@ from bot.sets import active_set_code
 Apply = Callable[[discord.Interaction, str], Awaitable[str | None]]
 KickApply = Callable[[discord.Interaction, str], Awaitable[str | None]]
 KickTargetsProvider = Callable[[], list[tuple[str, str]]]
+TrimPreview = Callable[[int], Awaitable[list[Seat]]]
+TrimApply = Callable[[int, list[Seat]], Awaitable[str | None]]
 LinkApply = Callable[[discord.Interaction, str, discord.abc.User], Awaitable[str | None]]
 LinkTargetsProvider = Callable[[], Awaitable[list[str]]]
 CancelApply = Callable[[discord.Interaction], Awaitable[str | None]]
@@ -136,10 +140,33 @@ def max_players_notice(actor: str, count: int) -> str:
     return settings_change_message(actor, "Max Players", str(count))
 
 
+def trim_prompt(count: int, leaving: list[Seat]) -> str:
+    names = "\n".join(f"- **{seat.arena_name}**" for seat in leaving)
+    return f"Remove {len(leaving)} players to make the table {count}?\n{names}"
+
+
+def trim_notice(actor: str, leaving: list[Seat]) -> str:
+    names = ", ".join(f"<@{seat.discord_id}>" if seat.discord_id else f"**{seat.arena_name}**" for seat in leaving)
+    return f"🔨 {names} removed by {actor} to shrink the table"
+
+
 def closed_decklist_notice(actor: str, closed: bool) -> str:
     subtext = ("Decklists and the draft logs stay hidden on the website until the pod finishes"
                if closed else "Decklists and the draft log show on the website now")
     return settings_change_message(actor, "Closed Decklist", "On" if closed else "Off", subtext=subtext)
+
+
+OPEN_TABLES_SETTING = "Open Tables"
+
+
+def open_tables_mode_label(by_hand: bool) -> str:
+    return "By Organizer" if by_hand else "At Start Time"
+
+
+def open_tables_mode_notice(actor: str, by_hand: bool) -> str:
+    subtext = ("The tables open only when an Organizer presses Open Tables"
+               if by_hand else "The tables open at the start time")
+    return settings_change_message(actor, OPEN_TABLES_SETTING, open_tables_mode_label(by_hand), subtext=subtext)
 
 
 def description_notice(actor: str, text: str | None) -> str:
@@ -170,6 +197,7 @@ class PodSettingsView(ui.View):
                  cube_format: bool = False,
                  on_picks_per_pack: Apply | None = None, current_picks_per_pack: int | None = None,
                  on_max_players: Apply | None = None, current_max_players: int | None = None,
+                 trim_preview: TrimPreview | None = None, on_trim: TrimApply | None = None,
                  kick_targets_provider: KickTargetsProvider | None = None,
                  on_kick: KickApply | None = None,
                  link_targets_provider: LinkTargetsProvider | None = None,
@@ -181,6 +209,7 @@ class PodSettingsView(ui.View):
                  on_description: DescriptionApply | None = None, current_description: str | None = None,
                  on_event_name: EventNameApply | None = None,
                  on_closed_decklist: Apply | None = None, current_closed_decklist: bool = False,
+                 on_open_by_hand: Apply | None = None, current_open_by_hand: bool = False,
                  event_name: str | None = None, mock: bool = False,
                  notice_channel: discord.abc.Messageable | None = None) -> None:
         super().__init__(timeout=300)
@@ -206,6 +235,8 @@ class PodSettingsView(ui.View):
         self.current_picks_per_pack = current_picks_per_pack
         self.on_max_players = on_max_players
         self.current_max_players = current_max_players
+        self.trim_preview = trim_preview
+        self.on_trim = on_trim
         self.kick_targets_provider = kick_targets_provider
         self.on_kick = on_kick
         self.link_targets_provider = link_targets_provider
@@ -220,6 +251,8 @@ class PodSettingsView(ui.View):
         self.on_event_name = on_event_name
         self.on_closed_decklist = on_closed_decklist
         self.current_closed_decklist = current_closed_decklist
+        self.on_open_by_hand = on_open_by_hand
+        self.current_open_by_hand = current_open_by_hand
         self.event_name = event_name
         self.mock = mock
         if on_format is not None:
@@ -240,6 +273,8 @@ class PodSettingsView(ui.View):
             self.add_item(_LinkPlayersButton(row=3))
         if kick_targets_provider is not None and on_kick is not None:
             self.add_item(_KickPlayerButton(row=3))
+        if on_open_by_hand is not None:
+            self.add_item(_OpenTablesModeButton(current_open_by_hand, row=3))
         if on_picks_per_pack is not None:
             self.add_item(_PicksPerPackButton(current_picks_per_pack, row=4))
         if on_manage_rounds is not None:
@@ -304,6 +339,7 @@ class PodSettingsView(ui.View):
             on_picks_per_pack=self.on_picks_per_pack,
             current_picks_per_pack=self.current_picks_per_pack,
             on_max_players=self.on_max_players, current_max_players=self.current_max_players,
+            trim_preview=self.trim_preview, on_trim=self.on_trim,
             kick_targets_provider=self.kick_targets_provider, on_kick=self.on_kick,
             link_targets_provider=self.link_targets_provider, on_link=self.on_link,
             on_manage_rounds=self.on_manage_rounds, on_restart=self.on_restart,
@@ -312,6 +348,7 @@ class PodSettingsView(ui.View):
             on_event_name=self.on_event_name,
             on_closed_decklist=self.on_closed_decklist,
             current_closed_decklist=self.current_closed_decklist,
+            on_open_by_hand=self.on_open_by_hand, current_open_by_hand=self.current_open_by_hand,
             event_name=self.event_name, mock=self.mock,
             notice_channel=self.notice_channel,
         ))
@@ -337,6 +374,16 @@ class PodSettingsView(ui.View):
         self.current_closed_decklist = closed
         notice = closed_decklist_notice(actor_label(interaction), closed)
         await self._render(interaction, [(notice, settings_notice_marker("Closed Decklist"))])
+
+    async def _apply_open_by_hand(self, interaction: discord.Interaction, by_hand: bool) -> None:
+        await interaction.response.defer()
+        err = await self.on_open_by_hand(interaction, "1" if by_hand else "0")
+        if err:
+            await interaction.followup.send(f"⚠️ {err}", ephemeral=True)
+            return
+        self.current_open_by_hand = by_hand
+        notice = open_tables_mode_notice(actor_label(interaction), by_hand)
+        await self._render(interaction, [(notice, settings_notice_marker(OPEN_TABLES_SETTING))])
 
     async def _apply_details(self, interaction: discord.Interaction, name: str | None,
                              text: str | None) -> None:
@@ -370,7 +417,8 @@ class PodSettingsView(ui.View):
         together. No-op when the timer control is absent or already at the target."""
         if self.on_timer is None:
             return None
-        target = default_pick_timer_for(self.current_code, standard=settings.pod_draft_pick_timer)
+        standard = standard_pick_timer(mock=self.mock)
+        target = default_pick_timer_for(self.current_code, standard=standard)
         if target == self.current_timer:
             return None
         err = await self.on_timer(interaction, str(target))
@@ -438,9 +486,13 @@ class _PairingSetting(ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         view: PodSettingsView = self.view
         mode = self.values[0]
-        await view.apply(interaction, on_apply=view.on_pairing, value=mode, attr="current_mode",
-                         notice=pairing_change_message(actor_label(interaction), mode),
-                         marker=settings_notice_markers("Pairings"))
+        previous_mode = view.current_mode
+        if not await view._commit(interaction, view.on_pairing, "current_mode", mode):
+            return
+        view.current_closed_decklist = closed_decklist_after_pairing(
+            previous_mode, mode, view.current_closed_decklist)
+        notice = pairing_change_message(actor_label(interaction), mode)
+        await view._render(interaction, [(notice, settings_notice_markers("Pairings"))])
 
 
 class _SeatingSetting(ui.Select):
@@ -580,19 +632,68 @@ class _MaxPlayersSelect(ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         count = int(self.values[0])
         await interaction.response.defer()
+        leaving = await self.panel.trim_preview(count) if self.panel.trim_preview is not None else []
+        if leaving and self.panel.on_trim is not None:
+            await interaction.edit_original_response(
+                content=trim_prompt(count, leaving), view=_TrimConfirmView(self.panel, count, leaving),
+            )
+            return
         err = await self.panel.on_max_players(interaction, str(count))
         if err:
             await interaction.followup.send(f"⚠️ {err}", ephemeral=True)
             return
-        self.panel.current_max_players = count
-        await interaction.delete_original_response()
+        await _announce_max_players(self.panel, interaction, count)
+
+
+class _TrimConfirmView(ui.View):
+    """Asks before a lower Max Players removes seats, and re-asks when the room changed since the ask"""
+
+    def __init__(self, panel: PodSettingsView, count: int, leaving: list[Seat]) -> None:
+        super().__init__(timeout=120)
+        self.panel = panel
+        self.count = count
+        self.leaving = leaving
+
+    @ui.button(label="Remove", style=discord.ButtonStyle.red)
+    async def confirm(self, interaction: discord.Interaction, button: ui.Button) -> None:
+        await interaction.response.defer()
+        leaving = await self.panel.trim_preview(self.count)
+        if [seat.user_id for seat in leaving] != [seat.user_id for seat in self.leaving]:
+            if not leaving:
+                await interaction.delete_original_response()
+                return
+            await interaction.edit_original_response(
+                content=trim_prompt(self.count, leaving), view=_TrimConfirmView(self.panel, self.count, leaving),
+            )
+            return
+        err = await self.panel.on_trim(self.count, leaving)
+        if err:
+            await interaction.followup.send(f"⚠️ {err}", ephemeral=True)
+            return
+        await _announce_max_players(self.panel, interaction, self.count)
         channel = self.panel.notice_channel or interaction.channel
         if channel is not None:
-            await send_settings_notice(
-                channel, interaction.client.user,
-                max_players_notice(actor_label(interaction), count),
-                marker=settings_notice_marker("Max Players"),
+            await channel.send(
+                trim_notice(actor_label(interaction), leaving),
+                allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
             )
+
+    @ui.button(label="Cancel", style=discord.ButtonStyle.grey)
+    async def cancel(self, interaction: discord.Interaction, button: ui.Button) -> None:
+        await interaction.response.defer()
+        await interaction.delete_original_response()
+
+
+async def _announce_max_players(panel: PodSettingsView, interaction: discord.Interaction, count: int) -> None:
+    panel.current_max_players = count
+    await interaction.delete_original_response()
+    channel = panel.notice_channel or interaction.channel
+    if channel is not None:
+        await send_settings_notice(
+            channel, interaction.client.user,
+            max_players_notice(actor_label(interaction), count),
+            marker=settings_notice_marker("Max Players"),
+        )
 
 
 class _ClosedDecklistButton(ui.Button):
@@ -604,6 +705,17 @@ class _ClosedDecklistButton(ui.Button):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await self.view._apply_closed_decklist(interaction, not self.view.current_closed_decklist)
+
+
+class _OpenTablesModeButton(ui.Button):
+    def __init__(self, by_hand: bool, row: int | None = None) -> None:
+        super().__init__(
+            label=f"{OPEN_TABLES_SETTING}: {open_tables_mode_label(by_hand)}",
+            emoji="✋" if by_hand else "⏰", style=discord.ButtonStyle.grey, row=row,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await self.view._apply_open_by_hand(interaction, not self.view.current_open_by_hand)
 
 
 class PodDescriptionModal(ui.Modal, title="Pod Description"):

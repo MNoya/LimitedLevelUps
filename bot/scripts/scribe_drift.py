@@ -8,7 +8,7 @@ render depends on and prints what needs a code change:
     .venv/bin/python -m bot.scripts.scribe_drift
     .venv/bin/python -m bot.scripts.scribe_drift --previous /tmp/prev.json
 
-``--previous`` points at the calendar being replaced (``git show HEAD:scribe_calendar.json``)
+``--previous`` points at the calendar being replaced (``git show HEAD:event_calendar.json``)
 and adds new-since-last-capture reporting for tags and format labels. Read-only; exits 1 when anything
 needs attention so a caller can branch on it.
 """
@@ -16,19 +16,20 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
-from bot.commands.event_scribe import BOOSTER_LABELS, DRAFT_FORMATS, _seed_for_label, _slugify
+from bot.commands.event_scribe import BOOSTER_LABELS, DRAFT_FORMATS, seed_for_label, slugify
 from bot.services import mtgscribe
 from bot.services.scribe_formats import FORMAT_SHORT_NAMES
-from bot.services.watch_party import PREMIER_SCHEDULES, covered_events
+from bot.services.pro_events import PRO_EVENTS_PATH, load_pro_events
 from bot.sets import ALL_SETS, CUBE_CODE, CUBE_VARIANTS, active_set_code
 
 SET_SYMBOL_DIR = Path(__file__).resolve().parents[2] / "frontend" / "public" / "set-symbols"
 COMPETITIVE_HINTS = ("qualifier", "play-in", "championship", "arena-open")
 FLASHBACK_FORMATS = ("Premier Draft", "Traditional Draft", "Sealed", "Traditional Sealed")
 ACCEPTED_LONG_FORMATS = ("Contender Draft", "Alchemy Draft", "Remix Draft", "Omniscience Draft")
+ESTIMATE_HORIZON = timedelta(days=30)
 
 
 def main() -> None:
@@ -36,7 +37,7 @@ def main() -> None:
     parser.add_argument("--previous", type=Path, help="the calendar being replaced, for new-since reporting")
     args = parser.parse_args()
 
-    events = mtgscribe.load_events(arena_only=True)
+    events = mtgscribe.load_events()
     findings: list[str] = []
     findings.extend(_unmapped_format_labels(events))
     findings.extend(_ambiguous_set_labels(events))
@@ -46,7 +47,7 @@ def main() -> None:
     findings.extend(_unlisted_competitive_tags(events))
     findings.extend(_missing_set_symbols(events))
     findings.extend(_encoded_titles(events))
-    findings.extend(_untimed_premier_events(mtgscribe.load_events(arena_only=False)))
+    findings.extend(_estimated_pro_events(date.today()))
     if args.previous is not None:
         findings.extend(_new_since(events, args.previous))
 
@@ -60,12 +61,12 @@ def main() -> None:
     raise SystemExit(1)
 
 
-def _untimed_premier_events(events: list) -> list[str]:
+def _estimated_pro_events(today: date) -> list[str]:
     findings = []
-    for covered in covered_events(events):
-        if covered.kind.scheduled_event and covered.name not in PREMIER_SCHEDULES:
-            findings.append(f"premier event {covered.name!r} has no PREMIER_SCHEDULES entry; its Scheduled Event "
-                            f"falls back to 9 AM–6 PM ET")
+    for covered in load_pro_events():
+        if covered.estimated and today <= covered.first_day <= today + ESTIMATE_HORIZON:
+            findings.append(f"pro event {covered.name!r} starts {covered.first_day} on estimated times; "
+                            f"confirm them in {PRO_EVENTS_PATH.name}")
     return findings
 
 
@@ -90,7 +91,7 @@ def _ambiguous_set_labels(events: list) -> list[str]:
         matches = [seed for seed in ALL_SETS
                    if seed.name.lower() in label.lower() or label.lower() in seed.name.lower()]
         if len(matches) > 1:
-            picked = _seed_for_label(label)
+            picked = seed_for_label(label)
             codes = ", ".join(seed.code for seed in matches)
             findings.append(f"set label {label!r} matches {codes} — resolves to {picked.code}")
     return findings
@@ -101,7 +102,7 @@ def _unmatched_set_labels(events: list) -> list[str]:
     product ("Mixed-Up"), a missing set otherwise."""
     findings = []
     for label in sorted({event.group_label for event in events if "limited" in event.tag_slugs}):
-        if _seed_for_label(label) is not None:
+        if seed_for_label(label) is not None:
             continue
         if any(word in label.lower() for word in ("cube", "midweek")):
             continue
@@ -117,7 +118,7 @@ def _untagged_reruns(events: list) -> list[str]:
     for event in events:
         if mtgscribe.FLASHBACK_TAG in event.tag_slugs or event.format_label not in FLASHBACK_FORMATS:
             continue
-        seed = _seed_for_label(event.group_label)
+        seed = seed_for_label(event.group_label)
         if seed is None or seed.code == CUBE_CODE or seed.end_date is None or seed.end_date >= today:
             continue
         findings.append(f"{event.title!r} ({event.start:%b %-d}) reruns rotated-out {seed.code} "
@@ -168,7 +169,7 @@ def _missing_set_symbols(events: list) -> list[str]:
     """The symbol PNG is the source for the Discord application emoji, so a set without one renders
     its lines with no glyph."""
     rendered = [event for event in events if "limited" in event.tag_slugs]
-    seeds = {seed.code for seed in (_seed_for_label(event.group_label) for event in rendered) if seed is not None}
+    seeds = {seed.code for seed in (seed_for_label(event.group_label) for event in rendered) if seed is not None}
     findings = []
     for code in sorted(seeds):
         if not (SET_SYMBOL_DIR / f"{code.lower()}.png").exists():
@@ -189,7 +190,7 @@ def _new_since(events: list, previous_path: Path) -> list[str]:
         old_raw = json.load(previous_file)
     old = [mtgscribe._parse_event(raw) for raw in old_raw]
     findings = []
-    set_slugs = {_slugify(seed.name) for seed in ALL_SETS}
+    set_slugs = {slugify(seed.name) for seed in ALL_SETS}
     new_tags = {tag for event in events for tag in event.tag_slugs} - {t for e in old for t in e.tag_slugs}
     for tag in sorted(new_tags - set_slugs):
         findings.append(f"new tag {tag!r}")

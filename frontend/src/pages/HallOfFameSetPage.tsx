@@ -8,11 +8,12 @@ import {
   ChampionshipMobileTitle,
   ChampionshipTabs,
   ChampionshipTitle,
+  FINISHED_TABS,
   UPCOMING_TABS,
   type ChampionshipMedia,
   type ChampionshipTab,
 } from "../components/hallOfFame/ChampionshipChrome";
-import { PlayerProfileCard } from "../components/hallOfFame/PlayerProfileCard";
+import { Top8Cards } from "../components/hallOfFame/Top8Cards";
 import { DeckScreenshotModal } from "../components/pod/DeckScreenshotModal";
 import { PodPagePathProvider } from "../components/pod/podLinks";
 import { QualificationList } from "../components/hallOfFame/QualificationList";
@@ -35,6 +36,7 @@ import {
   podView,
   type ChampionshipView,
 } from "../data/setChampionship";
+import { specialChampionship } from "../data/specialChampionships";
 import type { PodEventSummary } from "../types/leaderboard";
 import { PodPage } from "./PodPage";
 
@@ -51,11 +53,18 @@ export function HallOfFameSetPage() {
   }
   const started = event !== undefined && (event.isFinalized || new Date(event.eventTime).getTime() <= Date.now());
   if (event && started && pods.length > 0) {
+    const pod = pods.find((entry) => podView(championshipPodNumber(entry) ?? 0) === view);
+    if (specialChampionship(event.eventId)) {
+      const tabs = [...podTabs(pods), ...FINISHED_TABS];
+      if (pod) {
+        return <HostedPodPage slug={pod.slug} view={view} tabs={tabs} />;
+      }
+      return isPodView(view) ? toBase : <HostedPodPage slug={event.slug} view={view} tabs={tabs} />;
+    }
     const tabs = splitChampionshipTabs(pods);
     if (view === "table") {
       return <GrandFinalPage event={event} pods={pods} tabs={tabs} />;
     }
-    const pod = pods.find((entry) => podView(championshipPodNumber(entry.name) ?? 0) === view);
     return pod ? <HostedPodPage slug={pod.slug} view={view} tabs={tabs} /> : toBase;
   }
   if (event && started) {
@@ -81,11 +90,14 @@ function HostedPodPage({ slug, view, tabs }: { slug: string; view: ChampionshipV
 }
 
 function splitChampionshipTabs(pods: PodEventSummary[]): ChampionshipTab[] {
-  const podTabs = pods.map((pod) => {
-    const number = championshipPodNumber(pod.name) ?? 0;
+  return [{ view: "table", label: "GRAND FINAL" }, ...podTabs(pods)];
+}
+
+function podTabs(pods: PodEventSummary[]): ChampionshipTab[] {
+  return pods.map((pod) => {
+    const number = championshipPodNumber(pod) ?? 0;
     return { view: podView(number), label: `POD ${number}` };
   });
-  return [{ view: "table", label: "GRAND FINAL" }, ...podTabs];
 }
 
 function GrandFinalPage({
@@ -119,7 +131,7 @@ function GrandFinalPage({
     if (!pod) {
       return undefined;
     }
-    const view = podView(championshipPodNumber(pod.name) ?? 0);
+    const view = podView(championshipPodNumber(pod) ?? 0);
     return `${championshipViewHref(event.setCode, view)}?${new URLSearchParams({ player: name })}`;
   };
   return (
@@ -177,20 +189,7 @@ function UpcomingChampionship({ setCode, view }: { setCode: string; view: Champi
 
   const content =
     view === "top8" ? (
-      <div
-        className={
-          isMobile ? "flex flex-col gap-3" : "w-full grid grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-4"
-        }
-      >
-        {players.map((player) => (
-          <PlayerProfileCard
-            key={player.key}
-            player={player}
-            setCode={setCode}
-            loading={statsLoading || field.loading}
-          />
-        ))}
-      </div>
+      <Top8Cards players={players} setCode={setCode} loading={statsLoading || field.loading} />
     ) : (
       <QualificationList
         entrants={field.invited}
@@ -203,7 +202,7 @@ function UpcomingChampionship({ setCode, view }: { setCode: string; view: Champi
 
   return (
     <ChampionshipShell setCode={setCode} label={UPCOMING_LABEL} day={day} tabs={UPCOMING_TABS} view={view}>
-      <div className={view === "top8" ? "w-full" : "w-full max-w-[860px] mx-auto"}>{content}</div>
+      <div className={view === "top8" ? "w-full h-full" : "w-full max-w-[860px] mx-auto"}>{content}</div>
     </ChampionshipShell>
   );
 }
@@ -232,6 +231,7 @@ function ChampionshipShell({
   const isMobile = useIsMobile();
   const switchView = (next: ChampionshipView) => navigate(`${championshipViewHref(setCode, next)}${location.search}`);
   const title = { setCode, label, day, media };
+  const top8ScrollsItself = view === "top8";
 
   if (isMobile) {
     return (
@@ -260,7 +260,8 @@ function ChampionshipShell({
         </div>
         <div
           className={cn(
-            "flex-1 min-h-0 overflow-y-auto themed-scrollbar py-4",
+            "flex-1 min-h-0 py-4",
+            !top8ScrollsItself && "overflow-y-auto themed-scrollbar",
             centered && "flex items-center justify-center pb-[140px]",
           )}
         >

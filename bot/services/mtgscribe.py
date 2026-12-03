@@ -1,6 +1,6 @@
 """MTG Scribe's event calendar, served from a bundled snapshot, plus the REST client that captures it.
 
-``scribe_calendar.json`` is what the bot reads — ``load_events`` never touches the network. MTG Scribe
+``event_calendar.json`` is what the bot reads — ``load_events`` never touches the network. MTG Scribe
 publishes each set's queues weeks ahead and the schedule holds for the window, so fetching per
 invocation bought little and cost seconds: three sequential pages, capped at 50 events each, on a host
 whose account-level anti-bot (``/.well-known/sgcaptcha/``) intermittently challenges datacenter egress
@@ -34,7 +34,7 @@ from bot.config import USER_AGENT
 logger = logging.getLogger(__name__)
 
 EVENTS_URL = "https://mtgscribe.com/wp-json/tribe/events/v1/events"
-CALENDAR_PATH = Path(__file__).resolve().parents[2] / "scribe_calendar.json"
+CALENDAR_PATH = Path(__file__).resolve().parents[2] / "event_calendar.json"
 STALE_HORIZON = timedelta(days=14)
 PER_PAGE = 50
 REQUEST_TIMEOUT = 15
@@ -81,17 +81,12 @@ CUBE_TAG = "cube"
 DRAFT_TAG = "draft"
 SEALED_TAGS = ("sealed", "traditional-sealed")
 COMPETITIVE_TAGS = ("play-in", "qualifier", "arena-championship", "arena-limited-championship-qualifier",
-                    "arena-open")
+                    "arena-limited-championship", "arena-open")
 
 
-def load_events(*, arena_only: bool = True) -> list[ScribeEvent]:
-    """Every event in the bundled calendar. No network, so this is the read every command and tick uses.
-
-    ``arena_only`` keeps MTG Arena client events (the ``arena`` tag) and drops tabletop
-    programs. The Limited-vs-Constructed cut is left to the caller, so the Midweek view
-    can surface constructed queues.
-    """
-    events = _parse_event_dicts(_load_calendar(), arena_only)
+def load_events() -> list[ScribeEvent]:
+    """The bundled calendar's MTG Arena events, read with no network by every command and tick"""
+    events = [event for event in map(_parse_event, _load_calendar()) if ARENA_TAG in event.tag_slugs]
     _warn_if_stale(events)
     return events
 
@@ -133,23 +128,15 @@ def _load_calendar() -> list[dict]:
         return json.load(calendar)
 
 
-def _parse_event_dicts(raw_events: list[dict], arena_only: bool) -> list[ScribeEvent]:
-    events = [_parse_event(raw) for raw in raw_events]
-    if arena_only:
-        return [event for event in events if ARENA_TAG in event.tag_slugs]
-    return events
-
-
 def _warn_if_stale(events: list[ScribeEvent]) -> None:
-    """The calendar is the only source, so a skipped ``snapshot_scribe`` run would otherwise decay
-    into an empty schedule with nothing saying why."""
+    """The calendar is the only source, so a skipped refresh would otherwise decay into an empty schedule"""
     if not events:
-        logger.warning(f"{CALENDAR_PATH.name} holds no events; run bot.scripts.snapshot_scribe")
+        logger.warning(f"{CALENDAR_PATH.name} holds no events; run the /update-schedule skill")
         return
     latest_end = max(event.end for event in events)
     if latest_end - datetime.now(timezone.utc) < STALE_HORIZON:
         logger.warning(f"{CALENDAR_PATH.name} runs out on {latest_end:%Y-%m-%d}; "
-                       "run bot.scripts.snapshot_scribe and deploy")
+                       "run the /update-schedule skill and deploy")
 
 
 def group_events(events: list[ScribeEvent]) -> list[EventGroup]:

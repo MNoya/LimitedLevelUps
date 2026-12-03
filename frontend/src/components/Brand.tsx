@@ -156,6 +156,8 @@ const BESPOKE_GLYPHS: Record<string, BespokeGlyph> = {
   MEMA: { src: `${import.meta.env.BASE_URL}set-symbols/mema.png`, mode: "mask" },
   FRC: { src: `${import.meta.env.BASE_URL}set-symbols/frc.svg`, mode: "mask" },
   TRK: { src: `${import.meta.env.BASE_URL}set-symbols/trk.png`, mode: "mask" },
+  NAU: { src: `${import.meta.env.BASE_URL}set-symbols/nau.png`, mode: "mask" },
+  SDS: { src: `${import.meta.env.BASE_URL}set-symbols/sds.svg`, mode: "mask" },
 };
 
 export function keyruneClass(code: string): string {
@@ -206,6 +208,10 @@ export function setGlyphCode(set: { code: string; custom?: boolean; glyphCode?: 
   return set.code;
 }
 
+export function podEventGlyphCode(event: { setCode: string; formatLabel: string | null }): string {
+  return setGlyphCode({ code: event.setCode, custom: event.formatLabel != null });
+}
+
 export type Rarity = "common" | "uncommon" | "rare" | "mythic";
 
 export function RaritySetGlyph({ code, rarity, size }: { code: string; rarity: Rarity; size: number }) {
@@ -220,6 +226,14 @@ export function RaritySetGlyph({ code, rarity, size }: { code: string; rarity: R
       style={{ fontSize: size, color: isCommon ? "#fff" : undefined }}
     />
   );
+}
+
+export function hasBespokeGlyph(code: string): boolean {
+  return code in BESPOKE_GLYPHS;
+}
+
+export function BespokeSetGlyph({ code, size, fill }: { code: string; size: number; fill: string }) {
+  return <BespokeGlyphMark glyph={BESPOKE_GLYPHS[code]} size={size} className="block shrink-0" fill={fill} />;
 }
 
 export function SetGlyph({ code, size = 18, className = "text-white" }: { code: string; size?: number | string; className?: string }) {

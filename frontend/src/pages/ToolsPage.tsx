@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Coins, FerrisWheel, Hammer, Library, Swords, Trophy, type LucideIcon } from "lucide-react";
+import { Coins, FerrisWheel, Hammer, Layers, Library, Swords, Trophy, type LucideIcon } from "lucide-react";
 import { TrophyTitle } from "../components/draftGames/trophy/TrophyTitle";
 import { WheelTitle } from "../components/draftGames/wheel/WheelTitle";
 import { PageShell } from "../components/PageShell";
@@ -8,6 +8,7 @@ import { PanelShell } from "../components/CommunityBits";
 import { WildcardIcon } from "../components/WildcardIcon";
 import { ArrowRight } from "../components/Icons";
 import { cn } from "../lib/utils";
+import { DAILY_SEALED_BLURB } from "../data/dailySealed";
 import { fantasyEventPath, proPlayHomeEvent } from "../components/fantasy/fantasyEvents";
 import { TROPHY_GAME_TITLE, WHEEL_GAME_TITLE } from "../data/draftGames";
 
@@ -42,6 +43,12 @@ export function ToolsPage() {
       blurb: "Fantasy Magic and past Pro Tour results",
       Icon: Swords,
       to: fantasyEventPath(proPlayHomeEvent(new Date())),
+    },
+    {
+      title: "Daily Sealed",
+      blurb: DAILY_SEALED_BLURB,
+      Icon: Layers,
+      to: "/daily-sealed",
     },
     {
       title: WHEEL_GAME_TITLE,

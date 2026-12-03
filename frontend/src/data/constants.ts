@@ -3,8 +3,8 @@ import cardStatsSets from "../../../card_stats_sets.json";
 // The frontend's single source of truth for values the backend owns elsewhere — keep them in sync when they change.
 
 // Active set fallback when the live set isn't yet known from the network
-export const ACTIVE_SET_CODE = "FRA";
-export const ACTIVE_SET_NAME = "Reality Fracture";
+export const ACTIVE_SET_CODE = "TRK";
+export const ACTIVE_SET_NAME = "Star Trek";
 
 // Site name and the title separator. functions/_middleware.ts imports these too, so the
 // browser tab (set by DocumentTitle) and the link-unfurl title render the exact same string.
@@ -22,6 +22,7 @@ export const IDENTITY_VIEWS = ["public_player", "public_self_reported_events", "
 // 17Lands tier-list ids per set, taken from a tier list's share link
 // (https://www.17lands.com/tier_list/<uid>). Add one as each set rotates in.
 export const TIER_LIST_UIDS: Record<string, string> = {
+  TRK: "03a686ab050b42d5a62bce8902e7f0df",
   FRA: "643f4ffbcde34632adca80bce7fdcdd9",
   HOB: "528d1c45d1f04b59abac2a897a8928c8",
   MSH: "1c86af8656f7432c83d9f9bb9c92f9df",
@@ -54,6 +55,7 @@ export const TIER_LIST_UIDS: Record<string, string> = {
   NEO: "0b2b04f23e104ddba3501cd009385d60",
   MID: "ef928c7c17bb4f57b09a75be5daf7df9",
   AFR: "1d901171375f4cff9834c751667c4254",
+  KHM: "69638dc98022443a9716300958e5fe9f",
   IKO: "db593297907e41af93eedd994e26da28",
   ELD: "30588ade239246d0ab12393d00dc801a",
   KTK: "a6346d2850ef45918508db61d057388e",
@@ -66,6 +68,10 @@ export const TIER_LIST_GRADERS: Record<
   string,
   Array<{ name: string; uid: string }>
 > = {
+  TRK: [
+    { name: "Alex", uid: "5d052764d08f49238b8232f591b46507" },
+    { name: "Marc", uid: "d13af031a76e4a868cf2d8aad3386e0a" },
+  ],
   FRA: [
     { name: "Alex", uid: "24d7fb5b20194808834be19680ae0d8d" },
     { name: "Marc", uid: "e95fd9365a86464cae2451e34c39102a" },
@@ -113,6 +119,10 @@ export const TIER_LIST_GRADERS: Record<
 };
 
 export const TIER_LIST_SET_GROUPS: Record<string, Array<{ label: string; glyph: string }>> = {
+  TRK: [
+    { label: "Main Set", glyph: "TRK" },
+    { label: "Stardates", glyph: "SDS" },
+  ],
   FRA: [
     { label: "Main Set", glyph: "FRA" },
     { label: "Special Guests", glyph: "SPG" },
@@ -208,8 +218,6 @@ export const TIER_LIST_SET_GROUPS: Record<string, Array<{ label: string; glyph: 
 export const hasTierList = (code: string): boolean =>
   Boolean(TIER_LIST_UIDS[code]) || (TIER_LIST_GRADERS[code]?.length ?? 0) > 0;
 
-export const CARD_STATS_SETS: string[] = cardStatsSets.sets;
-
 export const THREE_COLOR_SETS: string[] = cardStatsSets.threeColorSets;
 
 // Name/date for tier-list sets absent from the live feed; future startDate shows a PREVIEW badge
@@ -217,6 +225,7 @@ export const TIER_LIST_PREVIEW_SETS: Record<
   string,
   { name: string; startDate: string }
 > = {
+  TRK: { name: "Star Trek", startDate: "2026-11-10" },
   FRA: { name: "Reality Fracture", startDate: "2026-09-29" },
   HOB: { name: "The Hobbit", startDate: "2026-08-11" },
   MSH: { name: "Marvel Super Heroes", startDate: "2026-06-23" },

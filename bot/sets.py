@@ -18,6 +18,7 @@ a real ``end_date`` is filled in when a successor set is added. Keep an anticipa
 """
 from __future__ import annotations
 
+import calendar
 import json
 import re
 from dataclasses import dataclass
@@ -37,13 +38,22 @@ def release_instant(d: date) -> datetime:
     return datetime.combine(d, RELEASE_TIME, tzinfo=RELEASE_TZ).astimezone(timezone.utc)
 
 
-FRIDAY = 4
+def release_day_start(d: date) -> datetime:
+    return datetime.combine(d, time.min, tzinfo=RELEASE_TZ).astimezone(timezone.utc)
 
 
 def previous_weekday(day: date, weekday: int) -> date:
     """The latest `weekday` strictly before `day`."""
     back = (day.weekday() - weekday) % 7 or 7
     return day - timedelta(days=back)
+
+
+def weekday_on_or_before(day: date, weekday: int) -> date:
+    return day - timedelta(days=(day.weekday() - weekday) % 7)
+
+
+def weekday_on_or_after(day: date, weekday: int) -> date:
+    return day + timedelta(days=(weekday - day.weekday()) % 7)
 
 
 @dataclass(frozen=True)
@@ -79,6 +89,7 @@ class SetSeed:
     expansion_alias: str | None = None
     expansion_matches: tuple[str, ...] = ()
     match_from: date | None = None
+    channel_kept_until: date | None = None
 
 
 @dataclass(frozen=True)
@@ -195,8 +206,11 @@ ALL_SETS: tuple[SetSeed, ...] = (
     SetSeed("SOS", "Secrets of Strixhaven", date(2026, 4, 21), date(2026, 6, 22)),
     SetSeed("MSH", "Marvel Super Heroes", date(2026, 6, 23), date(2026, 8, 10), short_name="Marvel"),
     SetSeed("HOB", "The Hobbit", date(2026, 8, 11), date(2026, 9, 28), prerelease_date=date(2026, 8, 7)),
-    SetSeed("FRA", "Reality Fracture", date(2026, 9, 29), date(2026, 11, 9), prerelease_date=date(2026, 9, 25)),
-    SetSeed("TRK", "Star Trek", date(2026, 11, 10), date(2027, 1, 4), prerelease_date=date(2026, 11, 6)),
+    SetSeed("FRA", "Reality Fracture", date(2026, 9, 29), date(2026, 11, 9), prerelease_date=date(2026, 9, 25),
+            channel_kept_until=date(2026, 12, 2)),
+    SetSeed("TRK", "Star Trek", date(2026, 11, 10), date(2027, 2, 1), prerelease_date=date(2026, 11, 6)),
+    SetSeed("NAU", "Nauctis: The Sunken Realm", date(2027, 2, 2), date(2027, 3, 22),
+            prerelease_date=date(2027, 1, 29), short_name="Nauctis"),
 )
 
 # MTGO-only flashback drafts, never on Arena; kept out of ALL_SETS so they never rotate or score
@@ -261,21 +275,34 @@ def prerelease_date_for(seed: SetSeed) -> date:
     release for sets that carry no recorded date."""
     if seed.prerelease_date is not None:
         return seed.prerelease_date
-    return previous_weekday(seed.start_date, FRIDAY)
+    return previous_weekday(seed.start_date, calendar.FRIDAY)
 
 
-def prerelease_instant(seed: SetSeed) -> datetime:
-    """Midnight ET on the prerelease date — the moment a set counts as playable, so early prerelease
-    events on the eve are covered."""
-    return datetime.combine(prerelease_date_for(seed), time(0, 0), tzinfo=RELEASE_TZ).astimezone(timezone.utc)
+def prerelease_week_start(seed: SetSeed) -> datetime:
+    """Midnight ET on the Wednesday of prerelease week, the earliest a store runs a prerelease"""
+    wednesday = weekday_on_or_before(prerelease_date_for(seed), calendar.WEDNESDAY)
+    return datetime.combine(wednesday, time(0, 0), tzinfo=RELEASE_TZ).astimezone(timezone.utc)
 
 
 def prereleased_sets(when: datetime | None = None) -> tuple[SetSeed, ...]:
-    """Sets whose prerelease weekend has started, newest first — everything a player can hold cards
-    from, which runs days ahead of ``released_sets`` while the newest set is still in prerelease."""
     now = when or datetime.now(timezone.utc)
-    out = [seed for seed in ALL_SETS if prerelease_instant(seed) <= now]
+    out = [seed for seed in ALL_SETS if prerelease_week_start(seed) <= now]
     return tuple(reversed(out))
+
+
+def newest_playable_set_code(when: datetime | None = None) -> str:
+    """The set in paper prerelease week until its Arena release, otherwise the set Arena is drafting"""
+    now = when or datetime.now(timezone.utc)
+    for seed in prereleased_sets(now):
+        if seed.prerelease_date is not None and release_instant(seed.start_date) > now:
+            return seed.code
+    return active_set_code(now)
+
+
+def prerelease_friday(seed: SetSeed) -> date | None:
+    if seed.prerelease_date is None:
+        return None
+    return weekday_on_or_after(seed.prerelease_date, calendar.FRIDAY)
 
 
 def upcoming_sets(when: datetime | None = None) -> tuple[SetSeed, ...]:
@@ -393,6 +420,7 @@ COLLECTOR_BOOSTER_WINDOWS: tuple[CollectorBoosterWindow, ...] = (
     CollectorBoosterWindow("MSH", date(2026, 6, 30), date(2026, 7, 6)),
     CollectorBoosterWindow("HOB", date(2026, 8, 14), date(2026, 8, 23)),
     CollectorBoosterWindow("FRA", date(2026, 10, 2), date(2026, 10, 12)),
+    CollectorBoosterWindow("TRK", date(2026, 11, 13), date(2026, 11, 23)),
 )
 
 # Windows widen by a day each side so a draft finished just before/after the
@@ -422,6 +450,7 @@ PREVIEW_WINDOWS: tuple[PreviewWindow, ...] = (
     PreviewWindow("MSH", date(2026, 6, 2), date(2026, 6, 8)),
     PreviewWindow("HOB", date(2026, 7, 18), date(2026, 7, 31)),
     PreviewWindow("FRA", date(2026, 9, 1), date(2026, 9, 18)),
+    PreviewWindow("TRK", date(2026, 10, 20), date(2026, 10, 30)),
 )
 
 

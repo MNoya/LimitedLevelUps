@@ -30,11 +30,13 @@ from bot.services.pod_active import (
     set_rsvp_roster_hook,
 )
 from bot.services.pod_draft_manager import (
+    POD_START_MIN_PLAYERS,
     cancel_pod_event,
     post_format_vote,
     set_event_cards_per_pack,
     set_event_format,
     set_event_max_players,
+    trim_event_table,
     set_event_packs_per_player,
     set_event_pairing_mode,
     set_event_pick_timer,
@@ -83,6 +85,7 @@ from bot.services.seeding_table import seeding_block
 from bot.sets import active_set_code
 from bot.tasks.pod_draft_reminder import event_rsvps
 from bot.services.pod_settings_view import PodSettingsView
+from bot.services.pod_table_trim import Seat
 from bot.services.pod_tournament import (
     REVIEW_EMOJI,
     actor_label,
@@ -119,7 +122,6 @@ MSG_NO_VOICE_CHANNEL = "No pod voice channel is set up here"
 YES_EMOJI = "✅"
 MAYBE_EMOJI = "🤷"
 CHAMPIONSHIP_CUT = 8
-MANUAL_READY_MIN_PLAYERS = 2
 SEEDING_YES_HEADER = f"**{YES_EMOJI} Yes ("
 SEEDING_MAYBE_HEADER = f"**{MAYBE_EMOJI} Maybe ("
 
@@ -156,7 +158,7 @@ class PodDraft(commands.Cog):
         log.info(f"ready-check: {interaction.user} in thread {interaction.channel_id}")
         actor = actor_label(interaction)
         if await guard_ready_check(
-            interaction, manager, thread, initiated_by=actor, min_players=MANUAL_READY_MIN_PLAYERS,
+            interaction, manager, thread, initiated_by=actor, min_players=POD_START_MIN_PLAYERS,
         ):
             return
         await interaction.response.defer(thinking=False)
@@ -806,10 +808,21 @@ async def build_pod_settings_view(
         await asyncio.to_thread(set_event_closed_decklist_sync, event_id, value == "1")
         return None
 
+    on_open_by_hand = None
+    current_open_by_hand = False
+    if scheduled and setup_open and manager is None and not mock:
+        current_open_by_hand = await asyncio.to_thread(pod_launch.opens_by_hand_sync, event_id)
+
+        async def on_open_by_hand(inter: discord.Interaction, value: str) -> str | None:
+            await pod_launch.set_opens_by_hand(bot, event_id, value == "1")
+            return None
+
     on_seating = None
     seat_order_provider = None
     kick_targets_provider = None
     on_kick = None
+    trim_preview = None
+    on_trim = None
     current_timer = None
     current_picks_per_pack = None
     current_max_players = None
@@ -840,6 +853,12 @@ async def build_pod_settings_view(
 
             async def on_kick(inter: discord.Interaction, user_id: str) -> str | None:
                 return await manager.kick_player(user_id)
+
+            if setup_open:
+                trim_preview = manager.seats_over
+
+                async def on_trim(count: int, leaving: list[Seat]) -> str | None:
+                    return await trim_event_table(event_id, count, leaving)
 
     on_manage_rounds = None
     if await asyncio.to_thread(round_picker_options, event_id):
@@ -896,6 +915,7 @@ async def build_pod_settings_view(
         current_picks_per_pack=current_picks_per_pack,
         on_max_players=on_max_players if setup_open else None,
         current_max_players=current_max_players,
+        trim_preview=trim_preview, on_trim=on_trim,
         kick_targets_provider=kick_targets_provider, on_kick=on_kick,
         link_targets_provider=link_targets_provider, on_link=on_link,
         on_manage_rounds=on_manage_rounds, on_restart=on_restart,
@@ -904,6 +924,7 @@ async def build_pod_settings_view(
         on_event_name=on_event_name,
         on_closed_decklist=None if mock else on_closed_decklist,
         current_closed_decklist=current_closed_decklist,
+        on_open_by_hand=on_open_by_hand, current_open_by_hand=current_open_by_hand,
         event_name=event_name, mock=mock,
         notice_channel=notice_channel,
     )

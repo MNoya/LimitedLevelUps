@@ -1,4 +1,5 @@
 import { DISCORD_GUILD_ID } from "./site";
+import { specialChampionship, specialChampionshipPodNumber } from "./specialChampionships";
 import { isChampionshipEvent, stripDiscriminator } from "./utils";
 import type { PodEventMatchRow, PodEventParticipantRow } from "../types/leaderboard";
 
@@ -20,9 +21,18 @@ export function isPodView(view: string): view is PodView {
   return /^pod-\d+$/.test(view);
 }
 
-export function championshipPodNumber(name: string): number | null {
-  const match = name.match(/\bpod\s+(\d+)\s*$/i);
+export function championshipPodNumber(event: { eventId: string; name: string }): number | null {
+  const specialPod = specialChampionshipPodNumber(event.eventId);
+  if (specialPod !== null) {
+    return specialPod;
+  }
+  const match = event.name.match(/\bpod\s+(\d+)\s*$/i);
   return match ? Number(match[1]) : null;
+}
+
+export function championTitle(setCode: string, eventId?: string): string {
+  const special = eventId ? specialChampionship(eventId) : undefined;
+  return special ? special.title.toUpperCase() : `${setCode} CHAMPION`;
 }
 
 export function championshipViewHref(setCode: string, view: ChampionshipView): string {
@@ -62,16 +72,16 @@ export interface SwissRound {
   groups: SwissGroup[];
 }
 
-export function buildSwissRounds(matches: PodEventMatchRow[], totalRounds: number): SwissRound[] {
+export function buildSwissRounds(matches: PodEventMatchRow[]): SwissRound[] {
   const played = matches.filter((match) => match.winnerName !== SKIPPED_WINNER);
   const rounds: SwissRound[] = [];
-  for (let round = 1; round <= totalRounds; round++) {
+  for (let round = 1; round <= CHAMPIONSHIP_ROUNDS; round++) {
     const earlier = played.filter((match) => match.round < round);
     const groups = new Map<string, SwissGroup>();
     for (const match of played.filter((entry) => entry.round === round)) {
       const { wins, losses } = recordOf(earlier, match.playerAName);
       const key = `${wins}-${losses}`;
-      const isFinal = round === totalRounds && losses === 0;
+      const isFinal = round === CHAMPIONSHIP_ROUNDS && losses === 0;
       const group = groups.get(key) ?? { wins, losses, isFinal, matches: [] };
       group.matches.push(match);
       groups.set(key, group);
@@ -123,8 +133,10 @@ export function isStartingOrLive(event: { eventTime: string; isFinalized: boolea
   return isChampionshipLive(event, Date.now() + halfHour);
 }
 
-export function isLiveChampionship(event: { name: string; eventTime: string; isFinalized: boolean } | null | undefined) {
-  return !!event && isChampionshipEvent(event.name) && isChampionshipLive(event);
+export function isLiveChampionship(
+  event: { eventId: string; name: string; eventTime: string; isFinalized: boolean } | null | undefined,
+) {
+  return !!event && isChampionshipEvent(event) && isChampionshipLive(event);
 }
 
 export function championshipThreadUrl(threadId: string | null): string | null {
@@ -132,6 +144,7 @@ export function championshipThreadUrl(threadId: string | null): string | null {
 }
 
 export const CHAMPIONSHIP_SEATS = 8;
+const CHAMPIONSHIP_ROUNDS = Math.log2(CHAMPIONSHIP_SEATS);
 export const CHAMPIONSHIP_INVITE_DEPTH = 32;
 
 export type ChampionshipRsvp = "yes" | "maybe" | "no";

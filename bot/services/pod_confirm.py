@@ -206,6 +206,7 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
             .where(PodSignalMember.signal_id == signal.id)
             .order_by(PodSignalMember.created_at)
         ).all()
+    rows = pod_active.in_seat_order(event_id, rows, lambda row: row.discord_user_id)
     pins = pod_active.pins(event_id)
     buckets: dict[str, list[str]] = {CONFIRMED: [], RSVP_YES: [], RSVP_MAYBE: [], RSVP_NO: []}
     new_drafters: set[str] = set()
@@ -317,6 +318,16 @@ def fits_one_table(attendance: Attendance) -> bool:
     pending one."""
     whole = seating_plan(attendance.as_if_all_confirmed())
     return len(whole.tables) <= 1 and not whole.waiting
+
+
+def ready_to_open_early(attendance: Attendance) -> bool:
+    """Nobody is left unanswered, Yes or Maybe, and the confirmed players fit one room or fill complete tables"""
+    if not attendance.answered or attendance.yes or attendance.maybe:
+        return False
+    plan = plan_tables(len(attendance.confirmed))
+    if plan.waiting:
+        return False
+    return not plan.splits or all(table.full for table in plan.tables)
 
 
 def card_tables(attendance: Attendance) -> tuple[TablePlan, bool]:

@@ -208,15 +208,14 @@ def test_await_ownership_returns_false_when_claim_resolved_without_ownership():
     assert result is False
 
 
-def test_abandoning_a_session_takes_its_lobby_card_down():
-    """The card is the only thing still handing out the dead session's link."""
+def test_abandoning_a_session_takes_its_lobby_card_and_link_down():
     mgr = _manager()
-    card = _FakeCard()
-    mgr.lobby_status_message = card
+    card, link = _FakeCard(), _FakeCard()
+    mgr.lobby_status_message, mgr.lobby_link_message = card, link
 
     asyncio.run(mgr.abandon_session())
 
-    assert (mgr.abandoned, card.deleted, mgr.lobby_status_message) == (True, True, None)
+    assert (mgr.abandoned, card.deleted, link.deleted, mgr.lobby_link_message) == (True, True, True, None)
 
 
 def test_await_ownership_times_out_when_claim_never_resolves():

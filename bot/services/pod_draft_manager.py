@@ -36,8 +36,10 @@ from bot.commands.messages import (
     MSG_MOCK_COMPLETE,
     MSG_MOCK_COMPLETE_CHANNEL,
     MSG_POD_CLOSED_IDLE,
+    MSG_POD_ODD_ROSTER,
     MSG_POD_RESTARTED,
     MSG_POD_RESTARTING,
+    MSG_POD_TOO_FEW_PLAYERS,
     MSG_RIDER_SEATS_OPEN,
 )
 from bot.config import settings
@@ -74,7 +76,8 @@ from bot.services.mock_lobby_card import (
     build_mock_complete_view,
 )
 from bot.services.pod_confirm import POD_AIM, plan_tables
-from bot.services.pod_staging import claim_seated_players_sync, pod_is_numbered
+from bot.services.pod_staging import claim_seated_players_sync, confirmed_first_roster_sync, pod_is_numbered
+from bot.services.pod_table_trim import Seat, seats_to_remove
 from bot.services import pod_disconnect
 from bot.services import pod_self_destruct
 from bot.services import pod_event_settings
@@ -86,6 +89,7 @@ from bot.services.pod_active import (
     lobby_rosters_for,
     notify_card_phase,
     notify_pod_complete,
+    notify_room_arrivals,
     notify_pod_drafting,
 )
 from bot.services.pod_roles import grant_pod_drafters, role_mention
@@ -165,7 +169,7 @@ _LOBBY_FULL_THRESHOLD = 8
 _LOBBY_FULL_PROMPT_DELAY_S = 10
 RIDER_WINDOW_S = 120
 _RESTART_SETTLE_S = 2.5
-_RESTART_READY_MIN_PLAYERS = 2
+POD_START_MIN_PLAYERS = 4
 _DISCONNECT_BLIP_S = 5
 _DISCONNECT_GRACE_S = 120
 DRAFTMANCER_DEFAULT_NAME = "Player_"
@@ -393,6 +397,7 @@ class PodDraftManager:
         self.team_voice_rooms: list["discord.VoiceChannel"] = []
         self._ready_check_started_at = 0.0
         self.lobby_status_message: object | None = None
+        self.lobby_link_message: object | None = None
         self._repost_lobby_card = False
         self.ready_check_progress_message: object | None = None
         self._lobby_post_lock = asyncio.Lock()
@@ -415,7 +420,7 @@ class PodDraftManager:
         self.pairing_mode = "swiss"              # resolved in start_tournament; see pod_pairing_select.PAIRING_MODES
         self.seating_mode = "random"             # 'random', 'manual', or 'leaderboard'; hydrated on connect
         self._bots_pushed: int | None = None
-        self.pick_timer = settings.mock_draft_pick_timer if kind == "mock" else settings.pod_draft_pick_timer
+        self.pick_timer = pod_event_settings.standard_pick_timer(mock=kind == "mock")
         self.picks_per_pack = settings.pod_draft_picks_per_pack
         self.max_players = settings.pod_draft_max_players
         self.packs_per_player: int | None = None
@@ -543,13 +548,15 @@ class PodDraftManager:
         out, so the flag goes up first and any card already posted comes down."""
         self.abandoned = True
         await self.disconnect_safely()
-        card, self.lobby_status_message = self.lobby_status_message, None
-        if card is None:
-            return
-        try:
-            await card.delete()
-        except discord.HTTPException:
-            log.warning(f"could not delete the lobby card of abandoned {self.session_id}", exc_info=True)
+        posts = (self.lobby_status_message, self.lobby_link_message)
+        self.lobby_status_message = self.lobby_link_message = None
+        for post in posts:
+            if post is None:
+                continue
+            try:
+                await post.delete()
+            except discord.HTTPException:
+                log.warning(f"could not delete a lobby post of abandoned {self.session_id}", exc_info=True)
 
     async def _on_connect(self) -> None:
         log.info(f"[LIFECYCLE] socket_connect event={self.event_id} sid={self.session_id}")
@@ -1063,18 +1070,24 @@ class PodDraftManager:
         return self.ready_discord_ids | self.ready_socket_ids
 
     def ready_check_blocker(self) -> str | None:
-        """The hard guards that stop a ready check outright, shared by the lobby button's pre-check and
-        initiate_ready_check so they can't drift. None means the check may run. A roster that is short, odd,
-        or holding unrecognized seats does not block here: guard_ready_check confirms those with the
-        initiator, so a pod that needs an unusual start is never left with Force Start as its only way in.
-        A running check is not a blocker either: pressing it again re-arms, which is how a pause clears."""
+        """Hard guards that stop a ready check outright; guard_ready_check confirms milder roster oddities"""
         if not self.sio.connected:
             return "Draftmancer session is not connected"
         if self.drafting or self.draft_complete:
             return "The draft has already started"
         if not self.player_session_users():
             return "Nobody in the Draftmancer lobby yet!\nJoin and wait for the table to fill before Ready Check"
-        return None
+        return self.short_roster_refusal()
+
+    def short_roster_refusal(self) -> str | None:
+        if not self._roster_rules_apply():
+            return None
+        if len(self.player_session_users()) >= POD_START_MIN_PLAYERS:
+            return None
+        return MSG_POD_TOO_FEW_PLAYERS.format(minimum=POD_START_MIN_PLAYERS)
+
+    def _roster_rules_apply(self) -> bool:
+        return self.kind != "mock" and settings.is_production
 
     def ready_check_floor(self, min_players: int | None = None) -> int:
         """Roster size below which a ready check warns and asks the initiator to confirm. `/pod-ready` passes
@@ -2088,6 +2101,7 @@ class PodDraftManager:
                 await self.admit_to_thread(member)
         seated_ids = [discord_id for discord_id in discord_id_by_name.values() if discord_id]
         await self._claim_from_sibling_tables(seated_ids)
+        await notify_room_arrivals(self.event_id, seated_ids)
 
     async def _claim_from_sibling_tables(self, seated_ids: list[str]) -> None:
         if not seated_ids or self.drafting or not pod_is_numbered(self.event_name):
@@ -2366,6 +2380,9 @@ class PodDraftManager:
             return "Draft is already complete"
         if self.drafting:
             return "Draft is already in progress"
+        short_roster = self.short_roster_refusal()
+        if short_roster is not None:
+            return short_roster
         self._cancel_ready_timeout()
         self.ready_check_active = False
         self._clear_ready_answers()
@@ -2630,7 +2647,7 @@ class PodDraftManager:
         await self._mark_socket_status("connected")
         notify_card_phase(self.bot, self.event_id)
         await self.refresh_lobby_now()
-        if self.ready_check_needs_confirm([], min_players=_RESTART_READY_MIN_PLAYERS):
+        if self.ready_check_needs_confirm([], min_players=POD_START_MIN_PLAYERS):
             skip_reason = "roster is short or odd, and a restart has nobody to confirm with"
         else:
             skip_reason = await self.initiate_ready_check(thread, initiated_by=initiated_by)
@@ -2647,8 +2664,9 @@ class PodDraftManager:
         """Send the table into the draft. `_draft_start_in_flight` covers the second the seating re-push and
         the startDraft ack take, where the check is closed and `drafting` is not yet set: a lobby broadcast
         landing there rendered a pod with no check and no draft, which the cards read as a stopped check."""
-        if self._odd_roster_blocks_start():
-            await self._refuse_odd_roster_start(post=post)
+        refusal = self._roster_start_refusal()
+        if refusal is not None:
+            await self._refuse_start(refusal, post=post)
             return
         self._draft_start_in_flight = True
         try:
@@ -2712,27 +2730,24 @@ class PodDraftManager:
                     self.bot, self.event_id, player_count=seated, thread_url=thread.jump_url,
                 )
 
-    def _odd_roster_blocks_start(self) -> bool:
-        """Whether an odd roster must stop this draft. A mock plays no rounds, so it drafts happily at seven,
-        and the bench pads its tables with bots."""
-        if self.kind == "mock" or not settings.is_production:
-            return False
-        return len(self.player_session_users()) % 2 != 0
+    def _roster_start_refusal(self) -> str | None:
+        """Rechecked at the emit because a ready check can complete after someone leaves"""
+        short_roster = self.short_roster_refusal()
+        if short_roster is not None:
+            return short_roster
+        seated = len(self.player_session_users())
+        if self._roster_rules_apply() and seated % 2 != 0:
+            return MSG_POD_ODD_ROSTER.format(count=seated)
+        return None
 
-    async def _refuse_odd_roster_start(self, *, post: CardPoster | None = None) -> None:
-        """Every pairing mode needs an even table, and a ready check can complete after someone leaves.
-        Refusing before the emit keeps the lobby open instead of stranding a fully drafted pod at the endDraft
-        pairing error."""
+    async def _refuse_start(self, refusal: str, *, post: CardPoster | None = None) -> None:
         count = len(self.player_session_users())
-        log.warning(f"[DRAFT] start_refused_odd_roster event={self.event_id} players={count}")
+        log.warning(f"[DRAFT] start_refused event={self.event_id} players={count} reason={refusal!r}")
         thread = await self._fetch_thread()
         if thread is None:
             return
         try:
-            await (post or thread.send)(
-                content=f"⚠️ Pairings need an even number of players, but {count} are seated. "
-                        "The draft won't start until the roster is evened out"
-            )
+            await (post or thread.send)(content=f"⚠️ {refusal}")
         except Exception:
             log.warning("[DRAFT] start_refused.thread_post_error", exc_info=True)
 
@@ -2805,6 +2820,40 @@ class PodDraftManager:
             log.exception(f"[KICK] emit_failed event={self.event_id} user_id={user_id}")
             return "Could not remove the player"
         log.info(f"[KICK] removed event={self.event_id} user_id={user_id}")
+        return None
+
+    async def seats_over(self, n: int) -> list[Seat]:
+        """The seats a cap of `n` would remove, the most removable first. Empty when the room already fits"""
+        if self.drafting or self.draft_complete or len(self.player_session_users()) <= n:
+            return []
+        seats, roster = await asyncio.gather(
+            self.room_seats(), asyncio.to_thread(confirmed_first_roster_sync, self.event_id),
+        )
+        return seats_to_remove(seats, roster, keep=n)
+
+    async def room_seats(self) -> list[Seat]:
+        """Every player seat in the room with the Discord account linked to it, in join order"""
+        users = self.player_session_users()
+        names = [user.get("userName") for user in users]
+        discord_ids = await asyncio.to_thread(discord_ids_for_names_sync, names)
+        return [Seat(user.get("userID"), user.get("userName"), discord_ids.get(user.get("userName")))
+                for user in users]
+
+    async def trim_to(self, n: int, leaving: list[Seat]) -> str | None:
+        """Remove `leaving` from the session, then cap the room at `n`. Returns an error string or None"""
+        if not self.sio.connected:
+            return "Draftmancer session is not connected"
+        if self.drafting or self.draft_complete:
+            return "Players can't be removed once the draft has started"
+        try:
+            for seat in leaving:
+                await self.sio.emit("removePlayer", seat.user_id)
+            self.max_players = n
+            await self.sio.emit("setMaxPlayers", n)
+        except Exception:
+            log.exception(f"[KICK] trim_failed event={self.event_id} n={n}")
+            return "Could not shrink the table"
+        log.info(f"[KICK] trimmed event={self.event_id} n={n} removed={[seat.arena_name for seat in leaving]}")
         return None
 
     async def unrecognized_lobby_names(self) -> list[str]:
@@ -2917,10 +2966,23 @@ class PodDraftManager:
         await self._reload_rsvp_rosters()
         mention_map = await self._resolve_rsvp_mentions(thread.guild)
         waiting = waiting_roster(self.rsvps_yes, classified, mention_map)
-        if ready_check_strands_nobody(len(classified), self.max_players, len(waiting)):
-            await self._post_lobby_full_prompt(thread, len(classified))
-        else:
+        if self._holds_ready_check_for(len(classified), waiting):
             await self._post_lobby_waiting(thread, len(classified), waiting)
+        else:
+            await self._post_lobby_full_prompt(thread, len(classified))
+
+    def _holds_ready_check_for(self, present: int, waiting: list[str]) -> bool:
+        now = datetime.now(timezone.utc)
+        return ready_check_holds_for_absent(present, self.max_players, len(waiting), now, self.scheduled_start)
+
+    async def offer_held_ready_check(self) -> None:
+        """Re-run the lobby-full pass once the start time passes, so a Ready Check held for a missing player
+        is offered without waiting for someone to join or leave"""
+        if self._lobby_waiting_message is None or self._lobby_full_prompted:
+            return
+        if self.scheduled_start is None or datetime.now(timezone.utc) < self.scheduled_start:
+            return
+        self._maybe_schedule_lobby_full_prompt(await self.classified_session_users())
 
     async def _post_lobby_full_prompt(self, thread: discord.Thread, present: int) -> None:
         """Post the Ready Check button and retire any waiting announcement it supersedes"""
@@ -3159,6 +3221,15 @@ class PodDraftManager:
         classified = await self._classify_users(self.non_bot_session_names())
         mention_map = await self._resolve_rsvp_mentions(guild)
         return waiting_roster(list(self.rsvps_yes) + list(self.rsvps_unconfirmed), classified, mention_map)
+
+    async def confirmed_left_behind(
+        self, classified: list[tuple[str, str | None]], guild: discord.Guild | None,
+    ) -> list[str]:
+        """Confirmed players a Ready Check started now would leave behind, while the check still waits for them"""
+        await self._reload_rsvp_rosters()
+        mention_map = await self._resolve_rsvp_mentions(guild)
+        absent = waiting_roster(self.rsvps_yes, classified, mention_map)
+        return absent if self._holds_ready_check_for(len(classified), absent) else []
 
     async def bump_offer_card(self) -> None:
         """Move a live Pick 2 or Team Draft card to the bottom of the thread, carrying its tally, for a
@@ -3714,6 +3785,15 @@ class PodDraftManager:
 def ready_check_strands_nobody(present: int, room_size: int, waiting: int) -> bool:
     """Whether a Ready Check now leaves no confirmed player behind: room full, or nobody confirmed absent"""
     return present >= room_size or waiting == 0
+
+
+def ready_check_holds_for_absent(
+    present: int, room_size: int, waiting: int, now: datetime, starts_at: datetime | None,
+) -> bool:
+    """Whether the Ready Check waits for confirmed players still missing, which it does until the pod's start"""
+    if ready_check_strands_nobody(present, room_size, waiting):
+        return False
+    return starts_at is None or now < starts_at
 
 
 def name_nudge_text(names: list[str]) -> str:
@@ -4322,6 +4402,12 @@ async def set_event_max_players(event_id: str, n: int) -> str | None:
     return await store_setup_value(
         event_id, pod_event_settings.MAX_PLAYERS, n,
         lambda manager, value: manager.apply_max_players(value))
+
+
+async def trim_event_table(event_id: str, n: int, leaving: list[Seat]) -> str | None:
+    return await store_setup_value(
+        event_id, pod_event_settings.MAX_PLAYERS, n,
+        lambda manager, value: manager.trim_to(value, leaving))
 
 
 SetupPush = Callable[["PodDraftManager", int], Awaitable[str | None]]

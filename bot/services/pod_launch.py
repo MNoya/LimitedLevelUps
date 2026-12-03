@@ -27,6 +27,7 @@ from discord.ext import commands
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from bot.commands.messages import MSG_TABLES_OPEN_NOW, MSG_TABLES_OPEN_SOON
 from bot.config import PRODUCTION_GUILD_ID, settings
 from bot.discord_helpers import snowflake_or_none
 from bot.database import SessionLocal
@@ -36,7 +37,12 @@ from bot.services import pod_format
 from bot.services import pod_format_interest as fi
 from bot.services import pod_signals
 from bot.services import pod_team
-from bot.services.pod_confirm import CONFIRM_WINDOW_MINUTES, SESSION_SEATS, attendance_for_event_sync
+from bot.services.pod_confirm import (
+    CONFIRM_WINDOW_MINUTES,
+    SESSION_SEATS,
+    attendance_for_event_sync,
+    ready_to_open_early,
+)
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
     pod_base_name,
@@ -58,6 +64,7 @@ from bot.services.pod_drafts import (
     get_flashback_ranking,
     get_format_interests,
     is_championship,
+    load_event_time_sync,
     new_drafter_column,
     normalize_player_name,
     record_ondemand_event,
@@ -76,6 +83,7 @@ from bot.services.championship import frozen_seeds_by_player
 from bot.services.player_stats import rank_ordered_names
 from bot.services import pod_active
 from bot.services.pod_active import ACTIVE_POD_MANAGERS
+from bot.services.pod_organizer_rotation import add_organizer_on_duty
 from bot.services.pod_signals import SCHEDULE_TZ, slot_event_time
 from bot.services.pod_format_schedule import formats_on, latest_on, schedule_overlay
 from bot.services.pod_slot import COLLISION_INDEX_RE, next_collision_index, pod_display_name, pod_event_date
@@ -102,7 +110,8 @@ log = logging.getLogger(__name__)
 StagePodsHook = Callable[[commands.Bot, str], Awaitable[None]]
 _stage_pods_hook: StagePodsHook | None = None
 
-_holding: dict[str, bool] = {}
+_holding = pod_active.ATTENDANCE_HOLDS
+_early_open_announced: set[str] = set()
 """Pods that have held, against whether they are still waiting. Kept in memory rather than on the row.
 
 The hold lasts ten minutes and nothing outside this process asks about it, so a column would be written
@@ -245,7 +254,7 @@ class LauncherSlot:
 
 
 def create_poll_signals(
-    session: Session, *, guild_id: str, channel_id: str, message_id: str, signal_date: date,
+    session: Session, *, guild_id: str, channel_id: str, message_id: str, signal_date: date, now: datetime,
 ) -> list[tuple[str, datetime]]:
     """Bind a lazy poll row to this launcher message per (slot, format) the day offers; return (signal_id,
     slot_time) per row so the caller arms expiry and underfill beats for each. This is the only place the
@@ -255,9 +264,8 @@ def create_poll_signals(
     A row a rolled column already opened for this day is adopted, not duplicated: it keeps the signups it
     gathered overnight and moves to the fresh message. A format whose pod already exists at that slot time
     gets no signal — the launcher reflects that pod's card instead of doubling it — while the other formats
-    there still open. A slot that already closed unfired gets none either: its window is over, so a second
-    row records nothing the closed one does not and only collides once a repost sweeps the earlier board's
-    rows onto this message."""
+    there still open. A slot whose time has passed gets none either, whether it closed unfired or its pod was
+    canceled: its window is over, so a second row records nothing and collides with the first on this board."""
     bound: list[tuple[str, datetime]] = []
     with schedule_overlay(session, signal_date, signal_date):
         for bucket in pod_signals.poll_buckets_for(signal_date):
@@ -268,7 +276,7 @@ def create_poll_signals(
                     continue
                 signal = _open_poll_signal_for_slot(session, bucket.key, set_code, signal_date)
                 if signal is None:
-                    if _expired_poll_signal_exists(session, bucket.key, set_code, signal_date):
+                    if slot_time <= now or _expired_poll_signal_exists(session, bucket.key, set_code, signal_date):
                         continue
                     signal = PodSignal(
                         kind=pod_signals.KIND_POLL,
@@ -295,6 +303,7 @@ def create_poll_signals_sync(
     with SessionLocal() as session:
         created = create_poll_signals(
             session, guild_id=guild_id, channel_id=channel_id, message_id=message_id, signal_date=signal_date,
+            now=datetime.now(timezone.utc),
         )
         session.commit()
         return created
@@ -787,7 +796,8 @@ def set_rsvp(
         )
 
     event = session.get(PodDraftEvent, signal.event_id) if signal.event_id is not None else None
-    if confirming and event is not None and event.event_time <= datetime.now(timezone.utc):
+    started = event is not None and event.event_time <= datetime.now(timezone.utc)
+    if confirming and started and not pod_active.is_holding(event.id):
         rosters, new_drafters = _members_by_rsvp(session, signal.id)
         yes_count = len(rosters[pod_signals.RSVP_YES])
         return RsvpResult(
@@ -2088,8 +2098,6 @@ async def launch_from_signal(
         log.warning("launch_from_signal: could not create pod thread", exc_info=True)
         return None
 
-    await add_thread_watcher(thread)
-
     def _create() -> tuple[str, bool]:
         with SessionLocal() as session:
             event = record_ondemand_event(
@@ -2108,6 +2116,7 @@ async def launch_from_signal(
             return event.id, chose_pairing
 
     event_id, chose_pairing = await asyncio.to_thread(_create)
+    await add_organizer_on_duty(thread, event_id)
     await asyncio.to_thread(link_event_sync, signal_id, event_id)
     if open_now and anchor is not None:
         await asyncio.to_thread(record_pod_card_sync, event_id, str(channel.id), str(anchor.id))
@@ -2117,16 +2126,6 @@ async def launch_from_signal(
     else:
         _arm_open(bot, event_id, event_time)
     return event_id
-
-
-async def add_thread_watcher(thread: discord.Thread) -> None:
-    watch_id = settings.pod_thread_watch_id
-    if watch_id is None:
-        return
-    try:
-        await thread.add_user(discord.Object(id=watch_id))
-    except discord.HTTPException:
-        log.warning(f"could not add watcher {watch_id} to pod thread {thread.id}", exc_info=True)
 
 
 async def open_ondemand_lobby(
@@ -2213,12 +2212,15 @@ async def open_ondemand_lobby(
     else:
         body = build_lobby_open_body(draftmancer_url, " ".join(mentions))
     try:
-        await thread.send(
+        link_message = await thread.send(
             body, view=build_join_view(session_id),
             allowed_mentions=discord.AllowedMentions(users=True),
         )
     except discord.HTTPException:
         log.warning(f"open_ondemand_lobby: could not post in thread {thread_id}", exc_info=True)
+    else:
+        if manager is not None:
+            manager.lobby_link_message = link_message
 
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
@@ -2349,12 +2351,34 @@ async def _hold_for_attendance(
                 allowed_mentions=discord.AllowedMentions(users=True),
             )
     await repost_roster_reminder(event_id)
+    if await asyncio.to_thread(opens_by_hand_sync, event_id):
+        log.info(f"attendance hold on {event_id}: {attendance.expected} expected, waiting for an Organizer")
+        return True
     _arm_release(bot, event_id, event_time)
     log.info(
         f"attendance hold on {event_id}: {attendance.expected} expected over {SESSION_SEATS} seats, "
         f"releasing at {event_time.isoformat()}"
     )
+    await release_hold_if_settled(bot, event_id)
     return True
+
+
+def opens_by_hand_sync(event_id: str) -> bool:
+    return bool(pod_event_settings.load_sync(event_id)[pod_event_settings.MANUAL_OPEN])
+
+
+async def set_opens_by_hand(bot: commands.Bot, event_id: str, by_hand: bool) -> None:
+    """Store whether only Open Tables ends this pod's hold, and move a hold already running onto the new answer"""
+    await asyncio.to_thread(pod_event_settings.store_sync, event_id, manual_open=by_hand)
+    await refresh_roster_reminder_for_event(event_id)
+    if not is_holding(event_id):
+        return
+    if by_hand:
+        cancel_release(bot, event_id)
+        return
+    event_time = await asyncio.to_thread(load_event_time_sync, event_id)
+    if event_time is not None:
+        _arm_release(bot, event_id, event_time)
 
 
 def _arm_release(bot: commands.Bot, event_id: str, event_time: datetime) -> None:
@@ -2368,6 +2392,12 @@ def _arm_release(bot: commands.Bot, event_id: str, event_time: datetime) -> None
         release_attendance_hold, "date", run_date=run_at, args=[bot, event_id],
         id=release_job_id(event_id), replace_existing=True,
     )
+    early_at = early_open_at(event_time)
+    if early_at > now:
+        scheduler.add_job(
+            release_hold_if_settled, "date", run_date=early_at, args=[bot, event_id],
+            id=early_open_job_id(event_id), replace_existing=True,
+        )
     log.info(f"armed attendance-hold release for {event_id} at {run_at.isoformat()}")
 
 
@@ -2384,14 +2414,56 @@ async def release_attendance_hold(bot: commands.Bot, event_id: str) -> None:
     await open_ondemand_lobby(bot, event_id, allow_hold=False)
 
 
+async def release_hold_if_settled(bot: commands.Bot, event_id: str) -> None:
+    """Once everyone still signed up has confirmed, say when the tables open and open them at T-5"""
+    if not is_holding(event_id) or await asyncio.to_thread(opens_by_hand_sync, event_id):
+        return
+    event_time = await asyncio.to_thread(load_event_time_sync, event_id)
+    if event_time is None:
+        return
+    attendance = await asyncio.to_thread(attendance_for_event_sync, event_id)
+    if not ready_to_open_early(attendance):
+        _early_open_announced.discard(event_id)
+        return
+    opens_at = early_open_at(event_time)
+    if datetime.now(timezone.utc) < opens_at:
+        if event_id not in _early_open_announced:
+            _early_open_announced.add(event_id)
+            notice = MSG_TABLES_OPEN_SOON.format(unix=int(opens_at.timestamp()))
+            await _post_early_open_notice(bot, event_id, notice)
+        return
+    if not is_holding(event_id):
+        return
+    cancel_release(bot, event_id)
+    log.info(f"attendance hold on {event_id}: all {len(attendance.confirmed)} confirmed, opening early")
+    if event_id not in _early_open_announced:
+        await _post_early_open_notice(bot, event_id, MSG_TABLES_OPEN_NOW)
+    _early_open_announced.discard(event_id)
+    await release_attendance_hold(bot, event_id)
+
+
+def early_open_at(event_time: datetime) -> datetime:
+    return event_time - timedelta(minutes=5)
+
+
+async def _post_early_open_notice(bot: commands.Bot, event_id: str, body: str) -> None:
+    thread_id = await asyncio.to_thread(event_thread_id_sync, event_id)
+    thread = await fetch_pod_thread(bot, int(thread_id)) if thread_id and thread_id.isdigit() else None
+    if thread is None:
+        return
+    with contextlib.suppress(discord.HTTPException):
+        await thread.send(body, allowed_mentions=discord.AllowedMentions.none())
+
+
 def is_holding(event_id: str) -> bool:
     """Whether this pod is still waiting out its attendance hold."""
-    return _holding.get(event_id, False)
+    return pod_active.is_holding(event_id)
 
 
 def forget_hold(event_id: str) -> None:
     """Drop what this process remembers about a pod's hold, for a sandbox starting the sequence over."""
     _holding.pop(event_id, None)
+    _early_open_announced.discard(event_id)
 
 
 def has_held(event_id: str) -> bool:
@@ -2400,13 +2472,39 @@ def has_held(event_id: str) -> bool:
     return event_id in _holding
 
 
+async def close_lobby_for_new_time(bot: commands.Bot, event_id: str, new_time: datetime) -> None:
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    if manager is not None and (manager.drafting or manager.draft_complete):
+        return
+    if datetime.now(timezone.utc) >= new_time - timedelta(minutes=REMINDER_LEAD_MIN):
+        if manager is not None:
+            manager.scheduled_start = new_time
+        return
+    cancel_release(bot, event_id)
+    forget_hold(event_id)
+    if manager is not None:
+        await manager.abandon_session()
+        await asyncio.to_thread(_mint_fresh_session_sync, event_id)
+    await asyncio.to_thread(_rewind_to_pending_sync, event_id)
+
+
+def _rewind_to_pending_sync(event_id: str) -> None:
+    with SessionLocal() as session:
+        event = session.get(PodDraftEvent, event_id)
+        if event is None or event.socket_status in ("draft_done", "complete"):
+            return
+        event.socket_status = "pending"
+        session.commit()
+
+
 def cancel_release(bot: commands.Bot, event_id: str) -> None:
     """Stand the scheduled release down, for a hold ended by hand before its start time."""
     scheduler = getattr(bot, "pod_scheduler", None)
     if scheduler is None:
         return
-    with contextlib.suppress(Exception):
-        scheduler.remove_job(release_job_id(event_id))
+    for job_id in (release_job_id(event_id), early_open_job_id(event_id)):
+        with contextlib.suppress(Exception):
+            scheduler.remove_job(job_id)
 
 
 def register_stage_pods(hook: StagePodsHook) -> None:
@@ -2471,7 +2569,7 @@ def arm_scheduled_pod_jobs(
     """Every timed job a scheduled card carries: T-10 lobby open, underfill checks, and the roster
     reminder. Creation, /pod-postpone, and the startup sweep all arm here."""
     _arm_open(bot, event_id, event_time)
-    schedule_underfill_checks(bot.pod_scheduler, event_id, event_time, created_at)
+    schedule_underfill_checks(bot, event_id, event_time, created_at)
     schedule_roster_reminder(bot.pod_scheduler, event_id, event_time)
 
 
@@ -2497,6 +2595,10 @@ def open_job_id(event_id: str) -> str:
 
 def release_job_id(event_id: str) -> str:
     return f"pod-hold-release-{event_id}"
+
+
+def early_open_job_id(event_id: str) -> str:
+    return f"pod-hold-early-{event_id}"
 
 
 def arm_slot_expiry(bot: commands.Bot, signal_id: str, slot_time: datetime) -> None:
@@ -2797,7 +2899,7 @@ async def rearm_signals(bot: commands.Bot) -> None:
                     await notify_slot_rolled(bot, signal_id)
             else:
                 arm_slot_expiry(bot, signal_id, slot_time)
-                schedule_slot_underfill_checks(bot.pod_scheduler, signal_id, slot_time, created_at)
+                schedule_slot_underfill_checks(bot, signal_id, slot_time, created_at)
         elif kind == pod_signals.KIND_QUEUE:
             teardown = pod_signals.teardown_at(last_activity, settings.pod_queue_inactivity_minutes)
             if teardown <= now:
