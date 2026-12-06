@@ -93,6 +93,10 @@ export function podTrophyFinishes(events: PodEventSummary[], results: PodSeasonR
   return finishes;
 }
 
+export function scoresPodPoints(event: PodEventSummary): boolean {
+  return event.scoresPoints !== false;
+}
+
 export function trophyPairCounts(finishes: PodTrophyFinish[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const { result } of finishes) {

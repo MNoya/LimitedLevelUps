@@ -18,7 +18,7 @@ import { adaptDbEpisode, type DbEpisodeRow, type Episode } from "./episodes";
 import { setReviewMentionKey, type SetReviewMentions, type TranscriptSegment } from "./transcript";
 import type { TranscriptIndex } from "./transcriptStatus";
 import type { PodCardStatRow } from "./podCards";
-import type { PodArchetypeRow } from "./podArchetypes";
+import { scoresPodPoints, type PodArchetypeRow } from "./podArchetypes";
 import type { PodCardDeckRow, PodDeckCardRow } from "./podCardDecks";
 import {
   aggregate,
@@ -491,6 +491,11 @@ async function fetchCubeBoardBreakdown(
   return { rows: (breakdown.data ?? []) as Array<Record<string, unknown>>, lastCalculatedAt };
 }
 
+// Opted-out players keep their cube rows on their own profile and drop off every board, like the Leaderboard
+function rankedOnCubeBoard(row: Record<string, unknown>): boolean {
+  return row.leaderboard_opt_in !== false;
+}
+
 function rankCubeBoardRows(
   setCode: string,
   breakdownRows: Array<Record<string, unknown>>,
@@ -508,6 +513,7 @@ function rankCubeBoardRows(
   const bySlug = new Map<string, Agg>();
   for (const raw of breakdownRows) {
     const r = raw as Record<string, unknown>;
+    if (!rankedOnCubeBoard(r)) continue;
     const slug = r.slug as string;
     let agg = bySlug.get(slug);
     if (!agg) {
@@ -694,7 +700,7 @@ async function fetchCubeSeasonFormatLeaderboard(setCode: string, format: string)
   for (const raw of data ?? []) {
     const r = raw as Record<string, unknown>;
     const events = (r.events as number) ?? 0;
-    if (events <= 0) continue;
+    if (events <= 0 || !rankedOnCubeBoard(r)) continue;
     const slug = r.slug as string;
     let agg = bySlug.get(slug);
     if (!agg) {
@@ -1722,7 +1728,12 @@ export async function fetchPodEvents(setCode: string): Promise<PodEventSummary[]
 
 export async function fetchAllPodEvents(): Promise<PodEventSummary[]> {
   const rows = await pagedRows<Record<string, unknown>>((from, to) =>
-    client().from("public_pod_draft_events").select("*").order("event_time", { ascending: false }).range(from, to),
+    client()
+      .from("public_pod_draft_events")
+      .select("*")
+      .order("event_time", { ascending: false })
+      .order("event_id")
+      .range(from, to),
   );
   return rows.map((r) => adaptPodEvent(r));
 }
@@ -1908,6 +1919,7 @@ interface PodParticipantParsed {
   displayName: string;
   avatarUrl: string | null;
   deckColors: string | null;
+  scoresPoints: boolean;
   wins: number;
   losses: number;
 }
@@ -1920,26 +1932,28 @@ function parseRecord(record: string | null | undefined): { wins: number; losses:
 async function fetchPodParticipantsForSet(setCode: string): Promise<PodParticipantParsed[]> {
   const eventsResp = await client()
     .from("public_pod_draft_events")
-    .select("event_id, event_time, kind, is_finalized")
+    .select("*")
     .eq("set_code", setCode);
   if (eventsResp.error) throw eventsResp.error;
-  type EventRow = { event_id: string; event_time: string; kind: string; is_finalized: boolean };
-  const eventTimeById = new Map<string, string>();
-  for (const e of (eventsResp.data ?? []) as EventRow[]) {
-    if (e.kind !== "mock" && e.is_finalized) {
-      eventTimeById.set(e.event_id, e.event_time);
+  const eventById = new Map<string, PodEventSummary>();
+  for (const row of eventsResp.data ?? []) {
+    const event = adaptPodEvent(row as Record<string, unknown>);
+    if (event.kind !== "mock" && event.isFinalized) {
+      eventById.set(event.eventId, event);
     }
   }
-  if (eventTimeById.size === 0) return [];
+  if (eventById.size === 0) return [];
 
-  const participants = await podParticipantsForEvents(Array.from(eventTimeById.keys()));
+  const participants = await podParticipantsForEvents(Array.from(eventById.keys()));
   return participants
     .filter((r) => r.record != null)
     .map((r) => {
       const slug = (r.player_slug as string | null) ?? null;
+      const event = eventById.get(r.event_id as string);
       return {
         eventId: r.event_id as string,
-        finishedAt: eventTimeById.get(r.event_id as string) ?? "",
+        finishedAt: event?.eventTime ?? "",
+        scoresPoints: event ? scoresPodPoints(event) : false,
         slug,
         displayName: (r.player_display_name as string | null) ?? slug ?? "",
         avatarUrl: (r.avatar_url as string | null) ?? null,
@@ -1997,7 +2011,7 @@ async function fetchPodColorsLeaderboard(
   }
   const perSlug = new Map<string, Agg>();
   for (const p of parts) {
-    if (!p.slug || !colorMatches(p.deckColors)) continue;
+    if (!p.slug || !p.scoresPoints || !colorMatches(p.deckColors)) continue;
     let agg = perSlug.get(p.slug);
     if (!agg) {
       agg = {
@@ -2079,6 +2093,9 @@ export async function fetchAllPodResults(): Promise<PodSeasonResultRow[]> {
         .from("public_pod_draft_event_participants")
         .select(POD_RESULT_PARTICIPANT_COLUMNS)
         .order("event_id")
+        .order("display_name")
+        .order("draftmancer_name")
+        .order("seat_index")
         .range(from, to),
     ),
   ]);
@@ -2215,6 +2232,7 @@ function adaptPodEvent(row: Record<string, unknown>): PodEventSummary {
     tableIndex: (row.table_index ?? 1) as number,
     isTeamDraft: (row.is_team_draft ?? false) as boolean,
     closedDecklist: (row.closed_decklist ?? false) as boolean,
+    scoresPoints: (row.scores_points ?? true) as boolean,
   };
 }
 

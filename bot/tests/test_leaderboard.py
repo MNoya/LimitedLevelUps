@@ -437,6 +437,26 @@ def test_personal_standings_format_rank_uses_format_board(session):
     assert data.rows[0].rank == 2
 
 
+def test_every_board_counts_premier_trophies_by_end_rank(session):
+    s = _seed_set(session, active_set_code())
+    alice = _seed_player(session, "Alice", "1", "a")
+    session.add(PlayerStats(
+        player_id=alice.id, set_id=s.id, format="PremierDraft", expansion=s.code,
+        events=4, wins=14, losses=6, games_played=20, trophies=2, weighted_trophies=2.8,
+    ))
+    session.commit()
+
+    scores = {
+        "leaderboard": process_leaderboard(session, None).top[0].score,
+        "premier board": process_leaderboard_for_format(session, None, "Premier").top[0].score,
+        "standings": process_personal_standings(session, "1").rows[0].score,
+        "premier standings": process_personal_standings(session, "1", format_label="Premier").rows[0].score,
+        "stats": process_stats(session, None, "1").total_score,
+    }
+
+    assert set(scores.values()) == {round(2.8 * 10 * 0.5 * 0.5, 2)}, scores
+
+
 def test_personal_standings_format_excludes_sets_without_group_events(session):
     s = _seed_set(session)
     alice = _seed_player(session, "Alice", "1", "a")

@@ -192,7 +192,7 @@ def compute_score_breakdown(
             "wins": sum(r.get("wins", 0) for r in rows),
             "losses": sum(r.get("losses", 0) for r in rows),
             "trophies": sum(r.get("trophies", 0) for r in rows),
-            "score": round(contrib.get(g.label, 0.0), 2),
+            "score": round_cents_like_js(contrib.get(g.label, 0.0)),
         })
     return breakdown
 
@@ -209,7 +209,7 @@ def compute_score(
     caller via ``pod_points``.
     """
     contrib, _ = _aggregate(stats_rows, groups)
-    return round(sum(contrib.values()), 2)
+    return round_cents_like_js(sum(contrib.values()))
 
 
 def score_from_group_rows(

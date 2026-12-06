@@ -15,6 +15,7 @@ import {
   aggregateArchetypes,
   gameTally,
   podTrophyFinishes,
+  scoresPodPoints,
   trophyPairCounts,
   type Archetype,
 } from "../data/podArchetypes";
@@ -45,7 +46,7 @@ export function ArchetypePanel({
   const { data: results } = usePodSetResults(setCode);
 
   const trophiesByKey = useMemo(() => {
-    const inSeason = (events ?? []).filter((e) => inSeasonScope(seasons, eventSeason(e, sets)));
+    const inSeason = (events ?? []).filter((e) => scoresPodPoints(e) && inSeasonScope(seasons, eventSeason(e, sets)));
     return trophyPairCounts(podTrophyFinishes(inSeason, results ?? []));
   }, [events, results, seasons, sets]);
 

@@ -16,7 +16,7 @@ from bot.commands import descriptions as desc
 from bot.commands.messages import MSG_NOT_REGISTERED
 from bot.services.player_stats import (
     latest_cube_board, process_stats, rank_cube_board, rank_players_for_set,
-    render_embed as render_stats_embed, resolve_player,
+    render_embed as render_stats_embed, resolve_player, scoring_row,
 )
 from bot.config import settings
 from bot.database import SessionLocal
@@ -286,7 +286,7 @@ def _ranked_for_format(
         select(
             Player.id, Player.slug, Player.display_name, Player.discord_id,
             PlayerStats.format, PlayerStats.events, PlayerStats.wins,
-            PlayerStats.losses, PlayerStats.trophies,
+            PlayerStats.losses, PlayerStats.trophies, PlayerStats.weighted_trophies,
         )
         .join(PlayerStats, PlayerStats.player_id == Player.id)
         .where(
@@ -303,11 +303,7 @@ def _ranked_for_format(
             "slug": r.slug, "display_name": r.display_name, "discord_id": r.discord_id,
             "stats": [], "trophies": 0,
         })
-        b["stats"].append({
-            "format": r.format, "events": int(r.events or 0),
-            "wins": int(r.wins or 0), "losses": int(r.losses or 0),
-            "trophies": int(r.trophies or 0),
-        })
+        b["stats"].append(scoring_row(r))
         b["trophies"] += int(r.trophies or 0)
 
     scored: list[tuple[float, int, str, str, str, str | None]] = []
@@ -862,7 +858,7 @@ def process_personal_standings(
     stats_rows = session.execute(
         select(
             MagicSet.id, MagicSet.code, PlayerStats.format, PlayerStats.events,
-            PlayerStats.wins, PlayerStats.losses, PlayerStats.trophies,
+            PlayerStats.wins, PlayerStats.losses, PlayerStats.trophies, PlayerStats.weighted_trophies,
         )
         .join(MagicSet, MagicSet.id == PlayerStats.set_id)
         .where(PlayerStats.player_id == player.id)
@@ -875,10 +871,7 @@ def process_personal_standings(
         b = by_set.setdefault(r.id, {
             "code": r.code, "stats": [], "trophies": 0, "events": 0, "wins": 0, "losses": 0,
         })
-        b["stats"].append({
-            "format": r.format, "events": int(r.events or 0),
-            "wins": int(r.wins or 0), "losses": int(r.losses or 0), "trophies": int(r.trophies or 0),
-        })
+        b["stats"].append(scoring_row(r))
         b["trophies"] += int(r.trophies or 0)
         b["events"] += int(r.events or 0)
         b["wins"] += int(r.wins or 0)

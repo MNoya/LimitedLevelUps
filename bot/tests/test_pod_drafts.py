@@ -22,6 +22,7 @@ from bot.services.pod_drafts import (
     normalize_player_name,
     participant_dm_info,
     player_for_name,
+    pod_scoring_counts,
     pod_summary_by_set_for_player,
     record_match,
     record_ondemand_event,
@@ -424,6 +425,18 @@ def test_pod_summary_drops_pods_played_before_the_set_released(session):
 
     assert summary["SOS"].events == 1
     assert summary["SOS"].trophies == 0
+
+
+def test_a_pod_on_release_morning_scores_like_a_release_day_draft(session):
+    _seed_set(session, "SOS")
+    player = _seed_player(session, discord_id="781", username="morning", display_name="Morning")
+    event = _make_event(session, set_code="SOS", event_date=date(2026, 4, 21), attendees=("Morning",))
+    event.event_time = datetime.combine(date(2026, 4, 21), time(9, 0), tzinfo=SCHEDULE_TZ)
+    finalize_champion(session, event.id, [FinalStanding("Morning", placement=1, record="3-0", eliminated_round=None)])
+
+    counts = pod_scoring_counts(session, "SOS")
+
+    assert counts[player.id] == (1, 0, 0)
 
 
 def test_pod_summary_empty_for_unknown_player(session):

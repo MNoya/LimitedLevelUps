@@ -82,10 +82,7 @@ def process_stats(
             PlayerStats.set_id == magic_set.id,
         )
     ).scalars().all()
-    stat_dicts = [
-        {"format": r.format, "events": r.events, "wins": r.wins, "losses": r.losses, "trophies": r.trophies}
-        for r in stats_rows
-    ]
+    stat_dicts = [scoring_row(r) for r in stats_rows]
     breakdown = compute_score_breakdown(stat_dicts)
     pod = pod_summary_by_set_for_player(session, player.id).get(magic_set.code)
     pod_pts = pod_points(pod.trophies, pod.two_win_finishes, pod.one_win_finishes) if pod else 0
@@ -478,6 +475,15 @@ def leaderboard_seat_order(
     return seated_ring_order(rank_ordered_names(session, names, rank_override))
 
 
+def scoring_row(row) -> dict:
+    return {
+        "format": row.format, "events": int(row.events or 0),
+        "wins": int(row.wins or 0), "losses": int(row.losses or 0),
+        "trophies": int(row.trophies or 0),
+        "weighted_trophies": float(row.weighted_trophies or 0),
+    }
+
+
 def _stats_by_player(session: Session, set_id: str) -> dict[str, list[dict]]:
     """17lands stat rows per active, opted-in player for the set, keyed by player_id."""
     rows = session.execute(
@@ -495,12 +501,7 @@ def _stats_by_player(session: Session, set_id: str) -> dict[str, list[dict]]:
     ).all()
     by_player: dict[str, list[dict]] = {}
     for r in rows:
-        by_player.setdefault(r.player_id, []).append({
-            "format": r.format, "events": int(r.events or 0),
-            "wins": int(r.wins or 0), "losses": int(r.losses or 0),
-            "trophies": int(r.trophies or 0),
-            "weighted_trophies": float(r.weighted_trophies or 0),
-        })
+        by_player.setdefault(r.player_id, []).append(scoring_row(r))
     return by_player
 
 
@@ -536,12 +537,7 @@ def _stats_by_player_asof(session: Session, set_id: str, cutoff: datetime) -> di
     ).all()
     by_player: dict[str, list[dict]] = {}
     for r in rows:
-        by_player.setdefault(r.player_id, []).append({
-            "format": r.format, "events": int(r.events or 0),
-            "wins": int(r.wins or 0), "losses": int(r.losses or 0),
-            "trophies": int(r.trophies or 0),
-            "weighted_trophies": float(r.weighted_trophies or 0),
-        })
+        by_player.setdefault(r.player_id, []).append(scoring_row(r))
     return by_player
 
 

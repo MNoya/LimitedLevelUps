@@ -29,7 +29,7 @@ from bot.services import pod_format
 from bot.services import pod_format_interest
 from bot.services.pod_schedule import NUM_RE, highest_event_number
 from bot.services.pod_slot import next_collision_index, pod_display_name, pod_event_date
-from bot.sets import release_instant, seed_for_code
+from bot.sets import release_day_start, seed_for_code
 from bot.slug import disambiguate_slug, slugify
 
 
@@ -1954,7 +1954,7 @@ def pod_points_start(set_code: str) -> datetime | None:
     seed = seed_for_code(set_code)
     if seed is None or seed.end_date is None:
         return None
-    return release_instant(seed.start_date)
+    return release_day_start(seed.start_date)
 
 
 def summarize_pod_records(records: list[str | None]) -> PodSetSummary:
