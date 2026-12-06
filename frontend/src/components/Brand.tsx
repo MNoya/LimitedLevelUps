@@ -6,8 +6,21 @@ import { cn } from "../lib/utils";
 export const LLU_LOGO_SRC = `${import.meta.env.BASE_URL}llu-logo.svg`;
 
 export function ALogo({ size = 32 }: { size?: number }) {
-  return <img src={LLU_LOGO_SRC} alt="Limited Level-Ups" style={{ height: size, width: "auto" }} className="block" />;
+  const width = Math.round((size * LLU_LOGO_WIDTH) / LLU_LOGO_HEIGHT);
+  return (
+    <img
+      src={LLU_LOGO_SRC}
+      alt="Limited Level-Ups"
+      width={width}
+      height={size}
+      style={{ height: size, width }}
+      className="block shrink-0"
+    />
+  );
 }
+
+const LLU_LOGO_WIDTH = 1959;
+const LLU_LOGO_HEIGHT = 1864;
 
 // Wordmark — Bebas Neue "LIMITED LEVEL-UPS" + the section label. Mobile (`sm`)
 // lays them on one row split by a vertical hairline; wider sizes stack the

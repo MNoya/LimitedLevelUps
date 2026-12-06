@@ -127,9 +127,10 @@ export function DraftLog({
     queryKey: ["tracker-drafts", slug, setCode],
     queryFn: () => fetchTrackerDrafts(slug!, setCode),
     enabled: !!slug,
+    staleTime: 0,
   });
-  const { data: draftNotes } = useQuery({ queryKey: ["tracker-draft-notes"], queryFn: fetchDraftNotes });
-  const { data: matchNotes } = useQuery({ queryKey: ["tracker-match-notes"], queryFn: fetchMatchNotes });
+  const { data: draftNotes } = useQuery({ queryKey: ["tracker-draft-notes"], queryFn: fetchDraftNotes, staleTime: 0 });
+  const { data: matchNotes } = useQuery({ queryKey: ["tracker-match-notes"], queryFn: fetchMatchNotes, staleTime: 0 });
   const [open, setOpen] = useState<string | null>(null);
   const [sort, setSort] = useState<TrackerSort>(storedSort);
   const [formatFilter, setFormatFilter] = useState("ALL");

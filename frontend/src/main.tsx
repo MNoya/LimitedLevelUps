@@ -10,12 +10,14 @@ import { App } from "./App";
 import { AuthProvider } from "./auth/AuthContext";
 import "./styles.css";
 
+const PRELOAD_RELOAD_KEY = "llu-preload-reloaded";
 const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
+      staleTime: 30_000,
       retry: 1,
       gcTime: CACHE_MAX_AGE_MS,
     },
@@ -38,6 +40,27 @@ const PERSISTED_QUERIES = new Set([
 
 const persistsAcrossVisits = (query: Query) =>
   query.state.status === "success" && PERSISTED_QUERIES.has(String(query.queryKey[0]));
+
+window.addEventListener("vite:preloadError", (event) => {
+  try {
+    if (sessionStorage.getItem(PRELOAD_RELOAD_KEY)) {
+      return;
+    }
+    sessionStorage.setItem(PRELOAD_RELOAD_KEY, "1");
+  } catch {
+    return;
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
+window.setTimeout(() => {
+  try {
+    sessionStorage.removeItem(PRELOAD_RELOAD_KEY);
+  } catch {
+    return;
+  }
+}, 10_000);
 
 const router = createBrowserRouter([
   {

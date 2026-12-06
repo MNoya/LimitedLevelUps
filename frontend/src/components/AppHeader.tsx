@@ -622,6 +622,15 @@ function P0P1MenuBadge({ active }: { active: boolean }) {
   );
 }
 
+export function sectionLabelFor(pathname: string): string {
+  for (const item of navItemsFor(pathname)) {
+    if (item.match(pathname)) {
+      return item.label;
+    }
+  }
+  return "";
+}
+
 function navItemsFor(pathname: string): NavItem[] {
   const fantasyEvent = FANTASY_NAV_EVENT ?? (isProPlayPath(pathname) ? nextUpFantasyEvent(new Date()) : undefined);
   const sections = WRAPPED_IN_NAV || pathname.startsWith("/wrapped") ? [WRAPPED_NAV_ITEM, ...NAV] : NAV;

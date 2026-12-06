@@ -1,27 +1,14 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, type ComponentType } from "react";
 import { Routes, Route, Navigate, useParams, useLocation } from "react-router-dom";
 import { PLAYER_BASE } from "./data/utils";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { ScoringModalHost } from "./components/ScoringModal";
 import { DocumentTitle } from "./components/DocumentTitle";
 import { HomePage } from "./pages/HomePage";
-import { EpisodesPage } from "./pages/EpisodesPage";
-import { CommunityPage } from "./pages/CommunityPage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
-import { PlayerPage } from "./pages/PlayerPage";
-import { MyProfilePage } from "./pages/MyProfilePage";
-import { PodDraftsPage, PodsRoute } from "./pages/PodDraftsPage";
-import { PodGuidePage } from "./pages/PodGuidePage";
-import { HallOfFamePage } from "./pages/HallOfFamePage";
-import { HallOfFameSetPage } from "./pages/HallOfFameSetPage";
 import { HALL_OF_FAME_PATH } from "./data/setChampionship";
-import { PodDraftLogRoute } from "./pages/PodPage";
-import { AboutPage } from "./pages/AboutPage";
-import { TierListPage } from "./pages/TierListPage";
-import { PodCardDataPage } from "./pages/PodCardDataPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { P0P1Page } from "./pages/P0P1Page";
-import { AppHeader } from "./components/AppHeader";
+import { AppHeader, sectionLabelFor } from "./components/AppHeader";
 import { loadFantasyPage, loadFantasyReplayPage } from "./components/fantasy/proPlayChunks";
 import { ProPlaySkeleton } from "./components/fantasy/ProPlaySkeleton";
 import {
@@ -30,14 +17,8 @@ import {
   fantasyEventPath,
   PRO_PLAY_BASE,
 } from "./components/fantasy/fantasyEvents";
-import { CraftToolPage } from "./pages/CraftToolPage";
-import { DailySealedPage } from "./pages/DailySealedPage";
-import { ToolsPage } from "./pages/ToolsPage";
-import { TrophyMageLabPage } from "./pages/TrophyMageLabPage";
-import { WheelOfFortunePage } from "./pages/WheelOfFortunePage";
-import { WheelQuickPage } from "./pages/WheelQuickPage";
-import { BannerLab } from "./pages/BannerLab";
 import { preloadGuildLogos } from "./data/guild-art";
+import { startPagePreloadOnIntent } from "./lib/preload-pages";
 
 // Browser routes. The leaderboard is one section of the site, mounted at the
 // lowercase /leaderboard; set codes stay uppercase under it.
@@ -52,91 +33,128 @@ import { preloadGuildLogos } from "./data/guild-art";
 // Archetype scoping happens via the inline picker on the leaderboard page,
 // not as a separate route. Set codes are 2–4 uppercase letters.
 
+const EpisodesPage = lazyPage(() => import("./pages/EpisodesPage"), "EpisodesPage");
+const CommunityPage = lazyPage(() => import("./pages/CommunityPage"), "CommunityPage");
+const PlayerPage = lazyPage(() => import("./pages/PlayerPage"), "PlayerPage");
+const MyProfilePage = lazyPage(() => import("./pages/MyProfilePage"), "MyProfilePage");
+const PodGuidePage = lazyPage(() => import("./pages/PodGuidePage"), "PodGuidePage");
+const HallOfFamePage = lazyPage(() => import("./pages/HallOfFamePage"), "HallOfFamePage");
+const HallOfFameSetPage = lazyPage(() => import("./pages/HallOfFameSetPage"), "HallOfFameSetPage");
+const AboutPage = lazyPage(() => import("./pages/AboutPage"), "AboutPage");
+const TierListPage = lazyPage(() => import("./pages/TierListPage"), "TierListPage");
+const PodCardDataPage = lazyPage(() => import("./pages/PodCardDataPage"), "PodCardDataPage");
+const P0P1Page = lazyPage(() => import("./pages/P0P1Page"), "P0P1Page");
+const CraftToolPage = lazyPage(() => import("./pages/CraftToolPage"), "CraftToolPage");
+const DailySealedPage = lazyPage(() => import("./pages/DailySealedPage"), "DailySealedPage");
+const ToolsPage = lazyPage(() => import("./pages/ToolsPage"), "ToolsPage");
+const TrophyMageLabPage = lazyPage(() => import("./pages/TrophyMageLabPage"), "TrophyMageLabPage");
+const WheelOfFortunePage = lazyPage(() => import("./pages/WheelOfFortunePage"), "WheelOfFortunePage");
+const WheelQuickPage = lazyPage(() => import("./pages/WheelQuickPage"), "WheelQuickPage");
+const BannerLab = lazyPage(() => import("./pages/BannerLab"), "BannerLab");
+const PodsRoute = lazyPage(() => import("./pages/PodDraftsPage"), "PodsRoute");
+const PodDraftLogRoute = lazyPage(() => import("./pages/PodPage"), "PodDraftLogRoute");
+
 export function App() {
   useEffect(() => {
     preloadGuildLogos();
+    return startPagePreloadOnIntent();
   }, []);
   return (
     <TooltipProvider delayDuration={150} skipDelayDuration={0} disableHoverableContent>
       <DocumentTitle />
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/episodes" element={<EpisodesPage />} />
-        <Route path="/episodes/:categorySlug" element={<EpisodesPage />} />
-        <Route path="/episodes/:categorySlug/:episodeSlug" element={<EpisodesPage />} />
-        <Route path="/community" element={<CommunityPage />} />
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/episodes" element={<EpisodesPage />} />
+          <Route path="/episodes/:categorySlug" element={<EpisodesPage />} />
+          <Route path="/episodes/:categorySlug/:episodeSlug" element={<EpisodesPage />} />
+          <Route path="/community" element={<CommunityPage />} />
 
-        <Route path="/leaderboard" element={<LeaderboardPage />} />
-        <Route path="/leaderboard/about" element={<AboutPage />} />
-        <Route path="/leaderboard/:setCode" element={<LeaderboardPage />} />
+          <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/leaderboard/about" element={<AboutPage />} />
+          <Route path="/leaderboard/:setCode" element={<LeaderboardPage />} />
 
-        <Route path="/player/profile" element={<MyProfilePage />} />
-        <Route path="/player/:slug" element={<PlayerPage />} />
-        <Route path="/player/:slug/:setCode" element={<PlayerPage />} />
-        <Route path="/player/:slug/:setCode/:trackerTab" element={<PlayerPage />} />
-        <Route path="/leaderboard/player/:slug" element={<LegacyPlayerRedirect />} />
-        <Route path="/leaderboard/:setCode/player/:slug" element={<LegacyPlayerRedirect />} />
+          <Route path="/player/profile" element={<MyProfilePage />} />
+          <Route path="/player/:slug" element={<PlayerPage />} />
+          <Route path="/player/:slug/:setCode" element={<PlayerPage />} />
+          <Route path="/player/:slug/:setCode/:trackerTab" element={<PlayerPage />} />
+          <Route path="/leaderboard/player/:slug" element={<LegacyPlayerRedirect />} />
+          <Route path="/leaderboard/:setCode/player/:slug" element={<LegacyPlayerRedirect />} />
 
-        <Route path="/about" element={<Navigate to="/leaderboard/about" replace />} />
-        <Route path="/players" element={<Navigate to="/leaderboard" replace />} />
+          <Route path="/about" element={<Navigate to="/leaderboard/about" replace />} />
+          <Route path="/players" element={<Navigate to="/leaderboard" replace />} />
 
-        {/* Static /pods/guide ranks above /pods/:slug; declared first for readers */}
-        <Route path="/pods/guide" element={<PodGuidePage />} />
-        <Route path={HALL_OF_FAME_PATH} element={<HallOfFamePage />} />
-        <Route path={`${HALL_OF_FAME_PATH}/:setCode`} element={<HallOfFameSetPage />} />
-        <Route path={`${HALL_OF_FAME_PATH}/:setCode/:view`} element={<HallOfFameSetPage />} />
+          {/* Static /pods/guide ranks above /pods/:slug; declared first for readers */}
+          <Route path="/pods/guide" element={<PodGuidePage />} />
+          <Route path={HALL_OF_FAME_PATH} element={<HallOfFamePage />} />
+          <Route path={`${HALL_OF_FAME_PATH}/:setCode`} element={<HallOfFameSetPage />} />
+          <Route path={`${HALL_OF_FAME_PATH}/:setCode/:view`} element={<HallOfFameSetPage />} />
 
-        {/* Both render PodsRoute so moving between them reconciles instead of remounting the page */}
-        <Route path="/pods" element={<PodsRoute />} />
-        <Route path="/pods/:board/data" element={<PodCardDataPage />} />
-        <Route path="/pods/:board/data/:card" element={<PodCardDataPage />} />
-        <Route path="/pods/:slug" element={<PodsRoute />} />
-        <Route path="/pods/:slug/:who" element={<PodDraftLogRoute />} />
-        <Route path="/pods/:slug/:who/:pack/:pick" element={<PodDraftLogRoute />} />
+          {/* Both render PodsRoute so moving between them reconciles instead of remounting the page */}
+          <Route path="/pods" element={<PodsRoute />} />
+          <Route path="/pods/:board/data" element={<PodCardDataPage />} />
+          <Route path="/pods/:board/data/:card" element={<PodCardDataPage />} />
+          <Route path="/pods/:slug" element={<PodsRoute />} />
+          <Route path="/pods/:slug/:who" element={<PodDraftLogRoute />} />
+          <Route path="/pods/:slug/:who/:pack/:pick" element={<PodDraftLogRoute />} />
 
-        <Route
-          path={PRO_PLAY_BASE}
-          element={<Navigate to={fantasyEventPath(proPlayHomeEvent(new Date()))} replace />}
-        />
-        <Route path={`${PRO_PLAY_BASE}/:eventSlug`} element={<FantasyEventRoute />} />
-        <Route path={`${PRO_PLAY_BASE}/:eventSlug/:view`} element={<FantasyEventRoute />} />
-        <Route path="/tier-list" element={<TierListPage />} />
-        <Route path="/tier-list/:setCode" element={<TierListPage />} />
-        <Route path="/tier-list/:setCode/archetypes" element={<TierListPage skeletonsOpen />} />
-        <Route path="/tier-list/:setCode/archetypes/:pair" element={<TierListPage skeletonsOpen />} />
-        <Route path="/tier-list/:setCode/:card" element={<TierListPage />} />
+          <Route
+            path={PRO_PLAY_BASE}
+            element={<Navigate to={fantasyEventPath(proPlayHomeEvent(new Date()))} replace />}
+          />
+          <Route path={`${PRO_PLAY_BASE}/:eventSlug`} element={<FantasyEventRoute />} />
+          <Route path={`${PRO_PLAY_BASE}/:eventSlug/:view`} element={<FantasyEventRoute />} />
+          <Route path="/tier-list" element={<TierListPage />} />
+          <Route path="/tier-list/:setCode" element={<TierListPage />} />
+          <Route path="/tier-list/:setCode/archetypes" element={<TierListPage skeletonsOpen />} />
+          <Route path="/tier-list/:setCode/archetypes/:pair" element={<TierListPage skeletonsOpen />} />
+          <Route path="/tier-list/:setCode/:card" element={<TierListPage />} />
 
-        <Route path="/p0p1" element={<P0P1Page />} />
-        <Route path="/p0p1/:setCode" element={<P0P1Page />} />
+          <Route path="/p0p1" element={<P0P1Page />} />
+          <Route path="/p0p1/:setCode" element={<P0P1Page />} />
 
-        <Route path="/tools" element={<ToolsPage />} />
-        <Route path="/tools/craft" element={<CraftToolPage />} />
-        <Route path="/tools/craft/:setCode" element={<CraftToolPage />} />
-        <Route path="/daily-sealed" element={<DailySealedPage />} />
-        <Route path="/daily-sealed/:day" element={<DailySealedPage />} />
-        <Route path="/wheel-of-fortune" element={<WheelOfFortunePage />} />
-        <Route path="/wheel-of-fortune/quick" element={<WheelQuickPage />} />
-        <Route path="/wheel-of-fortune/:play/:packNumber?" element={<WheelOfFortunePage />} />
-        <Route path="/tools/trophy-mage" element={<Navigate to="/trophy-mage" replace />} />
-        <Route path="/trophy-mage" element={<TrophyMageLabPage />} />
-        <Route path="/trophy-mage/:play" element={<TrophyMageLabPage />} />
+          <Route path="/tools" element={<ToolsPage />} />
+          <Route path="/tools/craft" element={<CraftToolPage />} />
+          <Route path="/tools/craft/:setCode" element={<CraftToolPage />} />
+          <Route path="/daily-sealed" element={<DailySealedPage />} />
+          <Route path="/daily-sealed/:day" element={<DailySealedPage />} />
+          <Route path="/wheel-of-fortune" element={<WheelOfFortunePage />} />
+          <Route path="/wheel-of-fortune/quick" element={<WheelQuickPage />} />
+          <Route path="/wheel-of-fortune/:play/:packNumber?" element={<WheelOfFortunePage />} />
+          <Route path="/tools/trophy-mage" element={<Navigate to="/trophy-mage" replace />} />
+          <Route path="/trophy-mage" element={<TrophyMageLabPage />} />
+          <Route path="/trophy-mage/:play" element={<TrophyMageLabPage />} />
 
-        <Route path="/banner" element={<BannerLab />} />
-        <Route path="/wrapped" element={<WrappedRoute />} />
-        <Route path="/wrapped/:year" element={<WrappedRoute />} />
-        <Route path="/wrapped/:year/:slide" element={<WrappedRoute />} />
+          <Route path="/banner" element={<BannerLab />} />
+          <Route path="/wrapped" element={<WrappedRoute />} />
+          <Route path="/wrapped/:year" element={<WrappedRoute />} />
+          <Route path="/wrapped/:year/:slide" element={<WrappedRoute />} />
 
-        {/* Legacy archetype routes redirect to the leaderboard — the archetype
+          {/* Legacy archetype routes redirect to the leaderboard — the archetype
           picker now lives there inline. */}
-        <Route path="/leaderboard/archetypes/*" element={<Navigate to="/leaderboard" replace />} />
-        <Route path="/leaderboard/:setCode/archetypes/*" element={<Navigate to="/leaderboard" replace />} />
+          <Route path="/leaderboard/archetypes/*" element={<Navigate to="/leaderboard" replace />} />
+          <Route path="/leaderboard/:setCode/archetypes/*" element={<Navigate to="/leaderboard" replace />} />
 
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </Suspense>
       <ScoringModalHost />
     </TooltipProvider>
   );
 }
+
+function lazyPage<Module, Name extends keyof Module>(load: () => Promise<Module>, name: Name) {
+  return lazy(() => load().then((module) => ({ default: module[name] as ComponentType<any> })));
+}
+
+const RouteFallback = () => {
+  const { pathname } = useLocation();
+  return (
+    <div className="bg-bg text-text min-h-screen flex flex-col">
+      <AppHeader subtitle={sectionLabelFor(pathname)} />
+    </div>
+  );
+};
 
 const WrappedPage = lazy(() => import("./pages/WrappedPage").then((module) => ({ default: module.WrappedPage })));
 

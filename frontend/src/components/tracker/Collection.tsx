@@ -98,6 +98,7 @@ export function Collection({
   const { data: economy } = useQuery({
     queryKey: ["tracker-economy", setCode],
     queryFn: () => fetchSetEconomy(setCode),
+    staleTime: 0,
   });
   const saveEconomy = async (patch: Parameters<typeof saveSetEconomy>[1]) => {
     await saveSetEconomy(setCode, patch);

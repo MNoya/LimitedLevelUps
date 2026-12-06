@@ -20,6 +20,7 @@ export function useTrackerTotals(slug: string | undefined, setCode: string, acco
     queryKey: ["tracker-drafts", slug, setCode],
     queryFn: () => fetchTrackerDrafts(slug!, setCode),
     enabled: !!slug,
+    staleTime: 0,
   });
   return useMemo(() => {
     const rows = arenaDrafts(events, accountId);
@@ -54,6 +55,7 @@ export function useDraftRates(slug: string | undefined, setCode: string, account
     queryKey: ["tracker-drafts", slug, setCode],
     queryFn: () => fetchTrackerDrafts(slug!, setCode),
     enabled: !!slug,
+    staleTime: 0,
   });
   return useMemo(() => {
     const rows = arenaDrafts(events, accountId);

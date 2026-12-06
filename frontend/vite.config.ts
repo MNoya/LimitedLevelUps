@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
+      routePreloadPlugin(),
       youtubeDevApi(env.YOUTUBE_API_KEY),
       cardImagesDevApi(),
       cardStatsDevApi(),
@@ -30,6 +31,22 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: "dist",
       emptyOutDir: true,
+      rollupOptions: {
+        output: {
+          manualChunks: (id) => {
+            if (id.includes("node_modules/@supabase")) {
+              return "vendor-supabase";
+            }
+            if (id.includes("node_modules/@tanstack") || id.includes("node_modules/idb-keyval")) {
+              return "vendor-query";
+            }
+            if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) {
+              return "vendor-react";
+            }
+            return undefined;
+          },
+        },
+      },
     },
     server: {
       port: 5173,
@@ -48,6 +65,60 @@ export default defineConfig(({ mode }) => {
     },
   };
 });
+
+const ROUTE_PAGES: Array<[string, string]> = [
+  ["^/player/", "PlayerPage"],
+  ["^/tier-list(/|$)", "TierListPage"],
+  ["^/pods(/|$)", "PodDraftsPage"],
+  ["^/daily-sealed(/|$)", "DailySealedPage"],
+  ["^/wrapped(/|$)", "WrappedPage"],
+  ["^/episodes(/|$)", "EpisodesPage"],
+  ["^/tools(/|$)", "ToolsPage"],
+  ["^/p0p1(/|$)", "P0P1Page"],
+  ["^/community$", "CommunityPage"],
+];
+
+function routePreloadPlugin(): Plugin {
+  return {
+    name: "route-preload",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(html, context) {
+        const bundle = context.bundle;
+        if (!bundle) {
+          return html;
+        }
+        const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
+        const entry = chunks.find((chunk) => chunk.isEntry);
+        const alreadyLoaded = new Set<string>();
+        const collect = (fileName: string, into: Set<string>) => {
+          const chunk = bundle[fileName];
+          if (into.has(fileName) || chunk?.type !== "chunk") {
+            return;
+          }
+          into.add(fileName);
+          chunk.imports.forEach((name) => collect(name, into));
+        };
+        if (entry) {
+          collect(entry.fileName, alreadyLoaded);
+        }
+        const table: Array<[string, string[]]> = [];
+        for (const [pattern, page] of ROUTE_PAGES) {
+          const chunk = chunks.find((item) => item.facadeModuleId?.endsWith(`/pages/${page}.tsx`));
+          if (!chunk) {
+            continue;
+          }
+          const files = new Set<string>();
+          collect(chunk.fileName, files);
+          table.push([pattern, [...files].filter((file) => !alreadyLoaded.has(file))]);
+        }
+        const script = `(function(){var t=${JSON.stringify(table)};var p=location.pathname;t.forEach(function(r){if(new RegExp(r[0]).test(p)){r[1].forEach(function(f){var l=document.createElement("link");l.rel="modulepreload";l.href="/"+f;document.head.appendChild(l)})}})})()`;
+        return [{ tag: "script", children: script, injectTo: "head-prepend" }];
+      },
+    },
+  };
+}
 
 // Dev stand-in for functions/api/card-stats: local override, baked file, ?bake=1 live build, else production
 function cardStatsDevApi(): Plugin {
