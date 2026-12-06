@@ -1,22 +1,38 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Link } from "react-router-dom";
 import { Copy, ImageDown, Link2, RotateCcw, UserRound } from "lucide-react";
 import { PLAYER_BASE } from "../../data/utils";
-import { asJpeg, canCopyImages, deferredBlob } from "../../lib/share-image";
+import { ImageBuildCancelled, asJpeg, canCopyImages, deferredBlob } from "../../lib/share-image";
 import { postWrappedToDiscord, type DiscordPostResult } from "../../data/wrappedShare";
 import { DiscordIcon } from "../BrandIcons";
 import { buildNodeImage, copyImageBlob, imageFileName, saveImageBlob } from "./shareImage";
 import type { WrappedContext } from "./context";
-import { STOP_TAP, delay, useWideFrame } from "./parts";
+import { STOP_TAP, afterEntrances, delay, useWideFrame } from "./parts";
 import { WRAPPED_VARS } from "./look";
-import { CARD_H, CARD_W, WRAPPED_DISPLAY_URL } from "./shareCanvas";
+import { CARD_H, CARD_W } from "./shareCanvas";
 import { GridCard } from "./shareGridCard";
 
 export function ShareSlide({ context, restart }: { context: WrappedContext; restart: () => void }) {
   const scale = useCardScale(context.ownWrapped ? ACTION_ROW_PX : 0);
   const image = useCardImageContext();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { buildNow } = image;
+  useEffect(() => (rootRef.current ? afterEntrances(rootRef.current, buildNow) : undefined), [buildNow]);
   return (
-    <div className="flex-1 flex flex-col items-center justify-evenly gap-4 lg:flex-row lg:justify-center lg:gap-12">
+    <div
+      ref={rootRef}
+      className="flex-1 flex flex-col items-center justify-evenly gap-4 lg:flex-row lg:justify-center lg:gap-12"
+    >
       <div className="w-pop relative shrink-0" style={{ width: CARD_W * scale, height: CARD_H * scale, ...delay(100) }}>
         <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `scale(${scale})` }}>
           <GridCard context={context} />
@@ -29,27 +45,33 @@ export function ShareSlide({ context, restart }: { context: WrappedContext; rest
   );
 }
 
-export function ShareImageProvider({ context, children }: { context: WrappedContext; children: ReactNode }) {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const image = useCardImage(cardRef, context.identity.slug);
+export function ShareImageProvider({
+  context,
+  shareImage,
+  children,
+}: {
+  context: WrappedContext;
+  shareImage: ShareImage;
+  children: ReactNode;
+}) {
   const hiddenCard = useMemo(() => <GridCard context={context} />, [context]);
   return (
-    <CardImageContext.Provider value={image}>
+    <CardImageContext.Provider value={shareImage}>
       {children}
       <div
         aria-hidden
         className="fixed left-0 top-0 -z-10 opacity-0 pointer-events-none text-text"
         style={WRAPPED_VARS}
       >
-        <div ref={cardRef}>{hiddenCard}</div>
+        <div ref={shareImage.cardRef}>{hiddenCard}</div>
       </div>
     </CardImageContext.Provider>
   );
 }
 
-const CardImageContext = createContext<CardImage | null>(null);
+const CardImageContext = createContext<ShareImage | null>(null);
 
-const useCardImageContext = (): CardImage => {
+const useCardImageContext = (): ShareImage => {
   const image = useContext(CardImageContext);
   if (!image) {
     throw new Error("ShareSlide needs a ShareImageProvider");
@@ -62,32 +84,56 @@ interface CardImage {
   pending: Promise<Blob>;
 }
 
-function useCardImage(cardRef: RefObject<HTMLDivElement | null>, key: string): CardImage {
-  const [image, setImage] = useState(() => deferredBlob());
-  const [ready, setReady] = useState<Blob | null>(null);
-  useEffect(() => {
-    const pending = deferredBlob();
-    setImage(pending);
-    setReady(null);
-    pending.promise.then(setReady, () => undefined);
-    const build = () => {
-      const node = cardRef.current;
-      if (!node) {
-        pending.reject(new Error("The share card is not mounted"));
-        return;
-      }
-      buildNodeImage(node).then(
-        (blob) => (blob ? pending.resolve(blob) : pending.reject(new Error("The share image did not build"))),
-        pending.reject,
-      );
-    };
-    const timer = window.setTimeout(build, PREBUILD_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [cardRef, key]);
-  return { ready, pending: image.promise };
+export interface ShareImage extends CardImage {
+  cardRef: RefObject<HTMLDivElement>;
+  buildUnlessCancelled: (cancelled: () => boolean) => void;
+  buildNow: () => void;
 }
 
-const PREBUILD_DELAY_MS = 1500;
+export function useShareImage(): ShareImage {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [image] = useState(() => deferredBlob());
+  const [ready, setReady] = useState<Blob | null>(null);
+  const state = useRef({ building: false, built: false, mustFinish: false });
+  useEffect(() => {
+    image.promise.then(setReady, () => undefined);
+  }, [image]);
+  const buildUnlessCancelled = useCallback(
+    (cancelled: () => boolean) => {
+      const node = cardRef.current;
+      const run = state.current;
+      if (!node || run.building || run.built) {
+        return;
+      }
+      run.building = true;
+      buildNodeImage(node, () => !run.mustFinish && cancelled()).then(
+        (blob) => {
+          run.building = false;
+          run.built = true;
+          if (blob) {
+            image.resolve(blob);
+          } else {
+            image.reject(new Error("The share image did not build"));
+          }
+        },
+        (error) => {
+          run.building = false;
+          if (!(error instanceof ImageBuildCancelled)) {
+            run.built = true;
+            image.reject(error);
+          }
+        },
+      );
+    },
+    [image],
+  );
+  const buildNow = useCallback(() => {
+    state.current.mustFinish = true;
+    buildUnlessCancelled(() => false);
+  }, [buildUnlessCancelled]);
+  return { cardRef, ready, pending: image.promise, buildUnlessCancelled, buildNow };
+}
+
 const ACTION_ROW_PX = 60;
 
 function useCardScale(reservedPx: number): number {
@@ -103,13 +149,11 @@ function useCardScale(reservedPx: number): number {
   return Math.min(maxW / CARD_W, maxH / CARD_H);
 }
 
-const WRAPPED_URL = `https://${WRAPPED_DISPLAY_URL}`;
+const WRAPPED_URL = "https://limitedlevelups.com/wrapped";
 
 export async function shareWrappedLink(context: WrappedContext): Promise<"shared" | "copied" | "failed"> {
   if (navigator.share) {
-    await navigator
-      .share({ title: `${context.identity.displayName} ${context.year} Wrapped`, url: WRAPPED_URL })
-      .catch(() => undefined);
+    await navigator.share({ title: `LLU ${context.year} Wrapped`, url: WRAPPED_URL }).catch(() => undefined);
     return "shared";
   }
   return (await copyText(WRAPPED_URL)) ? "copied" : "failed";
@@ -139,7 +183,7 @@ export function ShareActions({
 }: {
   context: WrappedContext;
   restart: () => void;
-  image: CardImage;
+  image: ShareImage;
 }) {
   const { identity, year } = context;
   const [copied, setCopied] = useState(false);
@@ -149,6 +193,7 @@ export function ShareActions({
   const fileName = imageFileName(identity.slug, year, "wrapped");
   const saveImage = async () => {
     setSaving(true);
+    image.buildNow();
     try {
       await saveImageBlob(await image.pending, fileName);
     } catch {
@@ -158,6 +203,7 @@ export function ShareActions({
     }
   };
   const copyImage = async () => {
+    image.buildNow();
     if (!canCopyImages()) {
       await saveImageBlob(await image.pending, fileName);
       setImageCopy("saved");
@@ -168,6 +214,7 @@ export function ShareActions({
   };
   const postToDiscord = async () => {
     setDiscordPost("posting");
+    image.buildNow();
     try {
       setDiscordPost(await postWrappedToDiscord(year, await asJpeg(await image.pending)));
     } catch {

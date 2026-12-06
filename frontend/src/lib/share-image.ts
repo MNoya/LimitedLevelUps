@@ -12,15 +12,30 @@ export const renderShareImage = async (
     backgroundColor,
     rendered,
     filter,
-  }: { pixelRatio: number; backgroundColor?: string; rendered: Rendered; filter?: (node: HTMLElement) => boolean },
+    cancelled = () => false,
+  }: {
+    pixelRatio: number;
+    backgroundColor?: string;
+    rendered: Rendered;
+    filter?: (node: HTMLElement) => boolean;
+    cancelled?: () => boolean;
+  },
 ) => {
   const options = { pixelRatio, backgroundColor, filter, fontEmbedCSS: await shareFontCss() };
-  let canvas = await toCanvas(node, options);
+  const nextPass = () => {
+    if (cancelled()) {
+      throw new ImageBuildCancelled();
+    }
+    return toCanvas(node, options);
+  };
+  let canvas = await nextPass();
   for (let pass = 1; pass < MAX_PASSES && !rendered(node, canvas, pass); pass++) {
-    canvas = await toCanvas(node, options);
+    canvas = await nextPass();
   }
   return new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
 };
+
+export class ImageBuildCancelled extends Error {}
 
 export const lastImageDrawn: Rendered = (node, canvas) => {
   const probe = [...node.querySelectorAll("img")].at(-1);

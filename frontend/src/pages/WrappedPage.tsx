@@ -8,6 +8,7 @@ import {
   Copy,
   ImageDown,
   Link2,
+  LoaderCircle,
   Monitor,
   RotateCcw,
   Smartphone,
@@ -39,12 +40,19 @@ import { ExternalLink } from "../components/Icons";
 import { SITE_LINKS } from "../data/site";
 import { revisedIndexOf, wrappedSlides } from "../components/wrapped/WrappedSlides";
 import { seasonTallies, type WrappedContext } from "../components/wrapped/context";
-import { SetLattice, SetLogo, setLogoSrc, usePhoneView, useWideFrame } from "../components/wrapped/parts";
+import {
+  SetLattice,
+  SetLogo,
+  afterEntrances,
+  setLogoSrc,
+  usePhoneView,
+  useWideFrame,
+} from "../components/wrapped/parts";
 import { WrappedIntro } from "../components/wrapped/WrappedIntro";
 import { LandingLoader } from "../components/wrapped/LandingLoader";
 import { DetailProvider, DetailSheet, type DetailRequest } from "../components/wrapped/detail";
 import { copyNodeImage, imageFileName, saveNodeAsImage } from "../components/wrapped/shareImage";
-import { ShareImageProvider, shareWrappedLink } from "../components/wrapped/ShareCard";
+import { ShareImageProvider, shareWrappedLink, useShareImage } from "../components/wrapped/ShareCard";
 import { LabBar, LabProvider, WRAPPED_BACKDROP, WRAPPED_VARS, useLab, useLabState } from "../components/wrapped/look";
 
 export function WrappedPage() {
@@ -361,11 +369,13 @@ function HeaderButton({
   label,
   onClick,
   disabled = false,
+  tipOnTouch = true,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  tipOnTouch?: boolean;
   children: ReactNode;
 }) {
   const [tip, setTip] = useState(false);
@@ -384,7 +394,7 @@ function HeaderButton({
           onPointerDown={(e) => e.stopPropagation()}
           onPointerUp={(e) => {
             e.stopPropagation();
-            if (e.pointerType === "touch") {
+            if (tipOnTouch && e.pointerType === "touch") {
               showTip();
             }
           }}
@@ -404,13 +414,55 @@ function HeaderButton({
 
 const TIP_MS = 1400;
 
+const PanelActionIcon = ({
+  action,
+  status,
+  idle,
+}: {
+  action: PanelAction;
+  status: PanelStatus | null;
+  idle: ReactNode;
+}) => {
+  if (status?.action !== action) {
+    return idle;
+  }
+  if (status.phase === "working") {
+    return <LoaderCircle size={20} className="animate-spin text-green" />;
+  }
+  return status.phase === "done" ? <Check size={20} className="text-green" /> : idle;
+};
+
+const PanelStatusChip = ({ status }: { status: PanelStatus }) => (
+  <span
+    role="status"
+    className={`absolute top-full right-0 mt-2 flex items-center gap-2 whitespace-nowrap bg-black/90 border px-2.5 py-1.5 text-[13px] leading-none pointer-events-none ${
+      status.phase === "failed" ? "border-red/60 text-red" : "border-green/40 text-white"
+    }`}
+  >
+    {status.phase === "working" && <LoaderCircle size={14} className="animate-spin text-green" />}
+    {status.phase === "done" && <Check size={14} className="text-green" />}
+    {PANEL_STATUS_LABELS[status.action][status.phase]}
+  </span>
+);
+
 const OUTER_PATTERN_OPACITY = 0.1;
 const OUTER_PATTERN_FADE = "radial-gradient(ellipse 50% 50% at 50% 50%, #000 78%, transparent 100%)";
 
 const TAP_MS = 220;
 const DONE_FLASH_MS = 1400;
+const SLIDE_QUIET_MS = 1000;
 
-type HeaderAction = "copy" | "share";
+type PanelAction = "copy" | "save";
+
+interface PanelStatus {
+  action: PanelAction;
+  phase: "working" | "done" | "failed";
+}
+
+const PANEL_STATUS_LABELS: Record<PanelAction, Record<PanelStatus["phase"], string>> = {
+  copy: { working: "Copying image", done: "Image copied", failed: "Copy failed" },
+  save: { working: "Saving image", done: "Image saved", failed: "Save failed" },
+};
 const SWIPE_PX = 40;
 
 function WrappedStory({
@@ -435,8 +487,10 @@ function WrappedStory({
   const pressedAt = useRef(0);
   const pressedFrom = useRef({ x: 0, y: 0 });
   const frameRef = useRef<HTMLDivElement>(null);
-  const [savingPanel, setSavingPanel] = useState(false);
-  const [doneAction, setDoneAction] = useState<HeaderAction | null>(null);
+  const shareImage = useShareImage();
+  const [panelStatus, setPanelStatus] = useState<PanelStatus | null>(null);
+  const panelStatusRun = useRef(0);
+  const [shareDone, setShareDone] = useState(false);
   const wideScreen = useWideFrame();
   const [, togglePhoneView] = usePhoneView();
   const [replays, setReplays] = useState(0);
@@ -515,48 +569,67 @@ function WrappedStory({
   };
   const copyPanel = async () => {
     const node = frameRef.current;
-    if (!node) {
+    if (!node || panelStatus?.phase === "working") {
       return;
     }
     if (!canCopyImages()) {
-      await saveNodeAsImage(node, imageFileName(context.identity.slug, context.year, slide.id));
-      flashDone("copy");
+      await savePanel();
       return;
     }
-    if (await copyNodeImage(node)) {
-      flashDone("copy");
-    }
-  };
-  const sharePanel = async () => {
-    if ((await shareWrappedLink(context)) !== "failed") {
-      flashDone("share");
-    }
-  };
-  const flashDone = (action: HeaderAction) => {
-    setDoneAction(action);
-    window.setTimeout(() => setDoneAction(null), DONE_FLASH_MS);
+    await runPanelAction("copy", () => copyNodeImage(node));
   };
   const savePanel = async () => {
     const node = frameRef.current;
-    if (!node) {
+    if (!node || panelStatus?.phase === "working") {
       return;
     }
-    setSavingPanel(true);
-    try {
-      await saveNodeAsImage(node, imageFileName(context.identity.slug, context.year, slide.id));
-    } finally {
-      setSavingPanel(false);
+    await runPanelAction("save", () =>
+      saveNodeAsImage(node, imageFileName(context.identity.slug, context.year, slide.id)),
+    );
+  };
+  const runPanelAction = async (action: PanelAction, work: () => Promise<boolean>) => {
+    const run = ++panelStatusRun.current;
+    setPanelStatus({ action, phase: "working" });
+    const succeeded = await work().catch(() => false);
+    setPanelStatus({ action, phase: succeeded ? "done" : "failed" });
+    window.setTimeout(() => {
+      if (panelStatusRun.current === run) {
+        setPanelStatus(null);
+      }
+    }, DONE_FLASH_MS);
+  };
+  const sharePanel = async () => {
+    if ((await shareWrappedLink(context)) !== "failed") {
+      setShareDone(true);
+      window.setTimeout(() => setShareDone(false), DONE_FLASH_MS);
     }
   };
   const restart = () => {
     goTo(0);
     onIntro();
   };
+  const { buildUnlessCancelled } = shareImage;
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) {
+      return;
+    }
+    let moved = false;
+    let timer = 0;
+    const stopWaiting = afterEntrances(frame, () => {
+      timer = window.setTimeout(() => buildUnlessCancelled(() => moved), SLIDE_QUIET_MS);
+    });
+    return () => {
+      moved = true;
+      stopWaiting();
+      window.clearTimeout(timer);
+    };
+  }, [index, replays, buildUnlessCancelled]);
   const slide = slides[index];
   const variant = Math.min(lab.variant(slide.id, revisedDeck ? revisedIndexOf(slide) : 0), slide.variants.length - 1);
   const hint = slide.revisedHint && variant >= revisedIndexOf(slide) ? slide.revisedHint : slide.hint;
   return (
-    <ShareImageProvider context={context}>
+    <ShareImageProvider context={context} shareImage={shareImage}>
       <div
         className="wrapped-story fixed inset-0 bg-black flex items-center justify-center select-none overflow-hidden"
         style={WRAPPED_VARS}
@@ -599,7 +672,7 @@ function WrappedStory({
                 <AAvatar displayName={context.identity.displayName} avatarUrl={context.identity.avatarUrl} size={22} />
                 <span className="font-semibold text-text truncate">{context.identity.displayName}</span>
                 <span className="text-muted">{context.year}</span>
-                <span className="ml-auto flex items-center gap-1" data-share-hide>
+                <span className="relative ml-auto flex items-center gap-1" data-share-hide>
                   {SHOW_LAB && (
                     <HeaderButton
                       label="Replay slide"
@@ -616,15 +689,16 @@ function WrappedStory({
                       <Smartphone size={20} />
                     </HeaderButton>
                   )}
-                  <HeaderButton label="Copy image" onClick={copyPanel}>
-                    {doneAction === "copy" ? <Check size={20} className="text-green" /> : <Copy size={20} />}
+                  <HeaderButton label="Copy image" onClick={copyPanel} tipOnTouch={false}>
+                    <PanelActionIcon action="copy" status={panelStatus} idle={<Copy size={20} />} />
                   </HeaderButton>
-                  <HeaderButton label="Save image" onClick={savePanel} disabled={savingPanel}>
-                    <ImageDown size={20} />
+                  <HeaderButton label="Save image" onClick={savePanel} tipOnTouch={false}>
+                    <PanelActionIcon action="save" status={panelStatus} idle={<ImageDown size={20} />} />
                   </HeaderButton>
                   <HeaderButton label="Share link" onClick={sharePanel}>
-                    {doneAction === "share" ? <Check size={20} className="text-green" /> : <Link2 size={20} />}
+                    {shareDone ? <Check size={20} className="text-green" /> : <Link2 size={20} />}
                   </HeaderButton>
+                  {panelStatus && <PanelStatusChip status={panelStatus} />}
                 </span>
                 <Tooltip label="Close" side="bottom">
                   <Link

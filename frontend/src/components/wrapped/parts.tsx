@@ -366,6 +366,21 @@ export function delay(ms: number): CSSProperties {
   return { animationDelay: `${Math.round(ms)}ms` };
 }
 
+export function afterEntrances(node: HTMLElement, then: () => void): () => void {
+  let stopped = false;
+  const entrances = node
+    .getAnimations({ subtree: true })
+    .filter((animation) => animation.effect?.getTiming().iterations !== Infinity);
+  Promise.all(entrances.map((animation) => animation.finished.catch(() => undefined))).then(() => {
+    if (!stopped) {
+      then();
+    }
+  });
+  return () => {
+    stopped = true;
+  };
+}
+
 export const STOP_TAP = {
   onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
   onPointerUp: (e: React.PointerEvent) => e.stopPropagation(),
