@@ -5,6 +5,7 @@ import asyncio
 import logging
 import os
 import time
+from datetime import date
 
 import aiohttp
 from aiohttp import web
@@ -18,7 +19,9 @@ from bot.services import bot_log
 from bot.commands.authorization import deck_staff_authorized
 from bot.services.pod_deck_correction import owned_seats, save_deck_edit
 from bot.services.seventeenlands import SeventeenLandsClient
+from bot.services.discord_rest import DiscordRest
 from bot.services.site_join import JOIN_ERROR_STATUS, SiteIdentity, SiteJoin
+from bot.services.wrapped_share import FIRST_WRAPPED_YEAR, SHARE_HTTP_STATUS, WrappedShare
 from bot.services.tracker_detail import is_tracker_player, run_tracker_refresh
 from bot.services.transcript_cards import apply_transcript_edit
 
@@ -227,6 +230,25 @@ def _guild_member(bot: commands.Bot, discord_id: int):
     return None
 
 
+async def _handle_wrapped_share(request: web.Request) -> web.Response:
+    user = await _require_user(request)
+    if isinstance(user, web.Response):
+        return user
+    year = request.query.get("year", "")
+    if not (year.isdigit() and FIRST_WRAPPED_YEAR <= int(year) <= date.today().year):
+        return web.json_response({"error": "invalid year"}, status=400, headers=_cors_headers())
+    try:
+        image = await request.read()
+    except web.HTTPRequestEntityTooLarge:
+        return web.json_response({"result": "bad_image"}, status=400, headers=_cors_headers())
+    try:
+        kind = await request.app["wrapped_share"].share(user, int(year), image)
+    except Exception:
+        log.exception("wrapped share: failed")
+        return web.json_response({"error": "share failed"}, status=500, headers=_cors_headers())
+    return web.json_response({"result": kind}, status=SHARE_HTTP_STATUS.get(kind, 200), headers=_cors_headers())
+
+
 def _site_join_for(bot: commands.Bot) -> SiteJoin:
     async def announce(kind: str, display_name: str) -> None:
         template = BOT_LOG_JOINED if kind == "joined" else BOT_LOG_REJOINED
@@ -244,6 +266,12 @@ async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
     app = web.Application()
     app["bot"] = bot
     app["site_join"] = _site_join_for(bot)
+    app["wrapped_share"] = WrappedShare(
+        SessionLocal,
+        DiscordRest(settings.discord_bot_token.get_secret_value() if settings.discord_bot_token else ""),
+        settings.feedback_channel_id,
+        f"{settings.public_site_url.rstrip('/')}/wrapped",
+    )
     app.router.add_post("/tracker/refresh", _handle_refresh)
     app.router.add_route("OPTIONS", "/tracker/refresh", _handle_options)
     app.router.add_post("/episodes/{key}/transcript", _handle_transcript_edit)
@@ -252,6 +280,8 @@ async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
     app.router.add_route("OPTIONS", "/pods/{event_id}/decks/{seat:\\d+}", _handle_options)
     app.router.add_get("/pods/{event_id}/decks/access", _handle_deck_access)
     app.router.add_route("OPTIONS", "/pods/{event_id}/decks/access", _handle_options)
+    app.router.add_post("/wrapped/share", _handle_wrapped_share)
+    app.router.add_route("OPTIONS", "/wrapped/share", _handle_options)
     app.router.add_get("/join", _handle_join_status)
     app.router.add_post("/join", _handle_join)
     app.router.add_route("OPTIONS", "/join", _handle_options)

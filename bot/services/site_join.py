@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 JoinKind = Literal[
     "linked",
+    "relinked",
     "rejoined",
     "joined",
     "needs_link",
@@ -32,7 +33,7 @@ JoinKind = Literal[
     "too_many_tries",
     "busy",
 ]
-PlayerState = Literal["new", "needs_link", "left", "joined"]
+PlayerState = Literal["new", "needs_link", "relink", "left", "joined"]
 FetchStatus = Literal["fetching", "done", "failed"]
 JOIN_ERROR_STATUS = {
     "needs_link": 400,
@@ -110,8 +111,10 @@ class SiteJoin:
         with self._sessions() as session:
             check = check_signup_eligibility(session, identity.discord_id, avatar_hash=identity.avatar_hash)
             if check.kind in ("reactivated", "opted_in"):
-                return _LinkStep("rejoined", check.player_id, fetch_history=check.kind == "reactivated")
-            if check.kind == "already_signed_up":
+                fetchable = check.kind == "reactivated" and not session.get(Player, check.player_id).token_invalid
+                return _LinkStep("rejoined", check.player_id, fetch_history=fetchable)
+            token_invalid = check.kind == "already_signed_up" and session.get(Player, check.player_id).token_invalid
+            if check.kind == "already_signed_up" and not token_invalid:
                 return _LinkStep("joined", check.player_id)
             if not link:
                 return _LinkStep("needs_link", check.player_id)
@@ -125,6 +128,8 @@ class SiteJoin:
                 identity.avatar_hash,
                 opt_in=True,
             )
+        if result.kind == "linked" and token_invalid:
+            return _LinkStep("relinked", result.player_id, fetch_history=True)
         return _LinkStep(result.kind, result.player_id, fetch_history=result.kind == "linked")
 
     def _allow_attempt(self, discord_id: str) -> bool:
@@ -170,4 +175,6 @@ def _player_state(player: Player | None) -> PlayerState:
         return "needs_link"
     if not player.active or not player.leaderboard_opt_in:
         return "left"
+    if player.token_invalid:
+        return "relink"
     return "joined"
