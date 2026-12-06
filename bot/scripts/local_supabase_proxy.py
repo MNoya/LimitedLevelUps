@@ -1,4 +1,5 @@
 """Dev-only PostgREST-shaped proxy over docker postgres. See spec/pod-draft-replays.md for setup."""
+
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +16,7 @@ from aiohttp import web
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-from bot.config import OWNER_DISCORD_ID, settings
+from bot.config import OWNER_DISCORD_ID, PRODUCTION_GUILD_ID, settings
 
 from bot.services.seventeenlands import SeventeenLandsClient
 from bot.services.discord_rest import DiscordRest
@@ -109,7 +110,6 @@ DEV_IDENTITY = SiteIdentity(
 )
 
 
-
 def _json_default(value: Any) -> Any:
     if isinstance(value, (datetime.datetime, datetime.date)):
         return value.isoformat()
@@ -159,8 +159,9 @@ def _filter_clause(column: str, raw: str, params: dict[str, Any]) -> str | None:
             params[bind] = part
             binds.append(f":{bind}")
         return f'"{column}" IN ({", ".join(binds)})'
-    sql_op = {"eq": "=", "neq": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">=",
-              "like": "LIKE", "ilike": "ILIKE"}[op]
+    sql_op = {"eq": "=", "neq": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">=", "like": "LIKE", "ilike": "ILIKE"}[
+        op
+    ]
     bind = f"p{len(params)}"
     params[bind] = value
     return f'"{column}" {sql_op} :{bind}'
@@ -177,8 +178,9 @@ async def _handle_view(request: web.Request) -> web.Response:
     if view == "public_my_player_accounts":
         with request.app["engine"].connect() as conn:
             rows = conn.execute(text(MY_ACCOUNTS_SQL), {"discord_id": DEV_DISCORD_ID}).mappings().all()
-        return web.Response(body=json.dumps([dict(r) for r in rows], default=_json_default),
-                            content_type="application/json")
+        return web.Response(
+            body=json.dumps([dict(r) for r in rows], default=_json_default), content_type="application/json"
+        )
     if view not in _ALLOWED_VIEWS:
         return web.json_response({"error": f"view {view!r} not allowed"}, status=403)
     if request.method != "GET":
@@ -189,7 +191,7 @@ async def _handle_view(request: web.Request) -> web.Response:
     where_sql, params = _build_where(request.query.items())
     order = request.query.get("order")
 
-    sql = f'SELECT {cols} FROM {view}'
+    sql = f"SELECT {cols} FROM {view}"
     if where_sql:
         sql += f" WHERE {where_sql}"
     if order:
@@ -223,8 +225,9 @@ async def _handle_tracker(request: web.Request, table: str) -> web.Response:
             sql += f" AND {where_sql}"
         with engine.connect() as conn:
             rows = conn.execute(text(sql), params).mappings().all()
-        return web.Response(body=json.dumps([dict(r) for r in rows], default=_json_default),
-                            content_type="application/json")
+        return web.Response(
+            body=json.dumps([dict(r) for r in rows], default=_json_default), content_type="application/json"
+        )
 
     if request.method == "DELETE":
         where_sql, params = _build_where(request.query.items())
@@ -360,11 +363,13 @@ async def _handle_wrapped_share(request: web.Request) -> web.Response:
     except web.HTTPRequestEntityTooLarge:
         return web.json_response({"result": "bad_image"}, status=400)
     try:
-        kind = await request.app["wrapped_share"].share(DEV_DISCORD_ID, int(year), image)
+        outcome = await request.app["wrapped_share"].share(DEV_DISCORD_ID, int(year), image)
     except Exception:
         log.exception("wrapped share: failed")
         return web.json_response({"error": "share failed"}, status=500)
-    return web.json_response({"result": kind}, status=SHARE_HTTP_STATUS.get(kind, 200))
+    return web.json_response(
+        {"result": outcome.kind, "postUrl": outcome.post_url}, status=SHARE_HTTP_STATUS.get(outcome.kind, 200)
+    )
 
 
 async def _log_announce(kind: str, display_name: str) -> None:
@@ -387,13 +392,14 @@ async def _cors_middleware(request: web.Request, handler):
 def _ensure_dev_user(engine) -> None:
     """Satisfy the tracker tables' foreign key when the local database carries a Supabase auth schema"""
     with engine.begin() as conn:
-        has_auth = conn.execute(text(
-            "SELECT EXISTS(SELECT 1 FROM information_schema.tables "
-            "WHERE table_schema = 'auth' AND table_name = 'users')"
-        )).scalar()
+        has_auth = conn.execute(
+            text(
+                "SELECT EXISTS(SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema = 'auth' AND table_name = 'users')"
+            )
+        ).scalar()
         if has_auth:
-            conn.execute(text("INSERT INTO auth.users (id) VALUES (:id) ON CONFLICT DO NOTHING"),
-                         {"id": DEV_USER_ID})
+            conn.execute(text("INSERT INTO auth.users (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": DEV_USER_ID})
 
 
 def main() -> None:
@@ -410,6 +416,7 @@ def main() -> None:
     app["wrapped_share"] = WrappedShare(
         app["sessions"],
         DiscordRest(settings.discord_bot_token.get_secret_value() if settings.discord_bot_token else ""),
+        settings.discord_guild_id or PRODUCTION_GUILD_ID,
         settings.feedback_channel_id,
         "http://localhost:5187/wrapped",
     )
