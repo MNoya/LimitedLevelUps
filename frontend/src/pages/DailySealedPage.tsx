@@ -233,7 +233,7 @@ const useBuilderView = (
       isBasicIndex(entry.index)
         ? builder.adjustBasic(basicColorOf(entry.index), -1)
         : builder.move([entry.index], "side"),
-    onAddBasic: (entry) => builder.adjustBasic(basicColorOf(entry.index), 1),
+    onAddBasic: isMobile ? undefined : (entry) => builder.adjustBasic(basicColorOf(entry.index), 1),
     onPreview: (entry) => {
       if (!isBasicIndex(entry.index)) {
         openPreview(entry);
