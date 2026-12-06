@@ -42,6 +42,7 @@ import {
   POD_GUIDE_TITLE,
 } from "../frontend/src/data/podPageMeta";
 import { skeletonsFor } from "../frontend/src/data/skeletons";
+import { WRAPPED_YEAR } from "../frontend/src/data/wrapped";
 import { scryfallWebp } from "../frontend/src/data/scryfallImage";
 import { SET_ROWS_QUERY, type SetRow, restGet, restRows, toSetSummary } from "./_shared/public-data";
 import {
@@ -414,6 +415,9 @@ const resolveRoute = async (
     const trophyPath = ["/trophy-mage", ...rest.map((part) => part.toLowerCase())].join("/");
     return resolved(page("Trophy Mage", "Can you guess which decks trophied?", trophyArt), trophyPath);
   }
+  if (section === "wrapped") {
+    return wrappedRoute(rest[0]);
+  }
   if (section === "community") {
     const communityMeta = page("Community", "Learn about us, the show and the community behind it");
     return resolved({ ...communityMeta, crawlHtml: communityCrawlHtml() }, "/community");
@@ -489,6 +493,9 @@ const matchesAppRoute = (segments: string[]): boolean => {
     "/pro-play/:slug",
     "/pro-play/:slug/:view",
     "/banner",
+    "/wrapped",
+    "/wrapped/:year",
+    "/wrapped/:year/:slide",
   ];
   for (const route of appRoutes) {
     const parts = route.split("/").filter(Boolean);
@@ -1003,6 +1010,18 @@ const toolsRoute = async (rest: string[]): Promise<RouteResolution> => {
   };
   return resolved(meta, `/tools/craft/${setCode}`);
 };
+
+const wrappedRoute = (rawYear: string | undefined): RouteResolution => {
+  const year = rawYear && WRAPPED_YEAR_SEGMENT.test(rawYear) ? Number(rawYear) : WRAPPED_YEAR;
+  const meta = page(`${year} Wrapped`, WRAPPED_DESCRIPTION, { kind: "asset", path: WRAPPED_OG_IMAGE });
+  return resolved({ ...meta, tabTitle: `${year}${TITLE_SEPARATOR}${SITE}` }, `/wrapped/${year}`);
+};
+
+const WRAPPED_YEAR_SEGMENT = /^\d{4}$/;
+
+const WRAPPED_OG_IMAGE = "/wrapped/og-image.jpg?v=6";
+
+const WRAPPED_DESCRIPTION = "Review your entire year of Limited events!";
 
 const DAILY_SEALED_DAY = /^\d{4}-\d{2}-\d{2}$/;
 

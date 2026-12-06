@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from sqlalchemy import select
 
-from bot.commands.signup import check_signup_eligibility, process_signup
+from bot.commands.signup import process_signup
+from bot.services.token_link import check_signup_eligibility
 from bot.models import Player
 
 

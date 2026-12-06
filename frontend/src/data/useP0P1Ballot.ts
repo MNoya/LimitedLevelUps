@@ -77,10 +77,7 @@ export function useP0P1Ballot(overrideSetCode?: string) {
     }
   }, [useServerPicks, clearAll, setCode]);
 
-  const contestSlots = useMemo(
-    () => buildSlots(setCode ? P0P1_CONTESTS[setCode] : undefined),
-    [setCode],
-  );
+  const contestSlots = useMemo(() => buildSlots(setCode ? P0P1_CONTESTS[setCode] : undefined), [setCode]);
 
   const cardsByName = useMemo(() => {
     if (!cards) return new Map<string, Card>();
@@ -131,7 +128,14 @@ export function useP0P1Ballot(overrideSetCode?: string) {
   const resultsPending = ratingsLoading || cardsLoading || pickStatsLoading;
   const phase = featured?.comingSoon
     ? "comingSoon"
-    : deriveP0P1Phase(isPastDeadline, isPastScoringDate, ratingsSnapshot ?? undefined, resultsDataReady, resultsPending, devViewPreset);
+    : deriveP0P1Phase(
+        isPastDeadline,
+        isPastScoringDate,
+        ratingsSnapshot ?? undefined,
+        resultsDataReady,
+        resultsPending,
+        devViewPreset,
+      );
 
   const devFinal = devActive && phase === "final";
   const willBeFinal = isPastDeadline && isPastScoringDate && ratingsSnapshot?.phase === "final";
@@ -162,8 +166,7 @@ export function useP0P1Ballot(overrideSetCode?: string) {
   const ballotReady =
     activePicks !== undefined &&
     (!isPastDeadline ||
-      (phase !== "loading" &&
-        (phase !== "final" || effectiveBallots !== undefined || Boolean(ballotsError))));
+      (phase !== "loading" && (phase !== "final" || effectiveBallots !== undefined || Boolean(ballotsError))));
 
   const ballotPending = isPastDeadline && (authLoading || (Boolean(user) && !ballotReady));
 
@@ -252,7 +255,8 @@ function applyDevUser(authUser: AuthUser | null, preset: P0P1DevPreset): AuthUse
     preset === "midwayScoring" ||
     preset === "midwayDidNotVote" ||
     preset === "finalScoring"
-  ) return authUser ?? FAKE_DEV_USER;
+  )
+    return authUser ?? FAKE_DEV_USER;
   return authUser;
 }
 
@@ -269,11 +273,7 @@ function applyDevPicks(
   ) {
     return new Map();
   }
-  if (
-    preset === "closedComplete" ||
-    preset === "midwayScoring" ||
-    preset === "finalScoring"
-  ) {
+  if (preset === "closedComplete" || preset === "midwayScoring" || preset === "finalScoring") {
     return picksBySlot.size > 0 ? picksBySlot : topPickPerSlot(pickStats);
   }
   return picksBySlot;
@@ -300,11 +300,8 @@ export function deriveP0P1Phase(
 ): P0P1Phase {
   if (devPreset === "midwayScoring" || devPreset === "midwayDidNotVote") return "midway";
   if (devPreset === "finalScoring" || devPreset === "finalLoggedOut") return "final";
-  if (
-    devPreset === "closedLoggedOut" ||
-    devPreset === "closedComplete" ||
-    devPreset === "closedDidNotVote"
-  ) return "postVoting";
+  if (devPreset === "closedLoggedOut" || devPreset === "closedComplete" || devPreset === "closedDidNotVote")
+    return "postVoting";
 
   if (!isPastDeadline) return "voting";
 

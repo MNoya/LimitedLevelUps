@@ -5,12 +5,12 @@
 import type { P0P1BallotRow, P0P1PickStat, SlotKey } from "../types/p0p1";
 import { slotsForSet } from "./p0p1Slots";
 
-export function syntheticBallotsFromStats(
-  pickStats: P0P1PickStat[],
-  setCode: string,
-): P0P1BallotRow[] {
+export function syntheticBallotsFromStats(pickStats: P0P1PickStat[], setCode: string): P0P1BallotRow[] {
   let seed = 777;
-  const rng = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const rng = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
   const TOTAL = 100;
   const PARTIAL_START = TOTAL - 10;
 
@@ -46,7 +46,10 @@ export function syntheticBallotsFromStats(
       }
       if (!picked) {
         for (const stat of candidates) {
-          if (!usedCards.has(stat.cardName)) { picked = stat.cardName; break; }
+          if (!usedCards.has(stat.cardName)) {
+            picked = stat.cardName;
+            break;
+          }
         }
       }
       if (picked) {

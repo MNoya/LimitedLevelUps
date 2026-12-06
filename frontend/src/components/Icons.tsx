@@ -10,6 +10,7 @@ import {
   ChevronUp as LR_ChevronUp,
   Clock as LR_Clock,
   ExternalLink as LR_ExternalLink,
+  Gift as LR_Gift,
   Globe as LR_Globe,
   Hammer as LR_Hammer,
   Headphones as LR_Headphones,
@@ -67,6 +68,7 @@ export function ArrowRight(
 export const ArrowUp = withShrink(LR_ArrowUp);
 export const ChartColumn = withShrink(LR_ChartColumn);
 export const ChevronDown = withShrink(LR_ChevronDown);
+export const Gift = withShrink(LR_Gift);
 export const ChevronLeft = withShrink(LR_ChevronLeft);
 export const ChevronRight = withShrink(LR_ChevronRight);
 export const ChevronsRight = withShrink(LR_ChevronsRight);

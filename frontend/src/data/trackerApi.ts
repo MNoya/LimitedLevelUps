@@ -28,7 +28,10 @@ export interface SetEconomy {
 }
 
 export const EMPTY_ECONOMY: SetEconomy = {
-  packsOwned: 0, goldenPacks: 0, masteryLevel: 0, rankedSeasonPacks: 0,
+  packsOwned: 0,
+  goldenPacks: 0,
+  masteryLevel: 0,
+  rankedSeasonPacks: 0,
 };
 
 export interface CollectionCount {
@@ -42,21 +45,28 @@ function client() {
 }
 
 let cachedUserId: Promise<string> | null = null;
-supabase?.auth.onAuthStateChange(() => { cachedUserId = null; });
+supabase?.auth.onAuthStateChange(() => {
+  cachedUserId = null;
+});
 
 async function userId(): Promise<string> {
   if (DEV_AUTH_USER) return DEV_AUTH_USER.id;
   if (!cachedUserId) {
-    cachedUserId = client().auth.getUser().then(
-      ({ data }) => {
-        if (!data.user) {
+    cachedUserId = client()
+      .auth.getUser()
+      .then(
+        ({ data }) => {
+          if (!data.user) {
+            cachedUserId = null;
+            throw new Error("Not authenticated");
+          }
+          return data.user.id;
+        },
+        (err) => {
           cachedUserId = null;
-          throw new Error("Not authenticated");
-        }
-        return data.user.id;
-      },
-      (err) => { cachedUserId = null; throw err; },
-    );
+          throw err;
+        },
+      );
   }
   return cachedUserId;
 }
@@ -120,9 +130,7 @@ function liveRecord(wins: number, losses: number, matches: PlayerDraftEvent["mat
 }
 
 export async function fetchDraftNotes(): Promise<DraftNote[]> {
-  const { data, error } = await client()
-    .from("tracker_draft_notes")
-    .select("draft_event_id, note, deck_label");
+  const { data, error } = await client().from("tracker_draft_notes").select("draft_event_id, note, deck_label");
   if (error) throw error;
   return (data ?? []).map((r) => ({
     draftEventId: r.draft_event_id as string,
@@ -184,10 +192,7 @@ export async function saveMatchNote(
 }
 
 export async function fetchCollection(setCode: string): Promise<CollectionCount[]> {
-  const { data, error } = await client()
-    .from("tracker_collection")
-    .select("card_name, owned")
-    .eq("set_code", setCode);
+  const { data, error } = await client().from("tracker_collection").select("card_name, owned").eq("set_code", setCode);
   if (error) throw error;
   return (data ?? []).map((r) => ({ cardName: r.card_name as string, owned: r.owned as number }));
 }

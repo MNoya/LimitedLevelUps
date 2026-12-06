@@ -7,7 +7,20 @@ import { SPECIAL_CHAMPIONSHIP_EVENT_IDS } from "./specialChampionships";
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"] as const;
 
-const MONTHS_SHORT = ["Jan.", "Feb.", "Mar.", "Apr.", "May", "Jun.", "Jul.", "Aug.", "Sept.", "Oct.", "Nov.", "Dec."] as const;
+const MONTHS_SHORT = [
+  "Jan.",
+  "Feb.",
+  "Mar.",
+  "Apr.",
+  "May",
+  "Jun.",
+  "Jul.",
+  "Aug.",
+  "Sept.",
+  "Oct.",
+  "Nov.",
+  "Dec.",
+] as const;
 
 // "May 8" / "Apr. 8" / "Dec. 23" — parses the YYYY-MM-DD prefix directly to
 // avoid timezone shifts on UTC-stored draft timestamps. Appends the year
@@ -285,10 +298,7 @@ export function stripDiscriminator(name: string): string {
     .trim();
 }
 
-export function podDiscordName(p: {
-  playerDisplayName: string | null;
-  displayName: string;
-}): string {
+export function podDiscordName(p: { playerDisplayName: string | null; displayName: string }): string {
   return stripDiscriminator(p.playerDisplayName ?? p.displayName);
 }
 
@@ -350,8 +360,7 @@ export function podSlotName(name: string, setCode: string, formatLabel?: string 
 }
 
 // Unanchored: a format word can lead the date (`Peasant Cube Aug 14 Early Pod`)
-const POD_DATE_START_RE =
-  /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\b/i;
+const POD_DATE_START_RE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\b/i;
 
 const POD_NAME_DATE_RE = new RegExp(`\\s*[-–]?\\s*${POD_DATE_START_RE.source}`, "gi");
 

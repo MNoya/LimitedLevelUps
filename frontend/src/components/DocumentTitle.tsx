@@ -9,6 +9,7 @@ import { skeletonsFor } from "../data/skeletons";
 import { TROPHY_GAME_TITLE, WHEEL_GAME_TITLE } from "../data/draftGames";
 import { ACTIVE_SET_CODE, SITE_NAME, TITLE_SEPARATOR } from "../data/constants";
 import { proPlayTabLabel } from "./fantasy/eventLabels";
+import { WRAPPED_YEAR } from "../data/wrapped";
 import FANTASY_EVENTS from "../../../fantasy_events.json";
 
 // Mirrors functions/_middleware.ts so the in-app tab title matches the crawler/unfurl title.
@@ -207,6 +208,9 @@ const resolvePageTitle = (
   }
   if (section === "about") {
     return "About";
+  }
+  if (section === "wrapped") {
+    return rest[0] && /^\d{4}$/.test(rest[0]) ? rest[0] : String(WRAPPED_YEAR);
   }
   if (section === "pro-play") {
     const event = Object.values(FANTASY_EVENTS).find((entry) => entry.slug === rest[0]);

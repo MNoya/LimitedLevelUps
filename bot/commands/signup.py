@@ -18,7 +18,7 @@ from bot.commands.leaderboard import (
     render_embed as render_lb,
     render_view as render_lb_view,
 )
-from bot.commands.messages import MSG_JOINED_LEADERBOARD, MSG_RANKED_AGAIN
+from bot.commands.messages import BOT_LOG_JOINED, BOT_LOG_REJOINED, MSG_JOINED_LEADERBOARD, MSG_RANKED_AGAIN
 from bot.commands.stats import LeaderboardVisibilityView
 from bot.services.player_stats import process_stats, render_embed as render_stats_embed
 from bot.database import SessionLocal
@@ -29,7 +29,7 @@ from bot.services.dm_flows import run_latest_flow, send_token_instructions, wait
 from bot.services.pod_replays import schedule_recent_pod_replay_capture
 from bot.services.refresh import refresh_one_player_for_all_sets
 from bot.services.seventeenlands import SeventeenLandsClient
-from bot.services.token_link import link_token, outcome_log_suffix
+from bot.services.token_link import check_signup_eligibility, link_token, outcome_log_suffix
 
 logger = logging.getLogger(__name__)
 
@@ -58,53 +58,11 @@ SignupKind = Literal[
     "token_in_use",
 ]
 
-SignupCheckKind = Literal["fresh", "reactivated", "already_signed_up", "needs_token", "opted_in"]
-
 
 @dataclass
 class SignupResult:
     kind: SignupKind
     player_id: str | None = None
-
-
-@dataclass
-class SignupCheck:
-    kind: SignupCheckKind
-    player_id: str | None = None
-
-
-def check_signup_eligibility(
-    session: Session,
-    discord_id: str,
-    avatar_hash: str | None = None,
-) -> SignupCheck:
-    """Decide whether the caller needs the full DM flow, a reactivation, or nothing.
-
-    A signed-out player (active=False) gets flipped back to active=True and
-    returns "reactivated" — no DM dance needed since their token is still good.
-    Avatar hash is refreshed on every reactivation so a long-absent player gets
-    their current avatar picked up automatically.
-    """
-    existing = session.execute(
-        select(Player).where(Player.discord_id == discord_id)
-    ).scalar_one_or_none()
-    if existing is None:
-        return SignupCheck(kind="fresh")
-    if not existing.active:
-        existing.active = True
-        if avatar_hash is not None and existing.avatar_hash != avatar_hash:
-            existing.avatar_hash = avatar_hash
-        session.commit()
-        if not existing.seventeenlands_token:
-            return SignupCheck(kind="needs_token", player_id=existing.id)
-        return SignupCheck(kind="reactivated", player_id=existing.id)
-    if not existing.seventeenlands_token:
-        return SignupCheck(kind="needs_token", player_id=existing.id)
-    if not existing.leaderboard_opt_in:
-        existing.leaderboard_opt_in = True
-        session.commit()
-        return SignupCheck(kind="opted_in", player_id=existing.id)
-    return SignupCheck(kind="already_signed_up", player_id=existing.id)
 
 
 def process_signup(
@@ -167,7 +125,7 @@ class Signup(commands.Cog):
                     refresh_one_player_for_all_sets(session, self.client, check.player_id)
                     session.commit()
             await bot_log.get(self.bot).post_plain(
-                f"🔁 **{interaction.user.display_name}** rejoined the leaderboard"
+                BOT_LOG_REJOINED.format(name=interaction.user.display_name)
             )
             back_msg = MSG_WELCOME_BACK if reactivated else MSG_RANKED_AGAIN
             stats_embed, stats_view = await _build_join_stats(self.bot, user_id)
@@ -238,7 +196,7 @@ class Signup(commands.Cog):
             session.commit()
         schedule_recent_pod_replay_capture(result.player_id, self.client)
         await bot_log.get(self.bot).post_plain(
-            f"🆕 **{interaction.user.display_name}** joined the leaderboard"
+            BOT_LOG_JOINED.format(name=interaction.user.display_name)
         )
         await dm.send(MSG_JOINED_LEADERBOARD)
 

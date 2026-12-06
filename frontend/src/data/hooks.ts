@@ -33,6 +33,7 @@ import {
   fetchFormatLeaderboard,
   fetchFormatRecentTrophies,
   fetchLeaderboard,
+  fetchWrappedStandings,
   fetchTrophyLeaderboard,
   fetchOtherColorsLeaderboard,
   fetchPlayerDraftEvents,
@@ -53,6 +54,9 @@ import {
   fetchPlayersDraftEvents,
   fetchPodEventMatches,
   fetchPodEventParticipants,
+  fetchPodEventsBySlugs,
+  fetchPodEventsMatches,
+  fetchPodEventsParticipants,
   fetchPodEventReplays,
   fetchPodEvents,
   fetchPodLeaderboard,
@@ -86,6 +90,7 @@ import {
   deleteFantasyBracketPick,
   fetchP0P1Ratings,
 } from "./api";
+import { fetchJoinStatus } from "./joinApi";
 import { fetchDiscordStats } from "./discord";
 import { isLiveChampionship, isStartingOrLive } from "./setChampionship";
 import { fetchYouTubeVideos, overlayLiveMedia, toVideoEpisode, type YouTubeVideo } from "./youtube";
@@ -102,6 +107,7 @@ import { fetchCubeCardNames } from "./podFormats";
 import { useNow } from "../lib/countdown";
 import { ACTIVE_SET_CODE } from "./constants";
 import { playerPath } from "./utils";
+import { splitChampionshipFinals } from "./wrapped";
 const THIRTY_MINUTES = 30 * 60 * 1000;
 const LIVE_POLL_MS = 30 * 1000;
 const ONE_HOUR = 60 * 60 * 1000;
@@ -306,6 +312,25 @@ export function useLeaderboard(setCode: string | undefined) {
   });
 }
 
+export function useWrappedStandings(slug: string, year: number, setCodes: string[], enabled: boolean) {
+  return useQuery({
+    queryKey: ["wrapped-standings", slug, year, setCodes.join(",")],
+    queryFn: () => fetchWrappedStandings(slug, year, setCodes),
+    enabled,
+    staleTime: THIRTY_MINUTES,
+  });
+}
+
+export function useLeaderboards(setCodes: string[]) {
+  return useQueries({
+    queries: setCodes.map((setCode) => ({
+      queryKey: ["leaderboard", setCode],
+      queryFn: () => fetchLeaderboard(setCode),
+      staleTime: THIRTY_MINUTES,
+    })),
+  });
+}
+
 export function useTrophyLeaderboard(setCode: string | undefined) {
   return useQuery({
     queryKey: ["trophy-leaderboard", setCode],
@@ -438,14 +463,23 @@ export function useYearDraftEvents(slug: string | undefined, year: number) {
   });
 }
 
-export function usePlayerProfiles(slug: string | undefined, setCodes: string[]) {
-  return useQueries({
-    queries: setCodes.map((setCode) => ({
-      queryKey: ["player-profile", slug, setCode],
-      queryFn: () => fetchPlayerProfile(slug!, setCode),
-      enabled: !!slug,
-      staleTime: THIRTY_MINUTES,
-    })),
+export function usePodYearRows(podSlugs: string[]) {
+  return useQuery({
+    queryKey: ["pod-year-rows", podSlugs.join()],
+    queryFn: async () => {
+      const [pods, championships] = await Promise.all([
+        fetchPodEventsBySlugs(podSlugs),
+        fetchPodEventsBySlugs(splitChampionshipFinals(podSlugs)),
+      ]);
+      const eventIds = [...new Set([...pods, ...championships].map((event) => event.eventId))];
+      const [participants, matches] = await Promise.all([
+        fetchPodEventsParticipants(eventIds),
+        fetchPodEventsMatches(eventIds),
+      ]);
+      return { pods, championships, participants, matches };
+    },
+    enabled: podSlugs.length > 0,
+    staleTime: THIRTY_MINUTES,
   });
 }
 
@@ -458,14 +492,31 @@ export function usePlayerIdentity(slug: string | undefined, enabled: boolean) {
   });
 }
 
-export function usePlayerSlugByDiscordId(discordId: string | undefined) {
+export function usePlayerSlugByDiscordId(discordId: string | undefined, pollWhileMissing = false) {
   return useQuery({
     queryKey: ["player-slug-by-discord", discordId],
     queryFn: () => fetchPlayerSlugByDiscordId(discordId!),
     enabled: !!discordId,
-    staleTime: THIRTY_MINUTES,
+    staleTime: pollWhileMissing ? 0 : THIRTY_MINUTES,
+    refetchInterval: (query) => (pollWhileMissing && !query.state.data ? MISSING_SLUG_POLL_MS : false),
   });
 }
+
+const MISSING_SLUG_POLL_MS = 10_000;
+
+export const JOIN_STATUS_KEY = ["site-join-status"];
+
+export const useJoinStatus = (enabled: boolean) =>
+  useQuery({
+    queryKey: JOIN_STATUS_KEY,
+    queryFn: fetchJoinStatus,
+    enabled,
+    staleTime: 0,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.fetch?.status === "fetching" ? JOIN_FETCH_POLL_MS : false),
+  });
+
+const JOIN_FETCH_POLL_MS = 2_000;
 
 export function useMyProfilePath(discordId: string | undefined): {
   path: string | null;

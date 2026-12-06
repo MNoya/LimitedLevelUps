@@ -25,15 +25,11 @@ interface RefreshResponse {
   refreshed: boolean;
 }
 
-export async function refreshDeckUrl(
-  eventId: string,
-  displayName: string,
-): Promise<string | null> {
+export async function refreshDeckUrl(eventId: string, displayName: string): Promise<string | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase.functions.invoke<RefreshResponse>(
-    "refresh-deck-url",
-    { body: { eventId, displayName } },
-  );
+  const { data, error } = await supabase.functions.invoke<RefreshResponse>("refresh-deck-url", {
+    body: { eventId, displayName },
+  });
   if (error) {
     console.warn("refresh-deck-url failed", error);
     return null;
@@ -43,15 +39,11 @@ export async function refreshDeckUrl(
 
 // Re-resolve any message's first image attachment to a fresh signed URL. Backs self-reported
 // trophy screenshots, which carry the channel + message ref instead of a pod event key.
-export async function refreshMessageImageUrl(
-  channelId: string,
-  messageId: string,
-): Promise<string | null> {
+export async function refreshMessageImageUrl(channelId: string, messageId: string): Promise<string | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase.functions.invoke<RefreshResponse>(
-    "refresh-deck-url",
-    { body: { channelId, messageId } },
-  );
+  const { data, error } = await supabase.functions.invoke<RefreshResponse>("refresh-deck-url", {
+    body: { channelId, messageId },
+  });
   if (error) {
     console.warn("refresh-deck-url (message) failed", error);
     return null;
@@ -71,14 +63,8 @@ export interface DeckUrlRef {
 // Resolves a deck screenshot URL, swapping an expired Discord CDN link for a freshly signed one via
 // the refresh edge function. Falls back to the stored URL when refresh isn't possible or fails.
 export function useResolvedDeckUrl(ref: DeckUrlRef): { url: string | null; resolving: boolean } {
-  const {
-    deckScreenshotUrl,
-    eventId,
-    displayName,
-    participantDisplayName,
-    screenshotChannelId,
-    screenshotMessageId,
-  } = ref;
+  const { deckScreenshotUrl, eventId, displayName, participantDisplayName, screenshotChannelId, screenshotMessageId } =
+    ref;
   const canRefresh = !!eventId || (!!screenshotChannelId && !!screenshotMessageId);
   const needsRefresh = useMemo(() => {
     if (!deckScreenshotUrl || !canRefresh) return false;
@@ -113,7 +99,15 @@ export function useResolvedDeckUrl(ref: DeckUrlRef): { url: string | null; resol
     return () => {
       cancelled = true;
     };
-  }, [needsRefresh, eventId, displayName, participantDisplayName, deckScreenshotUrl, screenshotChannelId, screenshotMessageId]);
+  }, [
+    needsRefresh,
+    eventId,
+    displayName,
+    participantDisplayName,
+    deckScreenshotUrl,
+    screenshotChannelId,
+    screenshotMessageId,
+  ]);
 
   return { url, resolving };
 }

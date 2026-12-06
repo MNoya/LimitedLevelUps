@@ -1,5 +1,9 @@
 """Single source of truth for shared user-facing message strings, used across multiple commands and listeners."""
 
+BOT_LOG_JOINED = "🆕 **{name}** joined the leaderboard"
+BOT_LOG_REJOINED = "🔁 **{name}** rejoined the leaderboard"
+MSG_WRAPPED_SHARED = "🎁 <@{discord_id}> shared their [**{year} Review**](<{url}>)"
+MSG_WRAPPED_SHARED_AS_PLAYER = "🎁 [**My {year} Review**](<{url}>)"
 MSG_JOINED_LEADERBOARD = "🎉 Welcome aboard! Run `/help` to see what you can do"
 MSG_NOT_REGISTERED = "You're not on the leaderboard. Run `/join` to get started"
 MSG_NOT_ON_BOARD = "You're not on the leaderboard"

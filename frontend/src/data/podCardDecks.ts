@@ -146,11 +146,7 @@ export interface CoPlayedCard {
   decks: number;
 }
 
-export function coPlayedCards(
-  rows: PodDeckCardRow[],
-  decks: PodCardDeck[],
-  cardName: string,
-): CoPlayedCard[] {
+export function coPlayedCards(rows: PodDeckCardRow[], decks: PodCardDeck[], cardName: string): CoPlayedCard[] {
   const seats = new Set<string>();
   for (const deck of decks) {
     if (deck.maindecked) {

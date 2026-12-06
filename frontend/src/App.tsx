@@ -123,8 +123,9 @@ export function App() {
         <Route path="/trophy-mage/:play" element={<TrophyMageLabPage />} />
 
         <Route path="/banner" element={<BannerLab />} />
-        <Route path="/wrapped/:slug" element={<WrappedPage />} />
-        <Route path="/wrapped/:slug/:year" element={<WrappedPage />} />
+        <Route path="/wrapped" element={<WrappedPage />} />
+        <Route path="/wrapped/:year" element={<WrappedPage />} />
+        <Route path="/wrapped/:year/:slide" element={<WrappedPage />} />
 
         {/* Legacy archetype routes redirect to the leaderboard — the archetype
           picker now lives there inline. */}

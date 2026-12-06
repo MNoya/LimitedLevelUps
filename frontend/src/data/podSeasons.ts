@@ -31,9 +31,7 @@ export function inSeasonWindow(season: SetSummary, date: string): boolean {
 }
 
 // Trophy and finish counts mirror public_pod_scoring, so the points match the board's own term
-export function aggregatePodStandings(
-  results: PodSeasonResultRow[] | undefined,
-): PodLeaderboardRow[] | undefined {
+export function aggregatePodStandings(results: PodSeasonResultRow[] | undefined): PodLeaderboardRow[] | undefined {
   if (!results) return undefined;
   const byPlayer = new Map<string, PodLeaderboardRow>();
   const finishes = new Map<string, { twoWins: number; oneWins: number }>();
@@ -143,9 +141,10 @@ export function podFormatBuckets<E>(
     const bucket = bucketFor(e);
     counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
   }
-  return POD_FORMAT_BUCKETS
-    .filter((key) => (counts.get(key) ?? 0) > 0)
-    .map((key) => ({ key, count: counts.get(key)! }));
+  return POD_FORMAT_BUCKETS.filter((key) => (counts.get(key) ?? 0) > 0).map((key) => ({
+    key,
+    count: counts.get(key)!,
+  }));
 }
 
 function todayIso(): string {

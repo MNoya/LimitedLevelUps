@@ -35,9 +35,7 @@ function resolveContests(): ResolvedContest[] {
   return Object.entries(P0P1_CONTESTS)
     .map(([code, config]) => {
       const release = new Date(config.release).getTime();
-      const scoringDate = config.scoringDate
-        ? new Date(config.scoringDate).getTime()
-        : release + SCORING_WINDOW_MS;
+      const scoringDate = config.scoringDate ? new Date(config.scoringDate).getTime() : release + SCORING_WINDOW_MS;
       return {
         code,
         name: config.name,
@@ -94,11 +92,7 @@ export function votingDeadlineForScoringDate(scoringDate: number): number | null
   return null;
 }
 
-function describeContest(
-  contest: ResolvedContest,
-  contests: ResolvedContest[],
-  now: number,
-): FeaturedContest {
+function describeContest(contest: ResolvedContest, contests: ResolvedContest[], now: number): FeaturedContest {
   let status: FeaturedContest["status"] = "frozen";
   if (now < contest.previewsOpen) {
     status = "pre";
@@ -108,9 +102,7 @@ function describeContest(
     status = "reveal";
   }
 
-  const laterContests = contests
-    .filter((c) => c.release > contest.release)
-    .sort((a, b) => a.release - b.release);
+  const laterContests = contests.filter((c) => c.release > contest.release).sort((a, b) => a.release - b.release);
   const next = laterContests[0];
 
   return {
@@ -122,9 +114,7 @@ function describeContest(
     scoringDate: new Date(contest.scoringDate),
     status,
     comingSoon: contest.comingSoon,
-    next: next
-      ? { code: next.code, name: next.name, previewsOpen: new Date(next.previewsOpen) }
-      : undefined,
+    next: next ? { code: next.code, name: next.name, previewsOpen: new Date(next.previewsOpen) } : undefined,
   };
 }
 
@@ -160,10 +150,7 @@ type Rarity = Card["rarity"];
 
 function monoColor(color: string, rarity: Rarity) {
   return (card: Card, picked: Set<string>) =>
-    card.rarity === rarity &&
-    card.colors.length === 1 &&
-    card.colors[0] === color &&
-    !picked.has(card.name);
+    card.rarity === rarity && card.colors.length === 1 && card.colors[0] === color && !picked.has(card.name);
 }
 
 function isHybridOf(manaCost: string, color: string): boolean {
@@ -179,8 +166,7 @@ function monoOrHybridColor(color: string, rarity: Rarity) {
   return (card: Card, picked: Set<string>) =>
     card.rarity === rarity &&
     !picked.has(card.name) &&
-    ((card.colors.length === 1 && card.colors[0] === color) ||
-      isHybridOf(card.manaCost, color));
+    ((card.colors.length === 1 && card.colors[0] === color) || isHybridOf(card.manaCost, color));
 }
 
 const COLORS = ["W", "U", "B", "R", "G"] as const;
@@ -239,8 +225,7 @@ function buildSlotsV2(): SlotDefinition[] {
     {
       key: "best_card",
       label: "Best Card",
-      filter: (card, picked) =>
-        (card.rarity === "rare" || card.rarity === "mythic") && !picked.has(card.name),
+      filter: (card, picked) => (card.rarity === "rare" || card.rarity === "mythic") && !picked.has(card.name),
     },
   ];
 }

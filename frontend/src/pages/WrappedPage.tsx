@@ -1,143 +1,605 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { usePlayerIdentity, usePlayerProfiles, useSets, useYearDraftEvents } from "../data/hooks";
-import { buildWrapped } from "../data/wrapped";
-import { isRealSeasonSet, PLAYER_BASE } from "../data/utils";
-import { ALogo } from "../components/Brand";
-import { wrappedSlides, type SetFinish, type WrappedContext } from "../components/wrapped/WrappedSlides";
-import type { PlayerDraftEvent, SetSummary } from "../types/leaderboard";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ImageDown,
+  Link2,
+  Monitor,
+  RotateCcw,
+  Smartphone,
+  X,
+} from "lucide-react";
+import {
+  useWrappedStandings,
+  usePlayerIdentity,
+  useJoinStatus,
+  usePlayerSlugByDiscordId,
+  usePodYearRows,
+  useSets,
+  useYearDraftEvents,
+  JOIN_STATUS_KEY,
+} from "../data/hooks";
+import type { JoinStatus } from "../data/joinApi";
+import { reportWrappedUsage } from "../data/wrappedUsage";
+import { JoinSteps, type PullPhase } from "../components/wrapped/WrappedJoin";
+import { useAuth } from "../auth/useAuth";
+import { buildWrapped, podRecapOf, seasonSetsOf, WRAPPED_YEAR, type WrappedStandings } from "../data/wrapped";
+import { demoWrapped } from "../data/wrappedDemo";
+import { PLAYER_BASE } from "../data/utils";
+import { AAvatar, ALogo } from "../components/Brand";
+import { AppHeader } from "../components/AppHeader";
+import { ExternalLink } from "../components/Icons";
+import { SITE_LINKS } from "../data/site";
+import { revisedIndexOf, wrappedSlides } from "../components/wrapped/WrappedSlides";
+import { seasonTallies, type WrappedContext } from "../components/wrapped/context";
+import { SetLattice, SetLogo, setLogoSrc, usePhoneView, useWideFrame } from "../components/wrapped/parts";
+import { WrappedIntro } from "../components/wrapped/WrappedIntro";
+import { DetailProvider, DetailSheet, type DetailRequest } from "../components/wrapped/detail";
+import { copyNodeImage, imageFileName, saveNodeAsImage } from "../components/wrapped/shareImage";
+import { shareWrappedLink } from "../components/wrapped/ShareCard";
+import { LabBar, LabProvider, WRAPPED_BACKDROP, WRAPPED_VARS, useLab, useLabState } from "../components/wrapped/look";
 
 export function WrappedPage() {
-  const { slug, year } = useParams();
-  if (!year || !/^\d{4}$/.test(year)) {
-    return <Navigate to={`/wrapped/${slug}/${new Date().getFullYear()}`} replace />;
+  const { year, slide } = useParams();
+  const lab = useLabState();
+  const wideScreen = useWideFrame();
+  const [phoneView, togglePhoneView] = usePhoneView();
+  if (wideScreen && phoneView) {
+    return <PhoneFrame onExit={togglePhoneView} />;
   }
-  return <WrappedYear slug={slug!} year={Number(year)} />;
+  if (!year || !/^\d{4}$/.test(year)) {
+    return <Navigate to={`/wrapped/${WRAPPED_YEAR}`} replace />;
+  }
+  return (
+    <LabProvider lab={lab}>
+      <MyWrapped year={Number(year)} slideId={slide} />
+    </LabProvider>
+  );
 }
 
-function WrappedYear({ slug, year }: { slug: string; year: number }) {
+function MyWrapped({ year, slideId }: { year: number; slideId: string | undefined }) {
+  const { search } = useLocation();
+  const { user, loading, signIn } = useAuth();
+  const queryClient = useQueryClient();
+  const { data: ownSlug, isPending } = usePlayerSlugByDiscordId(user?.discordId, true);
+  const reviewSlug = REVIEW_BUILD ? (new URLSearchParams(search).get("player") ?? DEV_WRAPPED_PLAYER) : null;
+  const [joinedHere, setJoinedHere] = useState(false);
+  const [linkSkipped, setLinkSkipped] = useState(() => localStorage.getItem(LINK_SKIPPED_KEY) === "1");
+  const tracksJoin = Boolean(user) && !reviewSlug;
+  const joinStatus = useJoinStatus(tracksJoin);
+  const pullPhase = pullPhaseOf(joinedHere, joinStatus.data);
+  const joinState = joinStatus.data?.state;
+  const offerLink = Boolean(ownSlug) && !linkSkipped && (joinState === "needs_link" || joinState === "relink");
+  useEffect(() => {
+    if (pullPhase === "done") {
+      queryClient.invalidateQueries({ queryKey: ["player-slug-by-discord"] });
+      queryClient.invalidateQueries({ queryKey: ["year-events"] });
+    }
+  }, [pullPhase, queryClient]);
+  const slug = reviewSlug || ownSlug;
+  const statusResolving = tracksJoin && joinStatus.isPending;
+  if (slug && !statusResolving && !offerLink && (pullPhase === "none" || pullPhase === "done")) {
+    return <WrappedYear slug={slug} year={year} slideId={slideId} ownWrapped={!reviewSlug} />;
+  }
+  const onJoined = () => {
+    queryClient.setQueryData<JoinStatus>(JOIN_STATUS_KEY, {
+      state: "joined",
+      fetch: { status: "fetching", events: 0 },
+    });
+    setJoinedHere(true);
+    queryClient.invalidateQueries({ queryKey: JOIN_STATUS_KEY });
+  };
+  const waiting = loading || (Boolean(user) && (isPending || joinStatus.isPending));
+  return (
+    <WrappedLanding
+      year={year}
+      footer={
+        offerLink ? (
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.setItem(LINK_SKIPPED_KEY, "1");
+              setLinkSkipped(true);
+            }}
+            className="text-[15px] text-white/80 underline underline-offset-4 hover:text-green transition-colors"
+          >
+            See my year without 17lands
+          </button>
+        ) : undefined
+      }
+    >
+      {waiting ? (
+        <span className="text-[16px] text-white/80 animate-pulse">Finding your profile</span>
+      ) : (
+        <JoinSteps
+          signedIn={Boolean(user)}
+          onSignIn={signIn}
+          status={joinStatus.data}
+          pullPhase={pullPhase}
+          onJoined={onJoined}
+          onOpenYear={() => setJoinedHere(false)}
+        />
+      )}
+    </WrappedLanding>
+  );
+}
+
+const LINK_SKIPPED_KEY = "wrapped-link-skipped";
+
+const pullPhaseOf = (joinedHere: boolean, status: JoinStatus | undefined): PullPhase => {
+  if (!joinedHere) {
+    return "none";
+  }
+  if (!status || status.fetch?.status === "fetching") {
+    return "pulling";
+  }
+  return status.fetch?.status === "failed" ? "failed" : "done";
+};
+
+function WrappedLanding({ year, footer, children }: { year: number; footer?: ReactNode; children: ReactNode }) {
+  const sets = useSets();
+  const seasonCodes = useMemo(
+    () => (sets.data ? seasonSetsOf(sets.data, year).map((set) => set.code) : []),
+    [sets.data, year],
+  );
+  return (
+    <div className="min-h-[100dvh] flex flex-col bg-bg text-text">
+      <AppHeader subtitle="YEAR IN REVIEW" />
+      <main
+        className="wrapped-story w-rarity-foil w-shine-on relative flex-1 flex flex-col overflow-hidden bg-[#0b0e14]"
+        style={WRAPPED_VARS}
+      >
+        <div className="w-landing-glow absolute inset-0" />
+        <SetLattice codes={seasonCodes} opacity={LANDING_PATTERN_OPACITY} />
+        <span className="absolute inset-x-0 top-0 h-[4px] bg-[linear-gradient(90deg,#ea8d66,#fdef8a,#8bcc93,#a6dced,#6f75aa,#e599c2)]" />
+        {seasonCodes.length > 0 && <LandingLogos codes={seasonCodes} />}
+        <div className="relative flex-1 flex flex-col items-center px-6 pt-3 pb-4 lg:flex-row lg:justify-center lg:gap-[4vw] lg:pl-[6vw] lg:pr-[6vw] lg:pt-6 lg:pb-[6vh] xl:pr-[31vw]">
+          <div className="flex-[0_0_4vh] [@media(max-height:620px)]:basis-0 lg:hidden" />
+          <div className="flex flex-col items-center lg:items-start">
+            <span className="font-display text-[20px] lg:text-[30px] leading-none tracking-[0.3em] text-green">
+              {year}
+            </span>
+            <span className="w-count-shine font-display text-[60px] [@media(max-height:620px)]:text-[46px] lg:text-[length:clamp(84px,6.5vw,112px)] leading-[0.85] tracking-[0.04em]">
+              WRAPPED
+            </span>
+          </div>
+          <div className="flex-[0_1_40px] min-h-6 [@media(max-height:620px)]:basis-6 lg:hidden" />
+          <div className="w-full flex justify-center lg:flex-1 lg:min-w-0">{children}</div>
+          <div className="flex-[1_1_16px] [@media(max-height:620px)]:basis-0 lg:hidden" />
+        </div>
+        <div className="relative px-6 pb-4 flex justify-center">{footer ?? <DiscordNote />}</div>
+      </main>
+    </div>
+  );
+}
+
+const DiscordNote = () => (
+  <p className="text-center text-[14px] text-white/80">
+    <a
+      href={SITE_LINKS.discord}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 text-green font-semibold hover:underline"
+    >
+      Join the LLU Discord
+      <ExternalLink size={13} />
+    </a>{" "}
+    to level up your game
+  </p>
+);
+
+const LANDING_PATTERN_OPACITY = 0.05;
+
+function LandingLogos({ codes }: { codes: string[] }) {
+  const logos = codes.filter((code) => setLogoSrc(code));
+  return (
+    <div className="hidden xl:flex absolute right-[4vw] top-1/2 -translate-y-1/2 -rotate-12 w-[26vw] max-w-[420px] flex-col items-center gap-4 opacity-85 pointer-events-none">
+      {logos.map((code) => (
+        <SetLogo
+          key={code}
+          code={code}
+          className="w-full h-[9vh] max-h-[84px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.6)]"
+        />
+      ))}
+    </div>
+  );
+}
+
+function WrappedYear({
+  slug,
+  year,
+  slideId,
+  ownWrapped,
+}: {
+  slug: string;
+  year: number;
+  slideId: string | undefined;
+  ownWrapped: boolean;
+}) {
   const identity = usePlayerIdentity(slug, true);
   const events = useYearDraftEvents(slug, year);
   const sets = useSets();
-  const seasonCodes = useMemo(() => seasonSetsPlayed(sets.data, events.data, year), [sets.data, events.data, year]);
-  const profiles = usePlayerProfiles(slug, seasonCodes);
-  const stats = useMemo(() => (events.data ? buildWrapped(events.data) : null), [events.data]);
-  const finishes: SetFinish[] = [];
-  for (const profile of profiles) {
-    if (profile.data && profile.data.rank > 0) {
-      finishes.push({ code: profile.data.setCode, rank: profile.data.rank, score: profile.data.score });
+  const [introDone, setIntroDone] = useState(() => slideId !== undefined);
+  const seasonSets = useMemo(() => (sets.data ? seasonSetsOf(sets.data, year) : []), [sets.data, year]);
+  const { search } = useLocation();
+  const demoMode = REVIEW_BUILD && new URLSearchParams(search).has("demo");
+  const demo = useMemo(
+    () => (demoMode && sets.data ? demoWrapped(slug, year, seasonSetsOf(sets.data, year)) : null),
+    [demoMode, sets.data, slug, year],
+  );
+  const eventList = demo ? demo.events : events.data;
+  const playedCodes = useMemo(() => {
+    if (demo) {
+      return [];
     }
-  }
-  const finishesKey = finishes.map((f) => `${f.code}${f.rank}`).join();
+    const played = new Set((eventList ?? []).map((event) => event.setCode));
+    return seasonSets.filter((set) => played.has(set.code)).map((set) => set.code);
+  }, [seasonSets, eventList, demo]);
+  const standings = useWrappedStandings(slug, year, playedCodes, Boolean(eventList) && playedCodes.length > 0);
+  const podSlugs = useMemo(() => {
+    const slugs = new Set<string>();
+    for (const event of eventList ?? []) {
+      if (event.podEventSlug) {
+        slugs.add(event.podEventSlug);
+      }
+    }
+    return [...slugs];
+  }, [eventList]);
+  const podRows = usePodYearRows(podSlugs);
+  const pod = useMemo(
+    () =>
+      demo?.pod ??
+      (podRows.data
+        ? podRecapOf(
+            slug,
+            podRows.data.pods,
+            podRows.data.championships,
+            podRows.data.participants,
+            podRows.data.matches,
+          )
+        : null),
+    [podRows.data, slug, demo],
+  );
+  const stats = useMemo(() => (eventList ? buildWrapped(eventList) : null), [eventList]);
+  const standingsSettled = playedCodes.length === 0 || !standings.isPending;
+  const boardsSettled = standingsSettled && (podSlugs.length === 0 || !podRows.isPending);
+  const { finishes, standing } = useMemo(
+    () => (demo ? { finishes: demo.finishes, standing: demo.standing } : (standings.data ?? NO_STANDINGS)),
+    [standings.data, demo],
+  );
 
   const context = useMemo<WrappedContext | null>(() => {
     if (!identity.data || !stats || stats.events === 0 || !sets.data) {
       return null;
     }
-    return { year, identity: identity.data, stats, sets: sets.data, finishes };
-  }, [identity.data, stats, sets.data, finishesKey, year]);
+    return {
+      year,
+      identity: identity.data,
+      stats,
+      seasonSets,
+      finishes,
+      standing,
+      events: eventList ?? [],
+      allSets: sets.data,
+      pod,
+      ownWrapped,
+    };
+  }, [identity.data, stats, sets.data, seasonSets, finishes, standing, year, eventList, pod, ownWrapped]);
+  const finishIntro = useCallback(() => setIntroDone(true), []);
+  const replayIntro = useCallback(() => setIntroDone(false), []);
 
-  if (context) {
-    return <WrappedStory key={`${slug}-${year}`} context={context} />;
-  }
   const settled = identity.isFetched && events.isFetched && sets.isFetched;
-  if (settled && (!identity.data || events.data?.length === 0)) {
+  if (settled && !demo && (!identity.data || events.data?.length === 0)) {
     return <WrappedEmpty slug={slug} year={year} />;
   }
-  return <WrappedLoading />;
+  if (!introDone) {
+    return (
+      <WrappedIntro
+        year={year}
+        identity={identity.data ?? undefined}
+        events={context && boardsSettled ? context.stats.events : null}
+        sets={context ? seasonTallies(context) : []}
+        backdropCodes={seasonSets.map((set) => set.code)}
+        onDone={finishIntro}
+      />
+    );
+  }
+  if (!context || !boardsSettled) {
+    return <div className="wrapped-story fixed inset-0 bg-bg" />;
+  }
+  return <WrappedStory key={`${slug}-${year}`} context={context} slideId={slideId} onIntro={replayIntro} />;
 }
 
-const SLIDE_MS = 7000;
+const NO_STANDINGS: WrappedStandings = { finishes: [], standing: null };
+
+function PhoneFrame({ onExit }: { onExit: () => void }) {
+  return (
+    <div className="wrapped-story fixed inset-0 bg-bg flex items-center justify-center gap-6">
+      <iframe
+        title="Wrapped phone view"
+        src={window.location.href}
+        className="h-[min(92vh,880px)] aspect-[412/860] ring-1 ring-white/10 bg-bg"
+      />
+      <button
+        type="button"
+        onClick={onExit}
+        className="self-start mt-[4vh] flex items-center gap-2 border border-white/20 px-3 py-2 text-[14px] text-white hover:bg-white/10 transition-colors"
+      >
+        <Monitor size={18} />
+        Desktop view
+      </button>
+    </div>
+  );
+}
+
+function HeaderButton({
+  label,
+  onClick,
+  disabled = false,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const [tip, setTip] = useState(false);
+  const showTip = () => {
+    setTip(true);
+    window.setTimeout(() => setTip(false), TIP_MS);
+  };
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        disabled={disabled}
+        className="p-1 text-subtle hover:text-text disabled:opacity-40"
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          if (e.pointerType === "touch") {
+            showTip();
+          }
+        }}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+      {tip && (
+        <span className="absolute top-full right-0 mt-1.5 whitespace-nowrap bg-black/90 border border-white/15 px-2 py-1 text-[13px] leading-none text-white pointer-events-none">
+          {label}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const TIP_MS = 1400;
+
+const OUTER_PATTERN_OPACITY = 0.1;
+const OUTER_PATTERN_FADE = "radial-gradient(ellipse 50% 50% at 50% 50%, #000 78%, transparent 100%)";
+
 const TAP_MS = 220;
+const DONE_FLASH_MS = 1400;
 
-function WrappedStory({ context }: { context: WrappedContext }) {
+type HeaderAction = "copy" | "share";
+const SWIPE_PX = 40;
+
+function WrappedStory({
+  context,
+  slideId,
+  onIntro,
+}: {
+  context: WrappedContext;
+  slideId: string | undefined;
+  onIntro: () => void;
+}) {
+  const lab = useLab();
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const revisedDeck = lab.revisedDeck;
   const slides = useMemo(() => wrappedSlides(context), [context]);
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [replay, setReplay] = useState(0);
+  const index = Math.max(
+    0,
+    slides.findIndex((slide) => slide.id === slideId),
+  );
+  const [detail, setDetail] = useState<DetailRequest | null>(null);
   const pressedAt = useRef(0);
-  const isFirst = index === 0;
+  const pressedFrom = useRef({ x: 0, y: 0 });
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [savingPanel, setSavingPanel] = useState(false);
+  const [doneAction, setDoneAction] = useState<HeaderAction | null>(null);
+  const wideScreen = useWideFrame();
+  const [, togglePhoneView] = usePhoneView();
+  const [replays, setReplays] = useState(0);
   const isLast = index === slides.length - 1;
+  const { ownWrapped, year: storyYear } = context;
+  const playerSlug = context.identity.slug;
+  useEffect(() => {
+    if (ownWrapped) {
+      reportWrappedUsage(storyYear, playerSlug, "opened");
+    }
+  }, [ownWrapped, storyYear, playerSlug]);
+  useEffect(() => {
+    if (ownWrapped && isLast) {
+      reportWrappedUsage(storyYear, playerSlug, "finished");
+    }
+  }, [ownWrapped, isLast, storyYear, playerSlug]);
 
+  const goTo = useCallback(
+    (next: number) => {
+      const target = slides[Math.min(slides.length - 1, Math.max(0, next))];
+      setDetail(null);
+      navigate(`/wrapped/${context.year}/${target.id}${search}`, { replace: true });
+    },
+    [slides, navigate, context.year, search],
+  );
   const go = useCallback(
-    (delta: number) => setIndex((current) => Math.min(slides.length - 1, Math.max(0, current + delta))),
-    [slides.length],
+    (delta: number) => {
+      if (index + delta < 0) {
+        onIntro();
+      } else {
+        goTo(index + delta);
+      }
+    },
+    [goTo, index, onIntro],
   );
 
   useEffect(() => {
+    if (slideId === undefined) {
+      goTo(0);
+    }
+  }, [slideId, goTo]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight") {
+      if (e.key === "Escape") {
+        setDetail(null);
+      } else if (e.key === "ArrowRight") {
         go(1);
       } else if (e.key === "ArrowLeft") {
         go(-1);
-      } else if (e.key === " ") {
-        e.preventDefault();
-        setPaused((p) => !p);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [go]);
 
-  const onPointerDown = () => {
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     pressedAt.current = Date.now();
-    setPaused(true);
+    pressedFrom.current = { x: e.clientX, y: e.clientY };
+  };
+  const onSwipeEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const dx = e.clientX - pressedFrom.current.x;
+    const dy = e.clientY - pressedFrom.current.y;
+    if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
+      e.stopPropagation();
+      go(dx < 0 ? 1 : -1);
+    }
   };
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    setPaused(false);
-    if (Date.now() - pressedAt.current > TAP_MS) {
+    const moved = Math.hypot(e.clientX - pressedFrom.current.x, e.clientY - pressedFrom.current.y);
+    if (Date.now() - pressedAt.current > TAP_MS || moved >= SWIPE_PX) {
       return;
     }
     const bounds = e.currentTarget.getBoundingClientRect();
     go(e.clientX - bounds.left < bounds.width / 3 ? -1 : 1);
   };
-  const restart = () => {
-    setIndex(0);
-    setReplay((r) => r + 1);
+  const copyPanel = async () => {
+    const node = frameRef.current;
+    if (node && (await copyNodeImage(node))) {
+      flashDone("copy");
+    }
   };
-
+  const sharePanel = async () => {
+    if ((await shareWrappedLink(context)) === "copied") {
+      flashDone("share");
+    }
+  };
+  const flashDone = (action: HeaderAction) => {
+    setDoneAction(action);
+    window.setTimeout(() => setDoneAction(null), DONE_FLASH_MS);
+  };
+  const savePanel = async () => {
+    const node = frameRef.current;
+    if (!node) {
+      return;
+    }
+    setSavingPanel(true);
+    try {
+      await saveNodeAsImage(node, imageFileName(context.identity.slug, context.year, slide.id));
+    } finally {
+      setSavingPanel(false);
+    }
+  };
+  const restart = () => {
+    goTo(0);
+    onIntro();
+  };
   const slide = slides[index];
-  const profileHref = `${PLAYER_BASE}/${context.identity.slug}`;
+  const variant = Math.min(lab.variant(slide.id, revisedDeck ? revisedIndexOf(slide) : 0), slide.variants.length - 1);
+  const hint = slide.revisedHint && variant >= revisedIndexOf(slide) ? slide.revisedHint : slide.hint;
   return (
-    <div className="fixed inset-0 bg-black flex items-center justify-center select-none overflow-hidden">
-      <div className="hidden md:block absolute inset-0 scale-125 opacity-70">
-        <Backdrop tones={slide.tones} />
+    <div
+      className="wrapped-story fixed inset-0 bg-black flex items-center justify-center select-none overflow-hidden"
+      style={WRAPPED_VARS}
+    >
+      <div
+        className="hidden md:block absolute inset-0 opacity-60 transition-[background] duration-700"
+        style={{ background: WRAPPED_BACKDROP }}
+      />
+      <div
+        className="hidden md:block absolute inset-0"
+        style={{ maskImage: OUTER_PATTERN_FADE, WebkitMaskImage: OUTER_PATTERN_FADE }}
+      >
+        <SetLattice codes={context.seasonSets.map((set) => set.code)} opacity={OUTER_PATTERN_OPACITY} />
       </div>
       <div className="relative flex items-center md:gap-8 w-full h-full md:w-auto md:h-auto">
-        <StepButton label="Previous" hidden={isFirst} onClick={() => go(-1)}>
+        <StepButton label="Previous" hidden={false} onClick={() => go(-1)}>
           <ChevronLeft size={26} />
         </StepButton>
         <div
-          className="wrapped-story relative w-full h-full md:h-[min(92vh,860px)] md:w-auto md:aspect-[9/16] lg:h-auto lg:w-[min(82vw,1400px,calc(86vh*16/9))] lg:aspect-video overflow-hidden md:rounded-[28px] md:shadow-[0_30px_120px_rgba(0,0,0,0.7)] md:ring-1 md:ring-white/10 bg-bg text-text touch-none"
-          onPointerDown={onPointerDown}
+          className="relative w-full h-full md:h-[min(92vh,860px)] md:w-auto md:aspect-[9/16] lg:h-auto lg:w-[min(82vw,1400px,calc(86vh*16/9))] lg:aspect-video overflow-hidden md:rounded-[var(--w-frame-radius)] md:ring-1 md:ring-white/10 text-text touch-none transition-[background] duration-700"
+          ref={frameRef}
+          style={{ background: WRAPPED_BACKDROP }}
+          onPointerDownCapture={onPointerDown}
+          onPointerUpCapture={onSwipeEnd}
           onPointerUp={onPointerUp}
-          onPointerCancel={() => setPaused(false)}
         >
-          <Backdrop tones={slide.tones} />
+          <SetLattice
+            codes={context.seasonSets.map((set) => set.code)}
+            className={`transition-opacity duration-500 ${slide.plainBackdrop?.(variant) ? "opacity-0" : ""}`}
+          />
           <div className="absolute top-0 inset-x-0 z-20 px-3 pt-3 flex flex-col gap-3">
-            <div className="flex gap-1">
+            <div className="flex gap-1" data-share-hide>
               {slides.map((s, i) => (
                 <div key={s.id} className="h-[3px] flex-1 rounded-full bg-white/25 overflow-hidden">
-                  {i < index && <div className="h-full w-full bg-white" />}
-                  {i === index && (
-                    <div
-                      key={`${index}-${replay}`}
-                      className="wrapped-progress h-full bg-white"
-                      style={{ animationDuration: `${SLIDE_MS}ms`, animationPlayState: paused ? "paused" : "running" }}
-                      onAnimationEnd={() => !isLast && go(1)}
-                    />
-                  )}
+                  {i <= index && <div className="h-full w-full bg-[var(--w-progress)]" />}
                 </div>
               ))}
             </div>
-            <div className="flex items-center gap-2 text-[13px]">
-              <ALogo size={18} />
-              <span className="font-display tracking-[0.08em] text-text">{context.year} WRAPPED</span>
-              <span className="text-subtle truncate">{context.identity.displayName}</span>
+            <div className={`flex items-center gap-2 text-[13px] ${isLast ? "hidden" : ""}`}>
+              <AAvatar displayName={context.identity.displayName} avatarUrl={context.identity.avatarUrl} size={22} />
+              <span className="font-semibold text-text truncate">{context.identity.displayName}</span>
+              <span className="text-muted">{context.year}</span>
+              <span className="ml-auto flex items-center gap-1" data-share-hide>
+                {SHOW_LAB && (
+                  <HeaderButton
+                    label="Replay slide"
+                    onClick={() => {
+                      setDetail(null);
+                      setReplays((count) => count + 1);
+                    }}
+                  >
+                    <RotateCcw size={20} />
+                  </HeaderButton>
+                )}
+                {wideScreen && (
+                  <HeaderButton label="Phone view" onClick={togglePhoneView}>
+                    <Smartphone size={20} />
+                  </HeaderButton>
+                )}
+                <HeaderButton label="Copy image" onClick={copyPanel}>
+                  {doneAction === "copy" ? <Check size={20} className="text-green" /> : <Copy size={20} />}
+                </HeaderButton>
+                <HeaderButton label="Save image" onClick={savePanel} disabled={savingPanel}>
+                  <ImageDown size={20} />
+                </HeaderButton>
+                <HeaderButton label="Share link" onClick={sharePanel}>
+                  {doneAction === "share" ? <Check size={20} className="text-green" /> : <Link2 size={20} />}
+                </HeaderButton>
+              </span>
               <Link
-                to={profileHref}
-                className="ml-auto p-1 text-subtle hover:text-text"
+                to={`${PLAYER_BASE}/${context.identity.slug}`}
+                data-share-hide
+                className="p-1 text-subtle hover:text-text"
+                title="Close"
                 aria-label="Close"
                 onPointerDown={(e) => e.stopPropagation()}
                 onPointerUp={(e) => e.stopPropagation()}
@@ -147,11 +609,23 @@ function WrappedStory({ context }: { context: WrappedContext }) {
             </div>
           </div>
           <div
-            key={`${slide.id}-${replay}`}
-            className="absolute inset-0 z-10 flex flex-col px-6 pt-24 pb-10 lg:px-[6%] lg:pt-24 lg:pb-[5%]"
+            key={`${slide.id}-${variant}-${replays}`}
+            className={`absolute inset-0 z-10 flex flex-col px-6 lg:px-[6%] lg:pb-20 ${isLast ? "pt-10 pb-8 lg:pt-14" : "pt-20 pb-16 lg:pt-24"}`}
           >
-            {slide.render({ restart })}
+            <DetailProvider value={{ open: setDetail }}>{slide.render({ restart, variant })}</DetailProvider>
           </div>
+          <div
+            key={`hint-${slide.id}-${variant}-${replays}`}
+            data-share-hide
+            className={`w-fade absolute bottom-14 lg:bottom-16 inset-x-0 z-20 flex items-center justify-center pointer-events-none ${detail ? "invisible" : ""}`}
+            style={{ animationDelay: "900ms", animationDuration: "300ms" }}
+          >
+            <ChevronLeft size={20} className="md:hidden absolute left-3 text-white/30" />
+            {hint && <span className="text-[12px] text-muted">{hint}</span>}
+            <ChevronRight size={20} className="md:hidden absolute right-3 text-white/30" />
+          </div>
+          {detail && <DetailSheet request={detail} events={context.events} onClose={() => setDetail(null)} />}
+          {SHOW_LAB && !detail && <LabBar slideId={slide.id} variants={slide.variants} current={variant} />}
         </div>
         <StepButton label="Next" hidden={isLast} onClick={() => go(1)}>
           <ChevronRight size={26} />
@@ -160,6 +634,11 @@ function WrappedStory({ context }: { context: WrappedContext }) {
     </div>
   );
 }
+
+const DEV_WRAPPED_PLAYER = "noya";
+
+const REVIEW_BUILD = import.meta.env.DEV || import.meta.env.VITE_WRAPPED_REVIEW === "1";
+const SHOW_LAB = REVIEW_BUILD || new URLSearchParams(window.location.search).has("lab");
 
 function StepButton({
   label,
@@ -184,75 +663,25 @@ function StepButton({
   );
 }
 
-function Backdrop({ tones }: { tones: [string, string, string] }) {
-  const blobs = [
-    { tone: tones[0], className: "-top-[20%] -left-[30%] w-[110%] aspect-square", dx: "60px", dy: "40px" },
-    { tone: tones[1], className: "top-[30%] -right-[40%] w-[100%] aspect-square", dx: "-50px", dy: "-60px" },
-    { tone: tones[2], className: "-bottom-[30%] -left-[10%] w-[90%] aspect-square", dx: "40px", dy: "-40px" },
-  ];
-  return (
-    <div className="wrapped-story absolute inset-0 overflow-hidden" aria-hidden="true">
-      {blobs.map((blob, i) => (
-        <div
-          key={i}
-          className={`w-blob absolute rounded-full opacity-40 blur-[80px] ${blob.className}`}
-          style={{
-            backgroundColor: blob.tone,
-            animationDelay: `${-i * 4}s`,
-            ["--w-dx" as string]: blob.dx,
-            ["--w-dy" as string]: blob.dy,
-          }}
-        />
-      ))}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/60" />
-    </div>
-  );
-}
-
-function WrappedLoading() {
-  return (
-    <WrappedFrame>
-      <div className="w-pop animate-pulse">
-        <ALogo size={72} />
-      </div>
-    </WrappedFrame>
-  );
-}
-
 function WrappedEmpty({ slug, year }: { slug: string; year: number }) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      queryClient.invalidateQueries({ queryKey: ["player-identity", slug] });
+      queryClient.invalidateQueries({ queryKey: ["year-events", slug, year] });
+    }, EMPTY_RECHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [queryClient, slug, year]);
   return (
-    <WrappedFrame>
-      <ALogo size={56} />
-      <p className="text-[15px] text-subtle">No {year} events on record for this player</p>
+    <div className="wrapped-story fixed inset-0 bg-bg text-text flex flex-col items-center justify-center gap-4 text-center px-6">
+      <ALogo size={40} />
+      <p className="text-[15px] text-white">No {year} drafts on record yet</p>
+      <p className="text-[14px] text-subtle animate-pulse">Checking for your drafts</p>
       <Link to={`${PLAYER_BASE}/${slug}`} className="text-green text-[14px]">
         Open the profile
       </Link>
-    </WrappedFrame>
-  );
-}
-
-function WrappedFrame({ children }: { children: ReactNode }) {
-  return (
-    <div className="wrapped-story fixed inset-0 bg-bg text-text flex flex-col items-center justify-center gap-4 text-center px-6">
-      {children}
     </div>
   );
 }
 
-function seasonSetsPlayed(
-  sets: SetSummary[] | undefined,
-  events: PlayerDraftEvent[] | undefined,
-  year: number,
-): string[] {
-  if (!sets || !events) {
-    return [];
-  }
-  const played = new Set(events.map((event) => event.setCode));
-  const codes: string[] = [];
-  for (const set of sets) {
-    if (isRealSeasonSet(set) && set.startDate.startsWith(String(year)) && played.has(set.code)) {
-      codes.push(set.code);
-    }
-  }
-  return codes;
-}
+const EMPTY_RECHECK_MS = 10_000;

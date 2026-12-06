@@ -29,7 +29,6 @@ export function categoryFromSlug(slug: string): EpisodeCategory | null {
 
 export type MediaKind = "episode" | "video";
 
-
 // YouTube Shorts are vertical, ≤3min. This channel's cluster at ≤90s; longer ones (up to 3min)
 // are Shorts only when the title carries the hashtag run ("#draft #mtg") that long-form lacks.
 const SHORT_MAX_SECONDS = 90;
@@ -71,11 +70,15 @@ export interface Episode {
 
 const COACHING = /coach/i;
 const GUEST = /\bconversation with\b|\bjoins (?:me|us)\b|\bft\.?\b|featuring|sits down with|\binterview\b/i;
-const RANKINGS = /top \d|top ten|tier ?list|\brank(?:ing|ed)\b|best and worst|props and slops|ranked every|best of \d|worst of/i;
-const SET_REVIEW = /set review|set overview|card evaluation|archetype deep dive|commons|uncommons|\brares\b|mythics|signpost|the list/i;
+const RANKINGS =
+  /top \d|top ten|tier ?list|\brank(?:ing|ed)\b|best and worst|props and slops|ranked every|best of \d|worst of/i;
+const SET_REVIEW =
+  /set review|set overview|card evaluation|archetype deep dive|commons|uncommons|\brares\b|mythics|signpost|the list/i;
 const SEALED = /sealed|pre-?release/i;
-const METAGAME = /state of the format|format (?:address|update|breakdown|send|recap)|metagame|\bmeta\b|what we got wrong|win ?rate|tournament report|pro tour/i;
-const LEVEL_UP = /level-?up|gameplay mistake|deckbuilding|deck building|mulligan|manabase|mana ?base|fundamentals|\bhabits\b|intuition|mental game|\bsignals\b|card advantage|navigation/i;
+const METAGAME =
+  /state of the format|format (?:address|update|breakdown|send|recap)|metagame|\bmeta\b|what we got wrong|win ?rate|tournament report|pro tour/i;
+const LEVEL_UP =
+  /level-?up|gameplay mistake|deckbuilding|deck building|mulligan|manabase|mana ?base|fundamentals|\bhabits\b|intuition|mental game|\bsignals\b|card advantage|navigation/i;
 const DRAFT = /draft|drafting|\bdeck\b|archetype/i;
 
 // Fallback only — episodes in the LLM-labeled map use that; this covers live/future titles.

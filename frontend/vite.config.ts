@@ -10,6 +10,9 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   return {
     base: "/",
+    define: {
+      __BUILD_ID__: JSON.stringify(String(Date.now())),
+    },
     plugins: [
       react(),
       youtubeDevApi(env.YOUTUBE_API_KEY),

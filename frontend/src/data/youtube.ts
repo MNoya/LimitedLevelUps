@@ -112,4 +112,3 @@ function parseIsoDuration(iso: string | undefined): number {
 function watchUrl(id: string): string {
   return `https://www.youtube.com/watch?v=${id}`;
 }
-

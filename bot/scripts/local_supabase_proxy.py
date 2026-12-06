@@ -17,6 +17,10 @@ from sqlalchemy.orm import sessionmaker
 
 from bot.config import OWNER_DISCORD_ID, settings
 
+from bot.services.seventeenlands import SeventeenLandsClient
+from bot.services.discord_rest import DiscordRest
+from bot.services.site_join import JOIN_ERROR_STATUS, SiteIdentity, SiteJoin
+from bot.services.wrapped_share import FIRST_WRAPPED_YEAR, SHARE_HTTP_STATUS, WrappedShare
 from bot.services.tracker_detail import run_tracker_refresh
 from bot.services.discord_attachments import refresh_attachment_urls
 from bot.services.pod_deck_correction import save_deck_edit
@@ -96,6 +100,14 @@ MY_ACCOUNTS_SQL = """
     GROUP BY p.slug, pa.id, pa.name
     ORDER BY count(de.id) DESC
 """
+MY_PLAYER_SQL = "SELECT slug FROM players WHERE active AND discord_id = :discord_id"
+DEV_IDENTITY = SiteIdentity(
+    DEV_DISCORD_ID,
+    os.environ.get("DEV_USERNAME", "localdev"),
+    os.environ.get("DEV_DISPLAY_NAME", "Local Dev"),
+    None,
+)
+
 
 
 def _json_default(value: Any) -> Any:
@@ -158,6 +170,10 @@ async def _handle_view(request: web.Request) -> web.Response:
     view = request.match_info["view"]
     if view in _TRACKER_TABLES:
         return await _handle_tracker(request, view)
+    if view == "public_my_player":
+        with request.app["engine"].connect() as conn:
+            rows = conn.execute(text(MY_PLAYER_SQL), {"discord_id": DEV_DISCORD_ID}).mappings().all()
+        return web.json_response([dict(r) for r in rows])
     if view == "public_my_player_accounts":
         with request.app["engine"].connect() as conn:
             rows = conn.execute(text(MY_ACCOUNTS_SQL), {"discord_id": DEV_DISCORD_ID}).mappings().all()
@@ -320,6 +336,41 @@ async def _handle_refresh_deck_url(request: web.Request) -> web.Response:
     return web.json_response({"url": refreshed, "refreshed": True})
 
 
+async def _handle_join_status(request: web.Request) -> web.Response:
+    status = await asyncio.to_thread(request.app["site_join"].status, DEV_DISCORD_ID)
+    return web.json_response(status)
+
+
+async def _handle_join(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"error": "invalid body"}, status=400)
+    link = body.get("link") if isinstance(body, dict) else None
+    kind = await request.app["site_join"].join(DEV_IDENTITY, link if isinstance(link, str) else None)
+    return web.json_response({"result": kind}, status=JOIN_ERROR_STATUS.get(kind, 200))
+
+
+async def _handle_wrapped_share(request: web.Request) -> web.Response:
+    year = request.query.get("year", "")
+    if not (year.isdigit() and FIRST_WRAPPED_YEAR <= int(year) <= datetime.date.today().year):
+        return web.json_response({"error": "invalid year"}, status=400)
+    try:
+        image = await request.read()
+    except web.HTTPRequestEntityTooLarge:
+        return web.json_response({"result": "bad_image"}, status=400)
+    try:
+        kind = await request.app["wrapped_share"].share(DEV_DISCORD_ID, int(year), image)
+    except Exception:
+        log.exception("wrapped share: failed")
+        return web.json_response({"error": "share failed"}, status=500)
+    return web.json_response({"result": kind}, status=SHARE_HTTP_STATUS.get(kind, 200))
+
+
+async def _log_announce(kind: str, display_name: str) -> None:
+    log.info(f"bot log would post: {display_name} {kind}")
+
+
 @web.middleware
 async def _cors_middleware(request: web.Request, handler):
     if request.method == "OPTIONS":
@@ -355,6 +406,13 @@ def main() -> None:
     app["engine"] = create_engine(db_url)
     app["sessions"] = sessionmaker(bind=app["engine"], autoflush=False, autocommit=False)
     _ensure_dev_user(app["engine"])
+    app["site_join"] = SiteJoin(app["sessions"], SeventeenLandsClient(), _log_announce)
+    app["wrapped_share"] = WrappedShare(
+        app["sessions"],
+        DiscordRest(settings.discord_bot_token.get_secret_value() if settings.discord_bot_token else ""),
+        settings.feedback_channel_id,
+        "http://localhost:5187/wrapped",
+    )
     app.router.add_post("/tracker/refresh", _handle_refresh)
     app.router.add_route("OPTIONS", "/tracker/refresh", _handle_refresh)
     app.router.add_post("/episodes/{key}/transcript", _handle_transcript_edit)
@@ -365,6 +423,9 @@ def main() -> None:
     app.router.add_route("OPTIONS", "/pods/{event_id}/decks/access", _handle_deck_access)
     app.router.add_post("/functions/v1/refresh-deck-url", _handle_refresh_deck_url)
     app.router.add_route("OPTIONS", "/functions/v1/refresh-deck-url", _handle_refresh_deck_url)
+    app.router.add_post("/wrapped/share", _handle_wrapped_share)
+    app.router.add_get("/join", _handle_join_status)
+    app.router.add_post("/join", _handle_join)
     app.router.add_get("/rest/v1/{view}", _handle_view)
     app.router.add_post("/rest/v1/{view}", _handle_view)
     app.router.add_delete("/rest/v1/{view}", _handle_view)
