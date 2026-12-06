@@ -41,6 +41,7 @@ import { revisedIndexOf, wrappedSlides } from "../components/wrapped/WrappedSlid
 import { seasonTallies, type WrappedContext } from "../components/wrapped/context";
 import { SetLattice, SetLogo, setLogoSrc, usePhoneView, useWideFrame } from "../components/wrapped/parts";
 import { WrappedIntro } from "../components/wrapped/WrappedIntro";
+import { LandingLoader } from "../components/wrapped/LandingLoader";
 import { DetailProvider, DetailSheet, type DetailRequest } from "../components/wrapped/detail";
 import { copyNodeImage, imageFileName, saveNodeAsImage } from "../components/wrapped/shareImage";
 import { ShareImageProvider, shareWrappedLink } from "../components/wrapped/ShareCard";
@@ -119,7 +120,7 @@ function MyWrapped({ year, slideId }: { year: number; slideId: string | undefine
       }
     >
       {waiting ? (
-        <span className="text-[16px] text-white/80 animate-pulse">Finding your profile</span>
+        <LandingLoader label={loading ? DISCORD_CHECK_LABEL : trophiesLabel(Boolean(reviewSlug))} />
       ) : (
         <JoinSteps
           signedIn={Boolean(user)}
@@ -135,6 +136,10 @@ function MyWrapped({ year, slideId }: { year: number; slideId: string | undefine
 }
 
 const LINK_SKIPPED_KEY = "wrapped-link-skipped";
+
+const DISCORD_CHECK_LABEL = "Checking Discord connection";
+
+const trophiesLabel = (othersYear: boolean) => (othersYear ? "Loading trophies" : "Loading your trophies");
 
 const pullPhaseOf = (joinedHere: boolean, status: JoinStatus | undefined): PullPhase => {
   if (!joinedHere) {

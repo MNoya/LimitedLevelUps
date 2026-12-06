@@ -595,3 +595,8 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .w-landing-glow { animation: none; }
 }
+.wrapped-story .w-loader-sweep { animation: wLoaderSweep 1.3s ease-in-out infinite; }
+@keyframes wLoaderSweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
