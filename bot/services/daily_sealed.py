@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from bot.config import settings
+from bot.mana_cost import castable_with, has_hybrid_cost
 from bot.models import DailySealedPool, DraftEvent, MagicSet
 from bot.services.card_stats import gih_win_rates
 from bot.services.tracker_detail import card_rarity, fetch_17lands
@@ -138,7 +139,8 @@ def deep_colors(cards: list[dict], gih: dict[str, float], playable_floor: float)
     for color in "WUBRG":
         playables = 0
         for card in cards:
-            if card["identity"] == color and not is_land(card) and gih.get(card["name"], 0) >= playable_floor:
+            in_color = card["identity"] == color or hybrid_castable_with(card, color)
+            if in_color and not is_land(card) and gih.get(card["name"], 0) >= playable_floor:
                 playables += 1
         if playables >= DEEP_COLOR_PLAYABLES:
             deep += 1
@@ -158,11 +160,16 @@ def opposite_pair_gap(cards: list[dict], gih: dict[str, float]) -> float:
 def pair_strength(cards: list[dict], pair: str, gih: dict[str, float]) -> float:
     rates = []
     for card in cards:
-        playable = not is_land(card) and all(color in pair for color in card["identity"])
-        if playable and card["name"] in gih:
+        in_pair = all(color in pair for color in card["identity"]) or hybrid_castable_with(card, pair)
+        if in_pair and not is_land(card) and card["name"] in gih:
             rates.append(gih[card["name"]])
     best = sorted(rates, reverse=True)[:DECK_PLAYABLES]
     return sum(best) + MISSING_PLAYABLE_GIH * (DECK_PLAYABLES - len(best))
+
+
+def hybrid_castable_with(card: dict, colors: str) -> bool:
+    cost = card.get("cost") or ""
+    return has_hybrid_cost(cost) and castable_with(cost, colors)
 
 
 def is_land(card: dict) -> bool:

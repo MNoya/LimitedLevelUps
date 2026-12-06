@@ -197,7 +197,7 @@ export const useBuilder = (cards: PoolCard[], storageKey: string | null, seed: B
       setState(previous);
     },
     reset: () => apply(seed ? build(seed.main, seed.basics, seed.hidden, state.sort, state.split) : fresh()),
-    colors: () => deckColors(deckCards),
+    colors: () => deckColors(deckCards, state.basics),
     arenaList: () =>
       arenaExport(
         deckCards,
@@ -207,7 +207,7 @@ export const useBuilder = (cards: PoolCard[], storageKey: string | null, seed: B
     submission: (): OwnBuildInput => ({
       main: deck.map((entry) => entry.index),
       basics: state.basics,
-      colors: deckColors(deckCards),
+      colors: deckColors(deckCards, state.basics),
     }),
   };
 };

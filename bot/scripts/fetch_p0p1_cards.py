@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import time
 import urllib.parse
 import urllib.request
@@ -41,6 +40,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from bot.config import USER_AGENT
+from bot.mana_cost import castable_with_one_color
 from bot.sets import ALL_SETS, RELEASE_TZ, SetSeed, release_instant
 
 RESULTS_WINDOW = timedelta(days=28)
@@ -106,19 +106,12 @@ def extract_card(raw: dict) -> dict:
 COLORS = ("W", "U", "B", "R", "G")
 LAYOUT_VERSION = 2
 
-_HYBRID_RE = re.compile(r"\{([WUBRG])/([WUBRG])\}")
-
-
-def _is_hybrid_of(mana_cost: str, color: str) -> bool:
-    return any(color in (m.group(1), m.group(2)) for m in _HYBRID_RE.finditer(mana_cost))
-
-
 def _color_count(playable: list[dict], color: str, rarity: str) -> int:
     return sum(
         1
         for c in playable
         if c["rarity"] == rarity
-        and (c["colors"] == [color] or _is_hybrid_of(c.get("manaCost", ""), color))
+        and (c["colors"] == [color] or castable_with_one_color(c.get("manaCost", ""), color))
     )
 
 

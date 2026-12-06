@@ -1,5 +1,12 @@
 import { TYPE_GROUPS } from "./tierList";
 import { DAILY_TURNOVER_HOUR_ET } from "../lib/daily-turnover";
+import {
+  classifyDeckColors,
+  colorPips,
+  isMonocolorCastableHybrid,
+  manaCostColors,
+  type ColorCard,
+} from "./deckColors";
 
 export type Color = "W" | "U" | "B" | "R" | "G";
 export type Basics = Record<Color, number>;
@@ -107,7 +114,6 @@ export const DECK_SIZE = 40;
 export const LAND_TARGET = 17;
 export const EMPTY_BASICS: Basics = { W: 0, U: 0, B: 0, R: 0, G: 0 };
 
-const SPLASH_MAX_CARDS = 2;
 const MANA_VALUE_COLUMNS = [1, 2, 3, 4, 5, 6];
 
 export const typeLine = (card: PoolCard) => card.types.join(" ");
@@ -136,71 +142,68 @@ const easternOffsetHours = (at: Date): number => {
   return Math.round((utc.getTime() - eastern.getTime()) / 3_600_000);
 };
 
-export const deckColors = (cards: PoolCard[]): string => {
-  const cardsPerColor: Record<Color, number> = { ...EMPTY_BASICS };
-  for (const pips of resolvedPips(cards)) {
-    for (const color of COLORS) {
-      cardsPerColor[color] += pips[color] > 0 ? 1 : 0;
-    }
-  }
-  let main = "";
-  let splash = "";
-  for (const color of COLORS) {
-    const count = cardsPerColor[color];
-    if (count > SPLASH_MAX_CARDS) {
-      main += color;
-    } else if (count > 0) {
-      splash += color.toLowerCase();
-    }
-  }
-  return main + splash;
+export const deckColors = (cards: PoolCard[], basics: Basics): string => {
+  const sourced = classifyDeckColors([...cards.map(colorCard), ...basicColorCards(basics)]);
+  const result = sourced.main || sourced.splash ? sourced : plannedColors(cards).result;
+  return result.main + result.splash;
 };
 
-export const pipTotals = (cards: PoolCard[]): Record<Color, number> => {
+export const pipTotals = (cards: PoolCard[], basics: Basics): Record<Color, number> => {
   const totals: Record<Color, number> = { ...EMPTY_BASICS };
-  for (const pips of resolvedPips(cards)) {
-    for (const color of COLORS) {
-      totals[color] += pips[color];
+  const spells = cards.filter((card) => !isLand(card));
+  const withBasics = classifyDeckColors([...spells.map(colorCard), ...basicColorCards(basics)]);
+  const resolved = withBasics.main || withBasics.splash ? withBasics : plannedColors(spells).result;
+  spells.forEach((card, index) => {
+    for (const pip of colorPips(card.cost)) {
+      totals[pipColor(pip, resolved.hybridColor.get(index), resolved.sinks)] += 1;
     }
-  }
+  });
   return totals;
 };
 
-const resolvedPips = (cards: PoolCard[]): Record<Color, number>[] => {
+const pipColor = (pip: Set<Color>, hybridColor: Color | undefined, sinks: Record<Color, number>): Color => {
+  if (hybridColor && pip.has(hybridColor)) {
+    return hybridColor;
+  }
+  let best: Color | null = null;
+  for (const color of COLORS) {
+    if (pip.has(color) && (best === null || sinks[color] > sinks[best])) {
+      best = color;
+    }
+  }
+  return best ?? "W";
+};
+
+const PLANNED_LAND_SOURCES = 8;
+
+const plannedColors = (cards: PoolCard[]) => {
   const spells = cards.filter((card) => !isLand(card));
-  const symbolsPerCard = spells.map(colorSymbols);
-  const anchorCards: Record<Color, number> = { ...EMPTY_BASICS };
-  for (const symbols of symbolsPerCard) {
-    for (const color of COLORS) {
-      anchorCards[color] += symbols.some((symbol) => symbol.length === 1 && symbol[0] === color) ? 1 : 0;
+  const support: Record<Color, number> = { ...EMPTY_BASICS };
+  const hybridColors = new Set<Color>();
+  for (const card of spells) {
+    const hybrid = isMonocolorCastableHybrid(card.cost);
+    for (const color of manaCostColors(card.cost)) {
+      if (hybrid) {
+        hybridColors.add(color);
+      } else {
+        support[color] += 1;
+      }
     }
   }
-  return symbolsPerCard.map((symbols) => {
-    const pips: Record<Color, number> = { ...EMPTY_BASICS };
-    const fixed = new Set(symbols.filter((symbol) => symbol.length === 1).map((symbol) => symbol[0]));
-    for (const symbol of symbols) {
-      pips[hybridChoice(symbol, fixed, anchorCards)] += 1;
-    }
-    return pips;
-  });
-};
-
-const colorSymbols = (card: PoolCard): Color[][] =>
-  (card.cost.match(/\{[^}]*\}/g) ?? [])
-    .map((symbol) => COLORS.filter((color) => symbol.includes(color)))
-    .filter((colors) => colors.length > 0);
-
-const hybridChoice = (options: Color[], fixed: Set<Color>, anchorCards: Record<Color, number>): Color => {
-  let choice = options[0];
-  for (const option of options) {
-    if (fixed.has(option) && !fixed.has(choice)) {
-      choice = option;
-    } else if (fixed.has(option) === fixed.has(choice) && anchorCards[option] > anchorCards[choice]) {
-      choice = option;
-    }
+  const supported = COLORS.filter((color) => support[color] > 0);
+  const sourceColors = supported.length > 0 ? supported : COLORS.filter((color) => hybridColors.has(color));
+  const virtualBasics: Basics = { ...EMPTY_BASICS };
+  for (const color of sourceColors) {
+    virtualBasics[color] = PLANNED_LAND_SOURCES + support[color];
   }
-  return choice;
+  const result = classifyDeckColors([...spells.map(colorCard), ...basicColorCards(virtualBasics)]);
+  return { result, spells };
 };
+
+const colorCard = (card: PoolCard): ColorCard => ({ cost: card.cost, identity: card.identity, isLand: isLand(card) });
+
+const basicColorCards = (basics: Basics): ColorCard[] =>
+  COLORS.flatMap((color) => Array.from({ length: basics[color] }, () => ({ cost: "", identity: color, isLand: true })));
 
 export const mainColors = (colors: string): string => {
   const present = new Set(colors.split("").filter((letter) => letter === letter.toUpperCase()));
@@ -208,29 +211,63 @@ export const mainColors = (colors: string): string => {
   return ordered || "C";
 };
 
+const SPLASH_SOURCES = 3;
+const MAIN_FLOOR_SHARE = 0.7;
+
 export const fillLands = (cards: PoolCard[], basics: Basics): Basics => {
-  const open = LAND_TARGET - cards.filter(isLand).length;
-  const pips = pipTotals(cards);
-  const totalPips = COLORS.reduce((sum, color) => sum + pips[color], 0);
-  if (totalPips === 0) {
+  const nonbasics = cards.filter(isLand);
+  const open = LAND_TARGET - nonbasics.length;
+  const { result, spells } = plannedColors(cards);
+  const weight = colorWeight(spells, result.hybridColor, result.sinks);
+  const colored = COLORS.filter((color) => weight[color] > 0);
+  if (colored.length === 0) {
     return basics;
   }
   const next = { ...EMPTY_BASICS };
   if (open <= 0) {
     return next;
   }
-  const shares = COLORS.map((color) => ({ color, exact: (open * pips[color]) / totalPips }));
-  let placed = 0;
-  for (const share of shares) {
-    const whole = Math.floor(share.exact);
-    next[share.color] += whole;
-    placed += whole;
+  const mains = COLORS.filter((color) => result.main.includes(color));
+  const mainColorsPlayed = mains.length > 0 ? mains : colored;
+  let remaining = open;
+  for (const color of colored.filter((candidate) => !mainColorsPlayed.includes(candidate))) {
+    const dualSources = nonbasics.filter((land) => land.identity.includes(color)).length;
+    next[color] = Math.min(remaining, Math.max(0, SPLASH_SOURCES - dualSources));
+    remaining -= next[color];
   }
-  const byRemainder = [...shares].sort((a, b) => (b.exact % 1) - (a.exact % 1));
-  for (let i = 0; i < open - placed; i += 1) {
-    next[byRemainder[i].color] += 1;
+  const split = splitByWeight(mainColorsPlayed, weight, remaining);
+  for (const color of mainColorsPlayed) {
+    next[color] += split[color];
   }
   return next;
+};
+
+const colorWeight = (spells: PoolCard[], hybridColor: Map<number, Color>, sinks: Record<Color, number>) => {
+  const weight: Record<Color, number> = { ...EMPTY_BASICS };
+  spells.forEach((card, index) => {
+    for (const pip of colorPips(card.cost)) {
+      weight[pipColor(pip, hybridColor.get(index), sinks)] += 1;
+    }
+  });
+  return weight;
+};
+
+const splitByWeight = (colors: Color[], weight: Record<Color, number>, total: number): Basics => {
+  const split = { ...EMPTY_BASICS };
+  const floor = colors.length > 1 ? Math.round((total / colors.length) * MAIN_FLOOR_SHARE) : 0;
+  const flexible = total - floor * colors.length;
+  const totalWeight = colors.reduce((sum, color) => sum + weight[color], 0);
+  const shares = colors.map((color) => ({ color, exact: (flexible * weight[color]) / totalWeight }));
+  let placed = 0;
+  for (const share of shares) {
+    split[share.color] = floor + Math.floor(share.exact);
+    placed += floor + Math.floor(share.exact);
+  }
+  const byRemainder = [...shares].sort((a, b) => (b.exact % 1) - (a.exact % 1));
+  for (let i = 0; i < total - placed; i += 1) {
+    split[byRemainder[i].color] += 1;
+  }
+  return split;
 };
 
 export const arenaExport = (deck: PoolCard[], sideboard: PoolCard[], basics: Basics): string => {

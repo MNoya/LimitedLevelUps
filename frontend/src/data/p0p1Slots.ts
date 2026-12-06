@@ -1,5 +1,6 @@
 import contestsConfig from "../../../p0p1_contests.json";
 import type { Card, ContestConfig, SlotDefinition, SlotKey } from "../types/p0p1";
+import { castableWithOneColor } from "./deckColors";
 
 // The same file bot/scripts writes and a future bot task reads, alongside scoring_buckets.json
 export const P0P1_CONTESTS: Record<string, ContestConfig> = contestsConfig;
@@ -153,20 +154,11 @@ function monoColor(color: string, rarity: Rarity) {
     card.rarity === rarity && card.colors.length === 1 && card.colors[0] === color && !picked.has(card.name);
 }
 
-function isHybridOf(manaCost: string, color: string): boolean {
-  const re = /\{([WUBRG])\/([WUBRG])\}/g;
-  let m;
-  while ((m = re.exec(manaCost)) !== null) {
-    if (m[1] === color || m[2] === color) return true;
-  }
-  return false;
-}
-
 function monoOrHybridColor(color: string, rarity: Rarity) {
   return (card: Card, picked: Set<string>) =>
     card.rarity === rarity &&
     !picked.has(card.name) &&
-    ((card.colors.length === 1 && card.colors[0] === color) || isHybridOf(card.manaCost, color));
+    ((card.colors.length === 1 && card.colors[0] === color) || castableWithOneColor(card.manaCost, color));
 }
 
 const COLORS = ["W", "U", "B", "R", "G"] as const;

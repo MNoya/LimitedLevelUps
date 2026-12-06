@@ -1,14 +1,39 @@
 import { describe, expect, it } from "vitest";
 
-import { deckColors, EMPTY_BASICS, fillLands, filterEntries, NO_FILTERS, type PoolCard } from "./dailySealed";
+import { basicCount, deckColors, EMPTY_BASICS, fillLands, filterEntries, NO_FILTERS, type PoolCard } from "./dailySealed";
 
 describe("fillLands", () => {
-  it("fills basics up to 17 lands counting nonbasic lands, split by colored pips", () => {
+  it("fills basics up to 17 lands counting nonbasic lands, leaning toward the heavier color", () => {
     const deck = [spell("{W}{W}"), spell("{1}{U}"), land("Ruins"), land("Spaceport")];
 
     const basics = fillLands(deck, EMPTY_BASICS);
 
-    expect(basics).toEqual({ W: 10, U: 5, B: 0, R: 0, G: 0 });
+    expect(basicCount(basics)).toBe(15);
+    expect(basics.W).toBeGreaterThan(basics.U);
+  });
+
+  it("keeps the lighter main color playable in a two-color deck", () => {
+    const deck = [
+      ...copies(10, spell("{1}{G}")),
+      ...copies(2, spell("{G}{G}")),
+      ...copies(4, spell("{1}{B}")),
+      ...copies(2, spell("{B/G}{B/G}")),
+    ];
+
+    const basics = fillLands(deck, EMPTY_BASICS);
+
+    expect(basics.G + basics.B).toBe(17);
+    expect(basics.G).toBeGreaterThan(basics.B);
+    expect(basics.B).toBeGreaterThanOrEqual(6);
+  });
+
+  it("gives a one-card splash three basics", () => {
+    const deck = [...copies(8, spell("{1}{W}")), ...copies(8, spell("{1}{U}")), spell("{2}{B}")];
+
+    const basics = fillLands(deck, EMPTY_BASICS);
+
+    expect(basics.B).toBe(3);
+    expect(basics.W + basics.U).toBe(14);
   });
 
   it("replaces the current basics instead of adding to them", () => {
@@ -25,7 +50,7 @@ describe("hybrid mana", () => {
     const deck = [spell("{B}"), spell("{1}{B}"), spell("{B}{B}"), spell("{G}"), spell("{2}{G}"), spell("{G}{G}")];
     const hybrids = [spell("{B/R}"), spell("{1}{G/U}")];
 
-    const colors = deckColors([...deck, ...hybrids]);
+    const colors = deckColors([...deck, ...hybrids], { ...EMPTY_BASICS, B: 8, G: 8 });
 
     expect(colors).toBe("BG");
   });
@@ -89,3 +114,5 @@ const spell = (cost: string): PoolCard => ({
 });
 
 const land = (name: string): PoolCard => ({ ...spell(""), name, cmc: 0, types: ["Land"] });
+
+const copies = (count: number, card: PoolCard) => Array.from({ length: count }, () => card);

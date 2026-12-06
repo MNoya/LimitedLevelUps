@@ -89,6 +89,17 @@ def test_the_original_basics_come_from_the_final_deck_version():
     assert original.basics == {"W": 0, "U": 9, "B": 8, "R": 0, "G": 0}
 
 
+def test_a_hybrid_counts_toward_every_pair_one_of_its_colors_pays_for():
+    hybrid = {"name": "Hybrid", "identity": "WB", "cost": "{1}{W/B}", "types": ["Creature"]}
+    gold = {"name": "Gold", "identity": "WB", "cost": "{1}{W}{B}", "types": ["Creature"]}
+    gih = {"Hybrid": 0.6, "Gold": 0.6}
+
+    with_hybrid = daily_sealed.pair_strength([hybrid], "WU", gih)
+    with_gold = daily_sealed.pair_strength([gold], "WU", gih)
+
+    assert with_hybrid > with_gold
+
+
 def _seed_set(session):
     seed = next(s for s in ALL_SETS if s.code == SET_CODE)
     magic_set = MagicSet(code=seed.code, name=seed.name, start_date=seed.start_date, end_date=seed.end_date)

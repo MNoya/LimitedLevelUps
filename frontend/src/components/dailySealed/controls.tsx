@@ -509,7 +509,10 @@ const CurveBars = ({
 };
 
 const PipsVsSources = ({ deck, basics, fill = false }: { deck: PoolEntry[]; basics: Basics; fill?: boolean }) => {
-  const pipsPerColor = pipTotals(deck.map((entry) => entry.card));
+  const pipsPerColor = pipTotals(
+    deck.map((entry) => entry.card),
+    basics,
+  );
   const rows = COLORS.map((color) => {
     let sources = basics[color];
     for (const entry of deck) {
