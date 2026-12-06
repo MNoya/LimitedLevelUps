@@ -15,7 +15,7 @@ from discord.ext import commands
 from bot import audit
 from bot import emojis
 from bot.commands import token_messages as tmsg
-from bot.commands.messages import MSG_JOINED_LEADERBOARD
+from bot.commands.messages import BOT_LOG_JOINED, MSG_JOINED_LEADERBOARD
 from bot.database import SessionLocal
 from bot.discord_helpers import extract_avatar_hash
 from bot.models import Player
@@ -186,7 +186,7 @@ class LeaderboardChoicePrompt(discord.ui.View):
         audit.event("link_17lands_join", user_id=self.user_id, player_id=self.player_id)
         await self._finish(interaction, MSG_JOINED_LEADERBOARD)
         if display_name:
-            await bot_log.get(self.bot).post_plain(f"🆕 **{display_name}** joined the leaderboard")
+            await bot_log.get(self.bot).post_plain(BOT_LOG_JOINED.format(name=display_name))
 
     async def _leave(self, interaction: discord.Interaction) -> None:
         display_name = self._set_membership(opt_in=False)

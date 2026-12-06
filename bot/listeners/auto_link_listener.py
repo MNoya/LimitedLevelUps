@@ -18,12 +18,8 @@ from sqlalchemy import select
 
 from bot import audit, emojis
 from bot.commands import token_messages as tmsg
-from bot.commands.messages import MSG_JOINED_LEADERBOARD
-from bot.commands.signup import (
-    MSG_WELCOME_BACK,
-    check_signup_eligibility,
-    process_signup,
-)
+from bot.commands.messages import BOT_LOG_JOINED, BOT_LOG_REJOINED, MSG_JOINED_LEADERBOARD
+from bot.commands.signup import MSG_WELCOME_BACK, process_signup
 from bot.database import SessionLocal
 from bot.discord_helpers import extract_avatar_hash
 from bot.models import Player
@@ -31,7 +27,7 @@ from bot.services import bot_log
 from bot.services.dm_flows import dm_flow, is_in_flight
 from bot.services.refresh import refresh_one_player_for_all_sets
 from bot.services.seventeenlands import SeventeenLandsClient, extract_token
-from bot.services.token_link import link_token
+from bot.services.token_link import check_signup_eligibility, link_token
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +126,7 @@ class AutoLinkListener(commands.Cog):
                 refresh_one_player_for_all_sets(session, self.client, result.player_id)
                 session.commit()
             await bot_log.get(self.bot).post_plain(
-                f"🆕 **{message.author.display_name}** joined the leaderboard"
+                BOT_LOG_JOINED.format(name=message.author.display_name)
             )
             await _safe_dm(message.author, MSG_JOINED_LEADERBOARD)
         elif result.kind == "token_in_use":
@@ -162,7 +158,7 @@ class AutoLinkListener(commands.Cog):
                 session.commit()
             if was_inactive:
                 await bot_log.get(self.bot).post_plain(
-                    f"🔁 **{message.author.display_name}** rejoined the leaderboard"
+                    BOT_LOG_REJOINED.format(name=message.author.display_name)
                 )
                 await _safe_dm(message.author, MSG_WELCOME_BACK)
             else:

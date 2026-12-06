@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -95,15 +96,17 @@ class MinIntervalLimiter:
         self._sleep = sleep
         self._clock = clock
         self._last_at: float | None = None
+        self._lock = threading.Lock()
 
     def wait(self) -> None:
-        now = self._clock()
-        if self._last_at is not None and self.min_interval_s > 0:
-            remaining = self.min_interval_s - (now - self._last_at)
-            if remaining > 0:
-                self._sleep(remaining)
-                now = self._clock()
-        self._last_at = now
+        with self._lock:
+            now = self._clock()
+            if self._last_at is not None and self.min_interval_s > 0:
+                remaining = self.min_interval_s - (now - self._last_at)
+                if remaining > 0:
+                    self._sleep(remaining)
+                    now = self._clock()
+            self._last_at = now
 
 
 class SeventeenLandsClient:

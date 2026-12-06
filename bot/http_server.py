@@ -1,10 +1,4 @@
-"""Owner-only HTTP endpoint the tracker calls to pull fresh 17lands detail on demand.
-
-Runs inside the bot process on Railway's ``$PORT``. The site sends the signed-in user's Supabase
-access token; this validates it against Supabase, gates on the tracker allowlist, and refreshes only
-that user's own drafts. Every write is public draft data, so the token check exists to stop spoofed
-triggers, not to protect secrets.
-"""
+"""The bot's HTTP API for the site, each call checked against the signed-in user's Supabase session"""
 from __future__ import annotations
 
 import asyncio
@@ -16,10 +10,15 @@ import aiohttp
 from aiohttp import web
 from discord.ext import commands
 
+from bot.commands.messages import BOT_LOG_JOINED, BOT_LOG_REJOINED
 from bot.config import is_admin, settings
 from bot.database import SessionLocal
+from bot.discord_helpers import extract_avatar_hash
+from bot.services import bot_log
 from bot.commands.authorization import deck_staff_authorized
 from bot.services.pod_deck_correction import owned_seats, save_deck_edit
+from bot.services.seventeenlands import SeventeenLandsClient
+from bot.services.site_join import JOIN_ERROR_STATUS, SiteIdentity, SiteJoin
 from bot.services.tracker_detail import is_tracker_player, run_tracker_refresh
 from bot.services.transcript_cards import apply_transcript_edit
 
@@ -49,13 +48,17 @@ async def _discord_id_for_token(token: str) -> str | None:
     except Exception:
         log.warning("tracker refresh: token validation failed", exc_info=True)
         return None
-    meta = user.get("user_metadata") or {}
-    if meta.get("provider_id"):
-        return str(meta["provider_id"])
+    return discord_identity_id(user)
+
+
+def discord_identity_id(user: dict) -> str | None:
+    """The Discord id from the login's identities, which unlike user_metadata the user cannot edit"""
     for identity in user.get("identities") or []:
-        pid = identity.get("provider_id") or (identity.get("identity_data") or {}).get("provider_id")
-        if pid:
-            return str(pid)
+        if identity.get("provider") != "discord":
+            continue
+        candidate = str(identity.get("id") or (identity.get("identity_data") or {}).get("provider_id") or "")
+        if candidate.isdigit():
+            return candidate
     return None
 
 
@@ -175,6 +178,63 @@ async def _handle_deck_edit(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, **result}, headers=_cors_headers())
 
 
+async def _handle_join_status(request: web.Request) -> web.Response:
+    user = await _require_user(request)
+    if isinstance(user, web.Response):
+        return user
+    status = await asyncio.to_thread(request.app["site_join"].status, user)
+    return web.json_response(status, headers=_cors_headers())
+
+
+async def _handle_join(request: web.Request) -> web.Response:
+    user = await _require_user(request)
+    if isinstance(user, web.Response):
+        return user
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"error": "invalid body"}, status=400, headers=_cors_headers())
+    if not isinstance(body, dict):
+        return web.json_response({"error": "invalid body"}, status=400, headers=_cors_headers())
+    link = body.get("link")
+    identity = await _site_identity(request.app["bot"], user)
+    if identity is None:
+        return web.json_response({"error": "unknown Discord account"}, status=401, headers=_cors_headers())
+    try:
+        kind = await request.app["site_join"].join(identity, link if isinstance(link, str) else None)
+    except Exception:
+        log.exception(f"site join: failed for {user}")
+        return web.json_response({"error": "join failed"}, status=500, headers=_cors_headers())
+    return web.json_response({"result": kind}, status=JOIN_ERROR_STATUS.get(kind, 200), headers=_cors_headers())
+
+
+async def _site_identity(bot: commands.Bot, discord_id: str) -> SiteIdentity | None:
+    user = _guild_member(bot, int(discord_id)) or bot.get_user(int(discord_id))
+    if user is None:
+        try:
+            user = await bot.fetch_user(int(discord_id))
+        except Exception:
+            log.warning(f"site join: could not fetch Discord user {discord_id}", exc_info=True)
+            return None
+    return SiteIdentity(discord_id, str(user), user.display_name, extract_avatar_hash(user))
+
+
+def _guild_member(bot: commands.Bot, discord_id: int):
+    for guild in bot.guilds:
+        member = guild.get_member(discord_id)
+        if member is not None:
+            return member
+    return None
+
+
+def _site_join_for(bot: commands.Bot) -> SiteJoin:
+    async def announce(kind: str, display_name: str) -> None:
+        template = BOT_LOG_JOINED if kind == "joined" else BOT_LOG_REJOINED
+        await bot_log.get(bot).post_plain(template.format(name=display_name))
+
+    return SiteJoin(SessionLocal, SeventeenLandsClient(), announce)
+
+
 async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
     """Bind the tracker refresh endpoint when a port is set"""
     raw_port = settings.tracker_http_port or os.environ.get("PORT")
@@ -183,6 +243,7 @@ async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
         return None
     app = web.Application()
     app["bot"] = bot
+    app["site_join"] = _site_join_for(bot)
     app.router.add_post("/tracker/refresh", _handle_refresh)
     app.router.add_route("OPTIONS", "/tracker/refresh", _handle_options)
     app.router.add_post("/episodes/{key}/transcript", _handle_transcript_edit)
@@ -191,6 +252,9 @@ async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
     app.router.add_route("OPTIONS", "/pods/{event_id}/decks/{seat:\\d+}", _handle_options)
     app.router.add_get("/pods/{event_id}/decks/access", _handle_deck_access)
     app.router.add_route("OPTIONS", "/pods/{event_id}/decks/access", _handle_options)
+    app.router.add_get("/join", _handle_join_status)
+    app.router.add_post("/join", _handle_join)
+    app.router.add_route("OPTIONS", "/join", _handle_options)
     app.router.add_get("/health", lambda _r: web.json_response({"ok": True}))
     runner = web.AppRunner(app)
     await runner.setup()

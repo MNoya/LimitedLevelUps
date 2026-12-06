@@ -11,6 +11,7 @@ from bot.services.seventeenlands import SeventeenLandsClient, classify_token_rep
 from bot.slug import disambiguate_slug, slugify
 
 LinkKind = Literal["linked", "invalid_format", "rejected_by_17lands", "token_in_use"]
+SignupCheckKind = Literal["fresh", "reactivated", "already_signed_up", "needs_token", "opted_in"]
 
 
 @dataclass
@@ -94,3 +95,37 @@ def outcome_log_suffix(kind: str, raw_reply: str) -> str:
     except ValueError:
         return ""
     return f"[token=…{token[-4:]}]"
+
+
+@dataclass
+class SignupCheck:
+    kind: SignupCheckKind
+    player_id: str | None = None
+
+
+def check_signup_eligibility(
+    session: Session,
+    discord_id: str,
+    avatar_hash: str | None = None,
+) -> SignupCheck:
+    """Reactivate or re-rank a returning player, and report whether the caller still needs a token"""
+    existing = session.execute(
+        select(Player).where(Player.discord_id == discord_id)
+    ).scalar_one_or_none()
+    if existing is None:
+        return SignupCheck(kind="fresh")
+    if not existing.active:
+        existing.active = True
+        if avatar_hash is not None and existing.avatar_hash != avatar_hash:
+            existing.avatar_hash = avatar_hash
+        session.commit()
+        if not existing.seventeenlands_token:
+            return SignupCheck(kind="needs_token", player_id=existing.id)
+        return SignupCheck(kind="reactivated", player_id=existing.id)
+    if not existing.seventeenlands_token:
+        return SignupCheck(kind="needs_token", player_id=existing.id)
+    if not existing.leaderboard_opt_in:
+        existing.leaderboard_opt_in = True
+        session.commit()
+        return SignupCheck(kind="opted_in", player_id=existing.id)
+    return SignupCheck(kind="already_signed_up", player_id=existing.id)
