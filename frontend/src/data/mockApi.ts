@@ -29,6 +29,7 @@ import type {
   PodEventReplayRow,
   PodEventSummary,
   PodLeaderboardRow,
+  PodPlayerMatchRow,
   PodSeasonResultRow,
   PodCalendarDayRow,
   PodSetCode,
@@ -626,6 +627,34 @@ export const fetchPodLeaderboard = (setCode: string): Promise<PodLeaderboardRow[
 };
 
 export const fetchPodSetCodes = (): Promise<PodSetCode[]> => wait(podSetCodesFixture);
+
+const MOCK_PLAYER_MATCHES: PodPlayerMatchRow[] = [
+  mockPlayerMatch("pod-1", 1, "finkel", "lsv"),
+  mockPlayerMatch("pod-1", 2, "lsv", "finkel"),
+  mockPlayerMatch("pod-2", 1, "finkel", "lsv"),
+  mockPlayerMatch("pod-2", 2, "finkel", "the-hump"),
+  mockPlayerMatch("pod-2", 3, null, "finkel"),
+];
+
+export const fetchPlayerPodMatches = (slug: string): Promise<PodPlayerMatchRow[]> =>
+  wait(MOCK_PLAYER_MATCHES.filter((m) => m.winnerSlug === slug || m.loserSlug === slug));
+
+function mockPlayerMatch(eventId: string, round: number, winner: string | null, loser: string): PodPlayerMatchRow {
+  return {
+    eventId,
+    eventTime: "2026-06-01T18:00:00+00:00",
+    round,
+    pairingIndex: 0,
+    winnerName: winner ?? "juza",
+    winnerSlug: winner,
+    winnerDisplayName: winner,
+    winnerAvatarUrl: null,
+    loserName: loser,
+    loserSlug: loser,
+    loserDisplayName: loser,
+    loserAvatarUrl: null,
+  };
+}
 
 // Mon-start weeks up to the week of the next rotation, mirroring the bot-resolved window: a championship
 // the Saturday before a Monday rotation, then the new set alone. The site shows two weeks, expands to all.

@@ -64,6 +64,7 @@ import {
   fetchPodEvents,
   fetchPodLeaderboard,
   fetchPodCalendar,
+  fetchPlayerPodMatches,
   fetchPodSeasonResults,
   fetchPodSetCodes,
   fetchAllPodEvents,
@@ -832,6 +833,24 @@ export function usePodSetCodes() {
   return useQuery({
     queryKey: ["pod-set-codes"],
     queryFn: fetchPodSetCodes,
+    staleTime: THIRTY_MINUTES,
+  });
+}
+
+export function usePlayerPodMatches(slug: string | undefined) {
+  return useQuery({
+    queryKey: ["player-pod-matches", slug],
+    queryFn: () => fetchPlayerPodMatches(slug!),
+    enabled: !!slug,
+    staleTime: THIRTY_MINUTES,
+  });
+}
+
+export function usePodEventsByIds(eventIds: string[]) {
+  return useQuery({
+    queryKey: ["pod-events-by-ids", [...eventIds].sort()],
+    queryFn: () => fetchPodEventsByIds(eventIds),
+    enabled: eventIds.length > 0,
     staleTime: THIRTY_MINUTES,
   });
 }

@@ -19,6 +19,7 @@ import {
 } from "./components/fantasy/fantasyEvents";
 import { preloadGuildLogos } from "./data/guild-art";
 import { startPagePreloadOnIntent } from "./lib/preload-pages";
+import { POD_HEAD_TO_HEAD_PATH } from "./data/podPageMeta";
 
 // Browser routes. The leaderboard is one section of the site, mounted at the
 // lowercase /leaderboard; set codes stay uppercase under it.
@@ -38,6 +39,8 @@ const CommunityPage = lazyPage(() => import("./pages/CommunityPage"), "Community
 const PlayerPage = lazyPage(() => import("./pages/PlayerPage"), "PlayerPage");
 const MyProfilePage = lazyPage(() => import("./pages/MyProfilePage"), "MyProfilePage");
 const PodGuidePage = lazyPage(() => import("./pages/PodGuidePage"), "PodGuidePage");
+const PodHeadToHeadListPage = lazyPage(() => import("./pages/PodHeadToHeadListPage"), "PodHeadToHeadListPage");
+const PodHeadToHeadPage = lazyPage(() => import("./pages/PodHeadToHeadPage"), "PodHeadToHeadPage");
 const HallOfFamePage = lazyPage(() => import("./pages/HallOfFamePage"), "HallOfFamePage");
 const HallOfFameSetPage = lazyPage(() => import("./pages/HallOfFameSetPage"), "HallOfFameSetPage");
 const AboutPage = lazyPage(() => import("./pages/AboutPage"), "AboutPage");
@@ -86,6 +89,8 @@ export function App() {
 
           {/* Static /pods/guide ranks above /pods/:slug; declared first for readers */}
           <Route path="/pods/guide" element={<PodGuidePage />} />
+          <Route path={POD_HEAD_TO_HEAD_PATH} element={<PodHeadToHeadListPage />} />
+          <Route path={`${POD_HEAD_TO_HEAD_PATH}/:opponent`} element={<PodHeadToHeadPage />} />
           <Route path={HALL_OF_FAME_PATH} element={<HallOfFamePage />} />
           <Route path={`${HALL_OF_FAME_PATH}/:setCode`} element={<HallOfFameSetPage />} />
           <Route path={`${HALL_OF_FAME_PATH}/:setCode/:view`} element={<HallOfFameSetPage />} />

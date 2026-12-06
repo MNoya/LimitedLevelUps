@@ -364,6 +364,22 @@ export interface PodLeaderboardRow {
   lastFinishedAt: string | null;
 }
 
+// One row of public_pod_player_matches; a side without a slug is an unlinked guest known by its name
+export interface PodPlayerMatchRow {
+  eventId: string;
+  eventTime: string;
+  round: number;
+  pairingIndex: number;
+  winnerName: string;
+  winnerSlug: string | null;
+  winnerDisplayName: string | null;
+  winnerAvatarUrl: string | null;
+  loserName: string;
+  loserSlug: string | null;
+  loserDisplayName: string | null;
+  loserAvatarUrl: string | null;
+}
+
 // View-shape composite used by the player profile page.
 export interface PlayerIdentity {
   slug: string;

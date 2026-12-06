@@ -67,6 +67,7 @@ _ALLOWED_VIEWS = {
     "public_pod_draft_events",
     "public_pod_draft_log",
     "public_pod_draft_replays",
+    "public_pod_player_matches",
     "public_pod_scoring",
     "public_recent_trophies",
     "public_self_reported_events",
@@ -195,9 +196,7 @@ async def _handle_view(request: web.Request) -> web.Response:
     if where_sql:
         sql += f" WHERE {where_sql}"
     if order:
-        col, _, direction = order.partition(".")
-        direction = direction.upper() if direction.upper() in {"ASC", "DESC"} else "ASC"
-        sql += f' ORDER BY "{col}" {direction}'
+        sql += f" ORDER BY {_order_by_sql(order)}"
     limit = request.query.get("limit")
     if limit and limit.isdigit():
         sql += f" LIMIT {int(limit)}"
@@ -211,6 +210,15 @@ async def _handle_view(request: web.Request) -> web.Response:
         rows = conn.execute(text(sql), params).mappings().all()
     body = json.dumps([dict(r) for r in rows], default=_json_default)
     return web.Response(body=body, content_type="application/json")
+
+
+def _order_by_sql(order: str) -> str:
+    terms = []
+    for term in order.split(","):
+        col, _, modifiers = term.partition(".")
+        direction = modifiers.split(".")[0].upper()
+        terms.append(f'"{col}" {direction if direction in {"ASC", "DESC"} else "ASC"}')
+    return ", ".join(terms)
 
 
 async def _handle_tracker(request: web.Request, table: str) -> web.Response:

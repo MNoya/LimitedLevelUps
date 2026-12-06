@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     def player_base_url(self) -> str:
         return f"{self.public_site_url.rstrip('/')}/player"
 
+    @property
+    def pod_head_to_head_url(self) -> str:
+        return f"{self.public_site_url.rstrip('/')}/pods/head-to-head"
+
     format_schedule_enabled: bool = True
     watch_party_enabled: bool = True
     watch_party_channel_id: int = 1007375760484470984

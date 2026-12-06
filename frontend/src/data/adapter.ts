@@ -12,6 +12,7 @@
 
 import type {
   LeaderboardRow,
+  PodPlayerMatchRow,
   PlayerDraftEvent,
   PlayerFormatBreakdown,
   SelfReportedEvent,
@@ -37,6 +38,7 @@ export const adaptFormatBreakdown = (row: SnakeRow): PlayerFormatBreakdown => {
   camel.scoreContribution = 0;
   return camel;
 };
+export const adaptPodPlayerMatch = (row: SnakeRow): PodPlayerMatchRow => camelify(row);
 export const adaptDraftEvent = (row: SnakeRow): PlayerDraftEvent => camelify(row);
 export const adaptSelfReportedEvent = (row: SnakeRow): SelfReportedEvent => {
   const camel = camelify<SelfReportedEvent>(row);

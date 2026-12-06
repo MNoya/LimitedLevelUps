@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import discord
@@ -8,6 +9,7 @@ from discord.ext import commands
 
 from bot import audit, emojis
 from bot.commands import descriptions as desc
+from bot.commands.messages import MSG_NOT_REGISTERED, MSG_PLAYER_NOT_FOUND
 from bot.database import SessionLocal
 from bot.services.active_set import resolve_board_set
 from bot.services.leaderboard_visibility import set_opt_in
@@ -52,9 +54,7 @@ class LeaderboardVisibilityView(discord.ui.View):
     async def _toggle(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         self.opted_in = not self.opted_in
-        with SessionLocal() as session:
-            set_opt_in(session, self.user_id, self.opted_in)
-            data = process_stats(session, player_name=None, viewer_discord_id=self.user_id)
+        data = await asyncio.to_thread(_toggle_and_reload, self.user_id, self.opted_in)
         audit.event("leaderboard_visibility_button", user_id=self.user_id, opt_in=self.opted_in)
         if data is not None:
             self.data = data
@@ -93,11 +93,7 @@ class Stats(commands.Cog):
                 return
             set_code = seed.code
 
-        with SessionLocal() as session:
-            if set_code is None:
-                board = resolve_board_set(session)
-                set_code = board.code if board is not None else active_set_code()
-            data = process_stats(session, player_name=player, viewer_discord_id=user_id, set_code=set_code)
+        set_code, data = await asyncio.to_thread(_load_stats, player, user_id, set_code)
 
         target = player or "self"
         logger.info(f"stats: {username} looked up {target!r} for {set_code}")
@@ -105,9 +101,9 @@ class Stats(commands.Cog):
         if data is None:
             logger.info(f"stats: not found for {target!r}")
             if player:
-                msg = f"No active player found with display name `{player}`."
+                msg = MSG_PLAYER_NOT_FOUND.format(name=player)
             else:
-                msg = "You're not on the leaderboard. Run `/join` to get started."
+                msg = MSG_NOT_REGISTERED
             await interaction.followup.send(msg, ephemeral=ephemeral)
             return
 
@@ -131,6 +127,20 @@ class Stats(commands.Cog):
             for s in reversed(ALL_SETS)
             if q in s.code.upper() or q in s.name.upper()
         ][:25]
+
+
+def _toggle_and_reload(user_id: str, opted_in: bool) -> StatsData | None:
+    with SessionLocal() as session:
+        set_opt_in(session, user_id, opted_in)
+        return process_stats(session, player_name=None, viewer_discord_id=user_id)
+
+
+def _load_stats(player: str | None, user_id: str, set_code: str | None) -> tuple[str, StatsData | None]:
+    with SessionLocal() as session:
+        if set_code is None:
+            board = resolve_board_set(session)
+            set_code = board.code if board is not None else active_set_code()
+        return set_code, process_stats(session, player_name=player, viewer_discord_id=user_id, set_code=set_code)
 
 
 async def setup(bot: commands.Bot) -> None:

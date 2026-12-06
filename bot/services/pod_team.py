@@ -10,7 +10,10 @@ standings code apply as-is; this module only decides who plays whom and which te
 """
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
+from itertools import combinations
+from typing import NamedTuple
 
 
 TEAM_A = "A"
@@ -43,6 +46,35 @@ def assign_teams(names_in_seat_order: list[str]) -> dict[str, str]:
     order when seats are unknown, which still yields two balanced alternating teams.
     """
     return {name: (TEAM_A if i % 2 == 0 else TEAM_B) for i, name in enumerate(names_in_seat_order)}
+
+
+class BalancedSeating(NamedTuple):
+    order: list[str]
+    team_a_average: float
+    team_b_average: float
+
+
+def balanced_seat_order(
+    names: list[str], ratings: dict[str, float], rng: random.Random | None = None, tolerance: float = 15.0,
+) -> BalancedSeating:
+    chooser = rng or random.Random()
+    splits = _even_splits(names, ratings)
+    best_gap = splits[0][0]
+    for gap, _, _ in splits:
+        if gap < best_gap:
+            best_gap = gap
+    close = [split for split in splits if split[0] <= best_gap + tolerance]
+    _, team_a, team_b = chooser.choice(close)
+    if chooser.random() < 0.5:
+        team_a, team_b = team_b, team_a
+    team_a = list(team_a)
+    team_b = list(team_b)
+    chooser.shuffle(team_a)
+    chooser.shuffle(team_b)
+    order = []
+    for a_name, b_name in zip(team_a, team_b):
+        order.extend((a_name, b_name))
+    return BalancedSeating(order, _average(team_a, ratings), _average(team_b, ratings))
 
 
 def team_rosters(names_in_seat_order: list[str], teams: dict[str, str]) -> tuple[list[str], list[str]]:
@@ -118,3 +150,20 @@ def _join_names(names: list[str]) -> str:
     if len(names) == 2:
         return f"{names[0]} and {names[1]}"
     return ", ".join(names[:-1]) + f", and {names[-1]}"
+
+
+def _even_splits(names: list[str], ratings: dict[str, float]) -> list[tuple[float, tuple[str, ...], tuple[str, ...]]]:
+    if len(names) < 2 or len(names) % 2:
+        raise ValueError(f"balanced teams need an even roster, got {len(names)}")
+    anchor, rest = names[0], names[1:]
+    splits = []
+    for partners in combinations(rest, len(names) // 2 - 1):
+        team_a = (anchor, *partners)
+        team_b = tuple(name for name in rest if name not in partners)
+        gap = abs(_average(team_a, ratings) - _average(team_b, ratings))
+        splits.append((gap, team_a, team_b))
+    return splits
+
+
+def _average(team, ratings: dict[str, float]) -> float:
+    return sum(ratings[name] for name in team) / len(team)

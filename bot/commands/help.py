@@ -36,6 +36,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/pod-guide", desc.POD_GUIDE),
         ("/pod-schedule", desc.POD_SCHEDULE),
         ("/report-results", desc.REPORT_RESULTS),
+        ("/head-to-head", desc.HEAD_TO_HEAD),
     ]),
 ]
 
@@ -55,6 +56,7 @@ POD_HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/report-results", desc.REPORT_RESULTS),
         ("/drop", desc.POD_DROP),
         ("/pod-standings", desc.POD_STANDINGS),
+        ("/head-to-head", desc.HEAD_TO_HEAD),
         ("/pod-review", desc.POD_REVIEW),
         ("/roles", desc.ROLES),
         ("/help", desc.HELP),

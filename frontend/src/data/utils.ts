@@ -432,6 +432,10 @@ export function leaderboardPath(setCode?: string): string {
   return setCode ? `${LEADERBOARD_BASE}/${setCode}` : LEADERBOARD_BASE;
 }
 
+export function lifetimePlayerPath(slug: string): string {
+  return `${PLAYER_BASE}/${slug}`;
+}
+
 export function playerPath(slug: string, setCode: string): string {
   return `${PLAYER_BASE}/${slug}/${setCode}`;
 }

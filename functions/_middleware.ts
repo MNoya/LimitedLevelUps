@@ -40,6 +40,10 @@ import {
   POD_DRAFTS_TITLE,
   POD_GUIDE_DESCRIPTION,
   POD_GUIDE_TITLE,
+  POD_HEAD_TO_HEAD_DESCRIPTION,
+  POD_HEAD_TO_HEAD_TITLE,
+  POD_HEAD_TO_HEAD_PATH,
+  podHeadToHeadPath,
 } from "../frontend/src/data/podPageMeta";
 import { skeletonsFor } from "../frontend/src/data/skeletons";
 import { FIRST_WRAPPED_YEAR, WRAPPED_YEAR } from "../frontend/src/data/wrapped";
@@ -463,6 +467,8 @@ const matchesAppRoute = (segments: string[]): boolean => {
     "/player/:slug/:setCode/collection",
     "/player/:slug/:setCode/breakdown",
     "/pods/guide",
+    "/pods/head-to-head",
+    "/pods/head-to-head/:opponent",
     "/pods",
     "/pods/:board/data",
     "/pods/:board/data/:card",
@@ -625,6 +631,10 @@ const podsRoute = async (
   }
   if (rest.length === 1 && first.toLowerCase() === "guide") {
     return resolved(podCrawlMeta(POD_GUIDE_TITLE, POD_GUIDE_DESCRIPTION), "/pods/guide");
+  }
+  if (first.toLowerCase() === "head-to-head" && rest.length <= 2) {
+    const path = second ? podHeadToHeadPath(second.toLowerCase()) : POD_HEAD_TO_HEAD_PATH;
+    return resolved(podCrawlMeta(POD_HEAD_TO_HEAD_TITLE, POD_HEAD_TO_HEAD_DESCRIPTION), path);
   }
   return podSlugRoute(first, rest.slice(1));
 };

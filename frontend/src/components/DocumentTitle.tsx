@@ -9,6 +9,7 @@ import { skeletonsFor } from "../data/skeletons";
 import { TROPHY_GAME_TITLE, WHEEL_GAME_TITLE } from "../data/draftGames";
 import { ACTIVE_SET_CODE, SITE_NAME, TITLE_SEPARATOR } from "../data/constants";
 import { proPlayTabLabel } from "./fantasy/eventLabels";
+import { POD_HEAD_TO_HEAD_TITLE } from "../data/podPageMeta";
 import { WRAPPED_YEAR } from "../data/wrapped";
 import FANTASY_EVENTS from "../../../fantasy_events.json";
 
@@ -156,6 +157,9 @@ const resolvePageTitle = (
   if (section === "pods") {
     if (rest[0] === "guide") {
       return "Pod Guide";
+    }
+    if (rest[0] === "head-to-head") {
+      return POD_HEAD_TO_HEAD_TITLE;
     }
     if (rest[0] && rest[1] === "data") {
       return `${cardDataLabel(rest[0].toUpperCase())} Cube Card Data`;

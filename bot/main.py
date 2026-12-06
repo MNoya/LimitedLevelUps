@@ -54,6 +54,7 @@ from bot.commands.set_awards import setup as setup_set_awards
 from bot.commands.signout import setup as setup_signout
 from bot.commands.signup import setup as setup_signup
 from bot.commands.stats import setup as setup_stats
+from bot.commands.head_to_head import setup as setup_head_to_head
 from bot.commands.trophy import setup as setup_trophy
 from bot.config import settings
 from bot.services.card_stats import refresh_live_card_stats_if_configured
@@ -292,6 +293,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         await setup_delete_account(bot)
         await setup_leaderboard(bot)
         await setup_stats(bot)
+        await setup_head_to_head(bot)
         await setup_trophy(bot)
         await setup_save_resource(bot)
         await setup_guide(bot)

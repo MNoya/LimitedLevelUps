@@ -10,6 +10,7 @@ import {
   adaptDraftEvent,
   adaptFormatBreakdown,
   adaptLeaderboardRow,
+  adaptPodPlayerMatch,
   adaptSelfReportedEvent,
   adaptSet,
 } from "./adapter";
@@ -60,6 +61,7 @@ import type {
   PodEventReplayRow,
   PodEventSummary,
   PodLeaderboardRow,
+  PodPlayerMatchRow,
   PodSeasonResultRow,
   PodCalendarDayRow,
   PodSetCode,
@@ -237,6 +239,20 @@ export async function fetchCubeSeasons(): Promise<CubeSeason[]> {
       players: (r.players as number) ?? 0,
     };
   });
+}
+
+export async function fetchPlayerPodMatches(slug: string): Promise<PodPlayerMatchRow[]> {
+  const rows = await pagedRows<Record<string, unknown>>((from, to) =>
+    client()
+      .from("public_pod_player_matches")
+      .select("*")
+      .or(`winner_slug.eq.${slug},loser_slug.eq.${slug}`)
+      .order("event_id")
+      .order("round")
+      .order("pairing_index")
+      .range(from, to),
+  );
+  return rows.map(adaptPodPlayerMatch);
 }
 
 export async function fetchPodCalendar(): Promise<PodCalendarDayRow[]> {

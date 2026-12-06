@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 BYE_SCORE = "bye"
 BYE_NAME = "(bye)"
+SKIPPED_SENTINEL = "(skipped)"
 
 _MIN_PCT = 1.0 / 3.0  # MTR floor for OMW% / OGW% per-opponent terms
 _BYE_GAMES = (2, 0)

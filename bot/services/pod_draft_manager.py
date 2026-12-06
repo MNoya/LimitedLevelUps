@@ -81,6 +81,8 @@ from bot.services.pod_table_trim import Seat, seats_to_remove
 from bot.services import pod_disconnect
 from bot.services import pod_self_destruct
 from bot.services import pod_event_settings
+from bot.services import pod_team
+from bot.services.pod_elo import lobby_ratings_sync
 from bot.services import pod_format
 from bot.services.pod_format import settings_notice_markers
 from bot.services.ping_roles import grant_mock_draft_role
@@ -2890,7 +2892,7 @@ class PodDraftManager:
         the updateUser-rename paths so a name set after connect can't leave the seating one player behind."""
         if self.seating_mode != "leaderboard":
             return
-        if self.owner_claimed:
+        if self.owner_claimed and self.pairing_mode != "team":
             asyncio.create_task(self._apply_leaderboard_seating())
         notify_seeding_change(self.bot, self.event_id)
 
@@ -3473,30 +3475,46 @@ class PodDraftManager:
         from the present lobby; random asserts the shuffle flag; manual is driven by the Seat Order
         button + the pre-startDraft re-assert, so nothing is pushed here. Pre-draft only.
 
-        Random under team mode is the exception: Draftmancer's own start-time shuffle would hide the
-        final order until after startDraft, but team assignment needs it at the start — so the bot
-        shuffles and pushes the order itself."""
+        A Team Draft not arranged by hand pushes a rating-balanced order with Draftmancer's own shuffle off,
+        since seat parity is the team split and a start-time shuffle would throw it away."""
         if not self.sio.connected or self.drafting or self.draft_complete:
+            return
+        if self.pairing_mode == "team" and self.seating_mode != "manual":
+            await self._apply_balanced_team_seating()
             return
         if self.seating_mode == "leaderboard":
             await self._apply_leaderboard_seating()
         elif self.seating_mode == "random":
-            if self.pairing_mode == "team":
-                await self._apply_shuffled_seating()
-                return
             try:
                 await self.sio.emit("setRandomizeSeatingOrder", True)
             except Exception:
                 log.exception(f"[SEATING] randomize_emit_failed event={self.event_id}")
 
-    async def _apply_shuffled_seating(self) -> None:
+    async def _apply_balanced_team_seating(self) -> None:
         names = [u.get("userName") for u in self.player_session_users() if u.get("userID")]
         if len(names) < 2:
             return
-        random.shuffle(names)
+        if len(names) % 2:
+            random.shuffle(names)
+        else:
+            names = await self._rating_balanced_order(names)
         err = await self.set_seating_order(names)
         if err is not None:
             log.info(f"[SEATING] shuffle_skipped event={self.event_id} reason={err!r}")
+
+    async def _rating_balanced_order(self, names: list[str]) -> list[str]:
+        try:
+            ratings = await asyncio.to_thread(lobby_ratings_sync, names)
+        except Exception:
+            log.exception(f"[SEATING] team_balance_failed event={self.event_id}")
+            random.shuffle(names)
+            return names
+        seating = pod_team.balanced_seat_order(names, ratings)
+        log.info(
+            f"[SEATING] team_balanced event={self.event_id} "
+            f"averages={seating.team_a_average:.0f}/{seating.team_b_average:.0f} order={seating.order}"
+        )
+        return seating.order
 
     async def _apply_leaderboard_seating(self) -> None:
         """Compute the seeded ring from the present lobby and emit setSeating. Idempotent: skips the
@@ -3529,29 +3547,18 @@ class PodDraftManager:
         log.info(f"[SEATING] leaderboard_applied event={self.event_id} order={ordered_names}")
 
     async def _reapply_seating_if_set(self) -> None:
-        """Re-assert seating right before startDraft so late joins/leaves can't leave a stale order in
-        place. Leaderboard recomputes from the final roster; random re-asserts the shuffle (or, under
-        team mode, reshuffles and pushes the final roster); manual re-emits the organizer's frozen
-        order. A team pod whose manual order was never set pushes the lobby order, so the seating is
-        always known at startDraft. Best-effort: skipped (logged) on lobby mismatch."""
+        """Re-assert seating right before startDraft so late joins/leaves can't leave a stale order in place.
+        A Team Draft balances the final roster by rating unless an organizer arranged the seats by hand."""
         if self.seating_mode in ("leaderboard", "random"):
             await self.apply_seating_mode()
             return
         if not self.desired_seating:
             if self.pairing_mode == "team":
-                await self._push_lobby_order_seating()
+                await self._apply_balanced_team_seating()
             return
         err = await self.set_seating_order(self.desired_seating)
         if err is not None:
             log.info(f"[SEATING] reapply_skipped event={self.event_id} reason={err!r}")
-
-    async def _push_lobby_order_seating(self) -> None:
-        names = [u.get("userName") for u in self.player_session_users() if u.get("userID")]
-        if len(names) < 2:
-            return
-        err = await self.set_seating_order(names)
-        if err is not None:
-            log.info(f"[SEATING] lobby_order_push_skipped event={self.event_id} reason={err!r}")
 
     async def _emit_with_ack(self, event: str, *args, timeout_s: float = 5.0):
         """Emit a socket.io event and wait for the server's ack callback."""

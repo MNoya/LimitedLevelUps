@@ -67,6 +67,7 @@ export const fetchPodEventReplays = impl.fetchPodEventReplays;
 export const fetchPodLeaderboard = impl.fetchPodLeaderboard;
 export const fetchPodSetCodes = impl.fetchPodSetCodes;
 export const fetchPodCalendar = impl.fetchPodCalendar;
+export const fetchPlayerPodMatches = impl.fetchPlayerPodMatches;
 export const fetchP0P1Cards = impl.fetchP0P1Cards;
 export const fetchP0P1Picks = impl.fetchP0P1Picks;
 export {

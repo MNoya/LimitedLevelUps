@@ -117,7 +117,7 @@ from bot.services.pod_drafts import (
     submit_deck_dm_for_participant,
     upsert_dm_message,
 )
-from bot.services.pod_swiss import BYE_NAME, BYE_SCORE, MatchOutcome, Player
+from bot.services.pod_swiss import BYE_NAME, BYE_SCORE, SKIPPED_SENTINEL, MatchOutcome, Player
 
 
 if TYPE_CHECKING:
@@ -128,7 +128,6 @@ log = logging.getLogger(__name__)
 
 SELECT_CUSTOM_PREFIX = "podmatchresult"
 MAX_MATCHES_PER_ROUND = 5  # Discord caps ActionRows at 5; supports pods up to 10 players
-SKIPPED_SENTINEL = "(skipped)"  # winner_name value for "Not played" matches
 CLEAR_SENTINEL = "(clear)"  # transient value from the dropdown; commits NULL winner/score
 RESULT_KEEP = "(keep)"  # reorganize-editor value: leave the recorded result untouched
 
