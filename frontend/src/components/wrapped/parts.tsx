@@ -5,10 +5,14 @@ import { CLEAN_TROPHY_SPRITE, PixelFrame, SpriteStrip } from "../draftGames/trop
 export function Stage({ title, roomy = false, children }: { title: ReactNode; roomy?: boolean; children: ReactNode }) {
   return (
     <div className="flex-1 flex flex-col items-center text-center">
-      <div className="flex-[0.7]" />
+      <div className="flex-[0.7] lg:flex-[0.3]" />
       <div className="flex flex-col items-center">{title}</div>
       <div className="flex-[0.8]" />
-      <div className={`w-full max-w-[560px] flex flex-col ${roomy ? "gap-10" : "gap-4"}`}>{children}</div>
+      <div
+        className={`w-full max-w-[560px] lg:max-w-[min(560px,64vh)] flex flex-col ${roomy ? "gap-10 lg:gap-[clamp(16px,4.4vh,40px)]" : "gap-4"}`}
+      >
+        {children}
+      </div>
       <div className="flex-[2]" />
     </div>
   );

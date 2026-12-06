@@ -28,7 +28,7 @@ export function HeroTitle({
     <>
       {eyebrow && <TitleEyebrow>{eyebrow}</TitleEyebrow>}
       <span className={`w-pop flex justify-center gap-3 ${inline ? "items-baseline" : "items-end"}`} style={delay(150)}>
-        <span className="relative font-display leading-[0.85] text-[72px] lg:text-[110px]" style={{ color }}>
+        <span className="relative font-display leading-[0.85] text-[72px] lg:text-[length:clamp(72px,12.2vh,110px)]" style={{ color }}>
           {lead && <span className="absolute right-full bottom-0 mr-3 w-max">{lead}</span>}
           {value}
         </span>
@@ -48,7 +48,7 @@ export function TitleEyebrow({ children }: { children: ReactNode }) {
 export function TitleLabel({ children }: { children: ReactNode }) {
   return (
     <span
-      className="w-rise font-display uppercase tracking-[0.06em] leading-[0.9] text-[32px] lg:text-[44px] text-[var(--w-num)]/85"
+      className="w-rise font-display uppercase tracking-[0.06em] leading-[0.9] text-[32px] lg:text-[length:clamp(32px,4.9vh,44px)] text-[var(--w-num)]/85"
       style={delay(350)}
     >
       {children}
