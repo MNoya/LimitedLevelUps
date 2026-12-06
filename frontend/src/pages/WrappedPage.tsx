@@ -49,6 +49,7 @@ import { LabBar, LabProvider, WRAPPED_BACKDROP, WRAPPED_VARS, useLab, useLabStat
 
 export function WrappedPage() {
   const { year, slide } = useParams();
+  const { search } = useLocation();
   useNoScrollbarGutter();
   const lab = useLabState();
   const wideScreen = useWideFrame();
@@ -57,7 +58,7 @@ export function WrappedPage() {
     return <PhoneFrame onExit={togglePhoneView} />;
   }
   if (!year || !/^\d{4}$/.test(year)) {
-    return <Navigate to={`/wrapped/${WRAPPED_YEAR}`} replace />;
+    return <Navigate to={{ pathname: `/wrapped/${WRAPPED_YEAR}`, search }} replace />;
   }
   return (
     <LabProvider lab={lab}>
