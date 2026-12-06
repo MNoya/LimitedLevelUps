@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { SortHeaderButton } from "./SortHeader";
 import { AAvatar, Trophy, fmtPts } from "./Brand";
@@ -10,6 +11,7 @@ import { cn } from "../lib/utils";
 import { isPlainClick } from "../lib/plain-click";
 import { useOwnRowPin, type PinMode } from "../lib/use-own-row-pin";
 import { PinnedOwnRow } from "./PinnedOwnRow";
+import { playerNameMatch } from "../data/leaderboardSearch";
 
 // Shared table powering the set leaderboard and the per-archetype board, on
 // both desktop and mobile. Owns the expanded-row state internally; expanded
@@ -67,10 +69,7 @@ const SORT_VALUE: Record<SortKey, (r: LeaderboardTableRow) => number> = {
   boxes: (r) => r.boxes ?? 0,
 };
 
-export function sortRows<T extends LeaderboardTableRow>(
-  rows: T[],
-  { key, dir }: SortState,
-): T[] {
+export function sortRows<T extends LeaderboardTableRow>(rows: T[], { key, dir }: SortState): T[] {
   const get = SORT_VALUE[key];
   const sign = dir === "desc" ? -1 : 1;
   return [...rows].sort((a, b) => {
@@ -110,6 +109,9 @@ export function LeaderboardTable<T extends LeaderboardTableRow>({
   loading = false,
   error,
   emptyMessage,
+  emptyTitle,
+  nameQuery = "",
+  playerSearch,
   renderExpanded,
   /** When false, the caller renders LeaderboardColumnHeader separately (e.g. inside a
    *  page-level sticky chrome). Defaults to true so the table is self-contained. */
@@ -128,6 +130,10 @@ export function LeaderboardTable<T extends LeaderboardTableRow>({
   loading?: boolean;
   error?: Error | null;
   emptyMessage?: React.ReactNode;
+  emptyTitle?: string;
+  playerSearch?: PlayerSearch;
+  /** Player search text; the matching part of each name is highlighted. */
+  nameQuery?: string;
   renderExpanded?: (row: T) => React.ReactNode;
   showHeader?: boolean;
   mode?: BoardMode;
@@ -160,13 +166,25 @@ export function LeaderboardTable<T extends LeaderboardTableRow>({
 
   if (error) return <ErrorState error={error} compact={isMobile} />;
   if (loading) return <LoadingRows variant={variant} />;
-  if (!rows || rows.length === 0) return <EmptyState>{emptyMessage}</EmptyState>;
+  const header = showHeader && (
+    <LeaderboardColumnHeader variant={variant} mode={mode} sort={sort} onSort={onSort} playerSearch={playerSearch} />
+  );
+  if (!rows || rows.length === 0) {
+    const emptyState = <EmptyState title={emptyTitle}>{emptyMessage}</EmptyState>;
+    if (playerSearch?.query) {
+      return (
+        <div>
+          {header}
+          {emptyState}
+        </div>
+      );
+    }
+    return emptyState;
+  }
 
   return (
     <div>
-      {showHeader && (
-        <LeaderboardColumnHeader variant={variant} mode={mode} sort={sort} onSort={onSort} />
-      )}
+      {header}
       <div className={cn("flex flex-col", isMobile ? "gap-0" : "gap-[1px]")}>
         <FloatingOwnRow
           row={highlightSlug ? rows.find((r) => r.slug === highlightSlug) : undefined}
@@ -200,6 +218,7 @@ export function LeaderboardTable<T extends LeaderboardTableRow>({
                 <MobileRow
                   row={r}
                   mode={mode}
+                  nameQuery={nameQuery}
                   href={href}
                   onToggle={expandable ? () => setOpenSlug(open ? null : r.slug) : undefined}
                 />
@@ -207,6 +226,7 @@ export function LeaderboardTable<T extends LeaderboardTableRow>({
                 <DesktopRow
                   row={r}
                   mode={mode}
+                  nameQuery={nameQuery}
                   href={href}
                   onToggle={expandable ? () => setOpenSlug(open ? null : r.slug) : undefined}
                 />
@@ -219,9 +239,7 @@ export function LeaderboardTable<T extends LeaderboardTableRow>({
                   )}
                   aria-hidden={!open}
                 >
-                  <div className="overflow-hidden">
-                    {renderedSlug === r.slug && renderExpanded(r)}
-                  </div>
+                  <div className="overflow-hidden">{renderedSlug === r.slug && renderExpanded(r)}</div>
                 </div>
               )}
             </div>
@@ -271,17 +289,32 @@ function FloatingOwnRow({
 // Exported so pages that want to put it inside their own sticky chrome (mobile
 // leaderboard) can render it themselves and pass `showHeader={false}` to the table.
 
+export interface PlayerSearch {
+  query: string;
+  onChange: (next: string) => void;
+}
+
 export function LeaderboardColumnHeader({
   variant,
   mode = "points",
   sort,
   onSort,
+  playerSearch,
 }: {
   variant: "desktop" | "mobile";
   mode?: BoardMode;
   sort?: SortState;
   onSort?: (key: SortKey) => void;
+  playerSearch?: PlayerSearch;
 }) {
+  const playerHeader = playerSearch ? (
+    <PlayerHeaderSearch
+      search={playerSearch}
+      cellPadding={variant === "mobile" ? "-my-1.5 py-1.5" : "-my-2.5 py-2.5"}
+    />
+  ) : (
+    <span>PLAYER</span>
+  );
   if (variant === "mobile") {
     return (
       <div
@@ -289,12 +322,10 @@ export function LeaderboardColumnHeader({
         style={{ gridTemplateColumns: COLS_MOBILE[mode] }}
       >
         <span className="text-center">#</span>
-        <span>PLAYER</span>
+        {playerHeader}
         {mode === "lcq" && <SortHeader label="$" sortKey="earnings" sort={sort} onSort={onSort} />}
         <SortHeader label="TR" sortKey="trophies" sort={sort} onSort={onSort} />
-        {(mode === "points" || mode === "lcq") && (
-          <ScoringSortHeader label="PTS" sort={sort} onSort={onSort} />
-        )}
+        {(mode === "points" || mode === "lcq") && <ScoringSortHeader label="PTS" sort={sort} onSort={onSort} />}
         {mode === "pod" && (
           <>
             <SortHeader label="RECORD" sortKey="record" sort={sort} onSort={onSort} />
@@ -312,11 +343,14 @@ export function LeaderboardColumnHeader({
   }
   return (
     <div
-      className="grid gap-x-5 py-2.5 pl-2 pr-5 font-display text-[11px] tracking-[0.2em] text-muted"
+      className={cn(
+        "grid gap-x-5 py-2.5 pl-2 pr-5 font-display text-[11px] tracking-[0.2em] text-muted",
+        "xl:text-[13px] xl:leading-[13px] xl:tracking-[0.14em]",
+      )}
       style={{ gridTemplateColumns: COLS_DESKTOP[mode] }}
     >
       <span className="text-center">RANK</span>
-      <span>PLAYER</span>
+      {playerHeader}
       {mode === "lcq" && <SortHeader label="$" sortKey="earnings" sort={sort} onSort={onSort} />}
       <SortHeader label="TROPHIES" sortKey="trophies" sort={sort} onSort={onSort} />
       <SortHeader label="EVENTS" sortKey="events" sort={sort} onSort={onSort} />
@@ -326,6 +360,82 @@ export function LeaderboardColumnHeader({
         <ScoringSortHeader label="POINTS" sort={sort} onSort={onSort} />
       )}
       {mode === "direct" && <SortHeader label="BOXES" sortKey="boxes" sort={sort} onSort={onSort} />}
+    </div>
+  );
+}
+
+function PlayerHeaderSearch({ search, cellPadding }: { search: PlayerSearch; cellPadding: string }) {
+  const [open, setOpen] = useState(search.query !== "");
+  const [text, setText] = useState(search.query);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setText(search.query);
+    if (search.query !== "") {
+      setOpen(true);
+    }
+  }, [search.query]);
+
+  const update = (next: string) => {
+    setText(next);
+    search.onChange(next);
+  };
+  const close = () => {
+    update("");
+    setOpen(false);
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(true);
+          requestAnimationFrame(() => inputRef.current?.focus());
+        }}
+        aria-label="Search players"
+        className={cn(
+          "group/search flex w-full items-center gap-1.5 text-left cursor-pointer tracking-[inherit]",
+          "hover:text-green transition-colors",
+          cellPadding,
+        )}
+      >
+        PLAYER
+        <Search size={13} strokeWidth={2.5} />
+      </button>
+    );
+  }
+  return (
+    <div className="flex items-center gap-1.5 min-w-0 -my-1">
+      <Search size={13} strokeWidth={2.5} className="shrink-0 text-green" />
+      <input
+        ref={inputRef}
+        type="search"
+        value={text}
+        onChange={(e) => update(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            close();
+          }
+        }}
+        placeholder="SEARCH PLAYERS"
+        aria-label="Search players"
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        className={cn(
+          "min-w-0 flex-1 bg-transparent border-0 p-0 outline-none font-display text-[14px] leading-none",
+          "tracking-[0.12em] text-text placeholder:text-muted [&::-webkit-search-cancel-button]:hidden",
+        )}
+      />
+      <button
+        type="button"
+        onClick={close}
+        aria-label="Clear search"
+        className="shrink-0 flex h-5 w-5 items-center justify-center cursor-pointer text-green"
+      >
+        <X size={14} strokeWidth={2.5} />
+      </button>
     </div>
   );
 }
@@ -389,11 +499,13 @@ const EmptyStat = () => <span className="font-num text-right text-[13px] text-di
 function DesktopRow({
   row,
   mode,
+  nameQuery = "",
   onToggle,
   href,
 }: {
   row: LeaderboardTableRow;
   mode: BoardMode;
+  nameQuery?: string;
   onToggle?: () => void;
   href?: string | null;
 }) {
@@ -402,7 +514,7 @@ function DesktopRow({
   const body = (
     <>
       <span className="font-num text-[13px] text-muted text-center">{rankLabel(row.rank)}</span>
-      <PlayerCell row={row} avatarSize={30} nameSize={18} linked={rowLinked} />
+      <PlayerCell row={row} avatarSize={30} nameSize={18} linked={rowLinked} nameQuery={nameQuery} />
       {mode === "lcq" && <EarningsCell earnings={row.earnings ?? 0} />}
       <TrophyCell trophies={row.trophies} compact={false} large={mode === "pod"} />
       {row.events > 0 ? (
@@ -441,11 +553,13 @@ function DesktopRow({
 function MobileRow({
   row,
   mode,
+  nameQuery = "",
   onToggle,
   href,
 }: {
   row: LeaderboardTableRow;
   mode: BoardMode;
+  nameQuery?: string;
   onToggle?: () => void;
   href?: string | null;
 }) {
@@ -454,7 +568,7 @@ function MobileRow({
   const body = (
     <>
       <span className="font-num text-[12px] text-muted text-center">{rankLabel(row.rank)}</span>
-      <PlayerCell row={row} avatarSize={26} nameSize={17} linked={rowLinked} />
+      <PlayerCell row={row} avatarSize={26} nameSize={17} linked={rowLinked} nameQuery={nameQuery} />
       {mode === "lcq" && <EarningsCell earnings={row.earnings ?? 0} compact />}
       <TrophyCell trophies={row.trophies} compact large={mode === "pod"} />
       {(mode === "points" || mode === "lcq") &&
@@ -543,12 +657,16 @@ function PlayerCell({
   avatarSize,
   nameSize,
   linked = false,
+  nameQuery = "",
 }: {
   row: LeaderboardTableRow;
   avatarSize: number;
   nameSize: number;
   linked?: boolean;
+  nameQuery?: string;
 }) {
+  const name = row.displayName.toUpperCase();
+  const match = playerNameMatch(name, nameQuery);
   return (
     <div className="flex items-center gap-2.5 min-w-0">
       <AAvatar displayName={row.displayName} avatarUrl={row.avatarUrl} size={avatarSize} />
@@ -559,7 +677,15 @@ function PlayerCell({
         )}
         style={{ fontSize: nameSize }}
       >
-        {row.displayName.toUpperCase()}
+        {match ? (
+          <>
+            {name.slice(0, match.start)}
+            <mark className="bg-transparent text-green">{name.slice(match.start, match.end)}</mark>
+            {name.slice(match.end)}
+          </>
+        ) : (
+          name
+        )}
       </div>
     </div>
   );
@@ -575,24 +701,13 @@ export function TrophyCell({
   large?: boolean;
 }) {
   const iconSize = compact ? 15 : 18;
-  const textSize = compact
-    ? large
-      ? "text-[18px]"
-      : "text-[15px]"
-    : "text-[18px]";
+  const textSize = compact ? (large ? "text-[18px]" : "text-[15px]") : "text-[18px]";
   return (
-    <div
-      className={cn(
-        "text-right flex items-center justify-end",
-        compact ? "gap-1" : "gap-1.5",
-      )}
-    >
+    <div className={cn("text-right flex items-center justify-end", compact ? "gap-1" : "gap-1.5")}>
       {trophies > 0 ? (
         <>
           <Trophy size={iconSize} color="#ffc63a" />
-          <span className={cn("font-display tracking-[0.02em] tabular-nums leading-none", textSize)}>
-            {trophies}
-          </span>
+          <span className={cn("font-display tracking-[0.02em] tabular-nums leading-none", textSize)}>{trophies}</span>
         </>
       ) : (
         <span className={cn("font-display text-dim tabular-nums leading-none", textSize)}>—</span>
@@ -664,10 +779,7 @@ function LoadingRows({ variant }: { variant: "desktop" | "mobile" }) {
           style={{ gridTemplateColumns: "32px 1fr 60px" }}
         >
           <div className="h-8 bg-surface2" />
-          <div
-            className="h-3.5 bg-surface2 animate-pulse"
-            style={{ width: `${50 + i * 8}%` }}
-          />
+          <div className="h-3.5 bg-surface2 animate-pulse" style={{ width: `${50 + i * 8}%` }} />
           <div className="h-3.5 bg-surface2" />
         </div>
       ))}
@@ -675,11 +787,11 @@ function LoadingRows({ variant }: { variant: "desktop" | "mobile" }) {
   );
 }
 
-function EmptyState({ children }: { children?: React.ReactNode }) {
+function EmptyState({ title = "NO EVENTS YET", children }: { title?: string; children?: React.ReactNode }) {
   return (
     <div className="p-10 text-center">
-      <div className="font-display text-[22px] tracking-[0.04em] text-text">NO EVENTS YET</div>
-      <div className="font-mono text-[11px] text-muted mt-2">
+      <div className="font-display text-[22px] tracking-[0.04em] text-text">{title}</div>
+      <div className="font-mono text-[12px] text-muted mt-2">
         {children ?? "NO PLAYER DATA FOR THIS SET / FILTER YET. CHECK BACK SOON."}
       </div>
     </div>

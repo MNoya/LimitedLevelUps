@@ -104,6 +104,7 @@ import type {
   TrophyLeaderboardRow,
 } from "../types/leaderboard";
 import type { LeaderboardTableRow } from "../components/LeaderboardTable";
+import { filterRowsByPlayer, normalizePlayerQuery } from "../data/leaderboardSearch";
 
 // ─── Page entry ────────────────────────────────────────────────────────────
 
@@ -215,6 +216,21 @@ export function LeaderboardPage() {
   const rawSort = readSortFromParams(searchParams);
   const sort: SortState = boardMode === "direct" && rawSort.key === "score" ? effectiveDefaultSort : rawSort;
   const rows = useMemo(() => (baseRows ? sortRows(baseRows, sort) : baseRows), [baseRows, sort.key, sort.dir]);
+  const playerQuery = searchParams.get("q") ?? "";
+  const onPlayerQuery = (next: string) => {
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (normalizePlayerQuery(next) === "") {
+          params.delete("q");
+        } else {
+          params.set("q", next);
+        }
+        return params;
+      },
+      { replace: true },
+    );
+  };
 
   const onSort = (key: SortKey) => {
     setSearchParams((prev) => {
@@ -279,6 +295,8 @@ export function LeaderboardPage() {
       sort={sort}
       onSort={onSort}
       mySlug={mySlug ?? undefined}
+      playerQuery={playerQuery}
+      onPlayerQuery={onPlayerQuery}
     />
   ) : (
     <Desktop
@@ -297,6 +315,8 @@ export function LeaderboardPage() {
       sort={sort}
       onSort={onSort}
       mySlug={mySlug ?? undefined}
+      playerQuery={playerQuery}
+      onPlayerQuery={onPlayerQuery}
     />
   );
 }
@@ -430,6 +450,8 @@ function Desktop({
   sort,
   onSort,
   mySlug,
+  playerQuery,
+  onPlayerQuery,
 }: {
   activeSet: string;
   sets: SetSummary[] | undefined;
@@ -446,8 +468,11 @@ function Desktop({
   sort: SortState;
   onSort: (key: SortKey) => void;
   mySlug?: string;
+  playerQuery: string;
+  onPlayerQuery: (next: string) => void;
 }) {
   const { prefetchSet, prefetchPlayer } = usePrefetchers();
+  const visibleRows = useMemo(() => filterRowsByPlayer(rows, playerQuery), [rows, playerQuery]);
   return (
     <div className="bg-bg text-text min-h-screen flex flex-col page-fade">
       <AppHeader subtitle="LEADERBOARD" />
@@ -466,10 +491,14 @@ function Desktop({
 
       <div className="pl-5 pr-8 grid gap-6 lg:grid-cols-[1fr_320px]">
         <LeaderboardTable
-          rows={rows}
+          rows={visibleRows}
           variant="desktop"
+          playerSearch={{ query: playerQuery, onChange: onPlayerQuery }}
           loading={isLoading}
           error={error}
+          nameQuery={playerQuery}
+          emptyTitle={playerQuery ? "NO PLAYERS FOUND" : undefined}
+          emptyMessage={playerQuery ? noPlayerMatchMessage(playerQuery) : undefined}
           mode={boardModeFor(filters.format)}
           sort={sort}
           onSort={onSort}
@@ -762,6 +791,8 @@ function Mobile({
   sort,
   onSort,
   mySlug,
+  playerQuery,
+  onPlayerQuery,
 }: {
   activeSet: string;
   sets: SetSummary[] | undefined;
@@ -774,11 +805,14 @@ function Mobile({
   filters: FilterRowProps;
   colorsMode: boolean;
   mySlug?: string;
+  playerQuery: string;
+  onPlayerQuery: (next: string) => void;
   searchParams: URLSearchParams;
   sort: SortState;
   onSort: (key: SortKey) => void;
 }) {
   const { prefetchPlayer } = usePrefetchers();
+  const visibleRows = useMemo(() => filterRowsByPlayer(rows, playerQuery), [rows, playerQuery]);
   const baseSet = baseSetCode(activeSet);
   const setMeta = sets?.find((s) => s.code === baseSet);
   const updated = setMeta?.lastRefreshedAt ? lastUpdated(setMeta.lastRefreshedAt) : null;
@@ -859,14 +893,23 @@ function Mobile({
         />
         {/* Column header is part of the sticky chrome so it stays pinned with the
             rest of the page chrome as rows scroll under it. */}
-        <LeaderboardColumnHeader variant="mobile" mode={boardModeFor(filters.format)} sort={sort} onSort={onSort} />
+        <LeaderboardColumnHeader
+          variant="mobile"
+          mode={boardModeFor(filters.format)}
+          sort={sort}
+          onSort={onSort}
+          playerSearch={{ query: playerQuery, onChange: onPlayerQuery }}
+        />
       </div>
 
       <LeaderboardTable
-        rows={rows}
+        rows={visibleRows}
         variant="mobile"
         loading={isLoading}
         error={error}
+        nameQuery={playerQuery}
+        emptyTitle={playerQuery ? "NO PLAYERS FOUND" : undefined}
+        emptyMessage={playerQuery ? noPlayerMatchMessage(playerQuery) : undefined}
         showHeader={false}
         mode={boardModeFor(filters.format)}
         onRowPrefetch={(r) => prefetchPlayer(r.slug, activeSet)}
@@ -1397,6 +1440,9 @@ const setBoardHref = (
     search: searchParams.toString(),
   };
 };
+
+const noPlayerMatchMessage = (query: string) =>
+  `NO PLAYER NAME CONTAINS "${normalizePlayerQuery(query).toUpperCase()}"`;
 
 const boardHref = (code: string, searchParams: URLSearchParams): To => ({
   pathname: leaderboardPath(code),

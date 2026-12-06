@@ -441,5 +441,6 @@ export function profileSearch(params: URLSearchParams | undefined): string {
   const search = new URLSearchParams(params);
   search.delete("sort");
   search.delete("dir");
+  search.delete("q");
   return search.toString();
 }
