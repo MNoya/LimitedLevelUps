@@ -19,6 +19,7 @@ import {
   type Archetype,
 } from "../data/podArchetypes";
 import { eventSeason } from "./PodRecentTrophies";
+import { inSeasonScope, type SeasonScope } from "../data/podSeasons";
 import type { SetSummary } from "../types/leaderboard";
 
 const pct = (n: number | null) => (n == null ? "—" : `${(n * 100).toFixed(1)}%`);
@@ -32,11 +33,11 @@ type ArchSortDir = "asc" | "desc";
 
 export function ArchetypePanel({
   setCode,
-  season,
+  seasons,
   sets,
 }: {
   setCode: string;
-  season: string | null;
+  seasons: SeasonScope;
   sets: SetSummary[] | undefined;
 }) {
   const { data, isPending } = usePodArchetypes(setCode);
@@ -44,14 +45,14 @@ export function ArchetypePanel({
   const { data: results } = usePodSetResults(setCode);
 
   const trophiesByKey = useMemo(() => {
-    const inSeason = (events ?? []).filter((e) => season == null || eventSeason(e, sets) === season);
+    const inSeason = (events ?? []).filter((e) => inSeasonScope(seasons, eventSeason(e, sets)));
     return trophyPairCounts(podTrophyFinishes(inSeason, results ?? []));
-  }, [events, results, season, sets]);
+  }, [events, results, seasons, sets]);
 
   const archetypes = useMemo(() => {
-    const scoped = season == null ? (data ?? []) : (data ?? []).filter((r) => r.season === season);
+    const scoped = (data ?? []).filter((r) => inSeasonScope(seasons, r.season));
     return aggregateArchetypes(scoped.map(gameTally));
-  }, [data, season]);
+  }, [data, seasons]);
 
   return <TopColorsCard archetypes={archetypes} trophiesByKey={trophiesByKey} loading={isPending} />;
 }

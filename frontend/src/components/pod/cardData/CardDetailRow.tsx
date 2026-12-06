@@ -4,6 +4,7 @@ import { Trophy } from "../../Brand";
 import { Record } from "../../Record";
 import { cn } from "../../../lib/utils";
 import type { PodCard } from "../../../data/podCards";
+import type { SeasonScope } from "../../../data/podSeasons";
 import {
   CardColorPairs,
   CardDeckList,
@@ -21,7 +22,7 @@ export function CardDetailRow({
   card,
   imageSources,
   artSources,
-  season,
+  seasons,
   search,
   colSpan,
   mobile = false,
@@ -30,12 +31,12 @@ export function CardDetailRow({
   card: PodCard;
   imageSources: string[];
   artSources: string[];
-  season: string | null;
+  seasons: SeasonScope;
   search: string;
   colSpan: number;
   mobile?: boolean;
 }) {
-  const detail = useCardDetail(boardCode, card.name, season);
+  const detail = useCardDetail(boardCode, card.name, seasons);
   const coPlayed = useCoPlayed(detail, card.name);
   const { openDeck, modal } = useDeckCycler(detail.decks);
   const { summary, isPending } = detail;

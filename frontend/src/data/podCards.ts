@@ -1,3 +1,5 @@
+import { inSeasonScope, type SeasonScope } from "./podSeasons";
+
 // Reads public_pod_card_stats (one raw-sum row per season+card); each rate is a ratio of sums, All = no filter
 export interface PodCardStatRow {
   set_code: string;
@@ -53,6 +55,10 @@ interface CardSums {
   drafts: number;
   games: number;
   gameWins: number;
+}
+
+export function aggregateSeasonCards(rows: PodCardStatRow[], scope: SeasonScope): PodCard[] {
+  return aggregatePodCards(rows.filter((row) => inSeasonScope(scope, row.season)));
 }
 
 // Fold the in-scope raw-sum rows into one PodCard per card, computing each rate from the summed components

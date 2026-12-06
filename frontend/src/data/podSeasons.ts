@@ -90,6 +90,39 @@ export const POD_SEASON_PARAM = "season";
 
 export const MIN_BOARD_SEASONS = 2;
 
+// Several seasons combine into one view, carried in the URL as a comma list; null is every season
+export type SeasonScope = readonly string[] | null;
+
+const SEASON_SEPARATOR = ",";
+
+export function parseSeasonScope(param: string | null, available: readonly string[] | null): SeasonScope {
+  const requested = new Set((param ?? "").split(SEASON_SEPARATOR).filter(Boolean));
+  if (available == null) {
+    return requested.size > 0 ? [...requested] : null;
+  }
+  const picked = available.filter((code) => requested.has(code));
+  return picked.length === 0 || picked.length === available.length ? null : picked;
+}
+
+export function toggleSeasonScope(scope: SeasonScope, code: string, available: readonly string[]): SeasonScope {
+  const current = new Set(scope ?? []);
+  if (current.has(code)) {
+    current.delete(code);
+  } else {
+    current.add(code);
+  }
+  const picked = available.filter((each) => current.has(each));
+  return picked.length === 0 || picked.length === available.length ? null : picked;
+}
+
+export function seasonScopeParam(scope: SeasonScope): string | null {
+  return scope == null ? null : scope.join(SEASON_SEPARATOR);
+}
+
+export function inSeasonScope(scope: SeasonScope, season: string | undefined): boolean {
+  return scope == null || (season !== undefined && scope.includes(season));
+}
+
 export const AXIS_ALL = "all";
 
 interface BucketableEvent {

@@ -21,6 +21,7 @@ import { colorsDisplayName } from "../../../data/filters";
 import { mainColors } from "../../../data/utils";
 import { resolveDeck } from "../../../data/draft-artifact";
 import { usePodCardDecks, usePodDeckCards, usePodDraftArtifact } from "../../../data/hooks";
+import { inSeasonScope, type SeasonScope } from "../../../data/podSeasons";
 import {
   PICKS_PER_PACK,
   adaptPodCardDeck,
@@ -38,13 +39,13 @@ export interface CardDetail {
   isPending: boolean;
 }
 
-export function useCardDetail(boardCode: string, cardName: string | undefined, season: string | null): CardDetail {
+export function useCardDetail(boardCode: string, cardName: string | undefined, seasons: SeasonScope): CardDetail {
   const { data, isPending } = usePodCardDecks(boardCode, cardName);
   return useMemo(() => {
-    const scoped = (data ?? []).filter((row) => season == null || row.season === season);
+    const scoped = (data ?? []).filter((row) => inSeasonScope(seasons, row.season));
     const decks = sortDecksRecentFirst(scoped.map(adaptPodCardDeck));
     return { decks, summary: summarizeCardDecks(decks), isPending };
-  }, [data, season, isPending]);
+  }, [data, seasons, isPending]);
 }
 
 export function useCoPlayed(detail: CardDetail, cardName: string): { cards: CoPlayedCard[]; isPending: boolean } {

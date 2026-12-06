@@ -35,13 +35,20 @@ import { useIsMobile } from "../lib/use-is-mobile";
 import { useSearchParamHref } from "../lib/search-param-href";
 import { cardArtSources, cardImageSources, useBoardCardImages } from "../data/cardImages";
 import { useCubeCardNames, usePodCardStats, useSets } from "../data/hooks";
-import { POD_SEASON_PARAM } from "../data/podSeasons";
+import {
+  POD_SEASON_PARAM,
+  parseSeasonScope,
+  seasonScopeParam,
+  toggleSeasonScope,
+  type SeasonScope,
+} from "../data/podSeasons";
 import type { SetSummary } from "../types/leaderboard";
 import {
   POD_CARD_COLUMNS,
   EMPTY_POD_CARD_FILTERS,
   activePodCardFilterCount,
   aggregatePodCards,
+  aggregateSeasonCards,
   cardMatchesFilters,
   podCardFilterOptions,
   cardDataLabel,
@@ -160,11 +167,9 @@ export function PodCardDataPage() {
 
   const seasons = useMemo(() => orderedSeasons(allRows, sets), [allRows, sets]);
   const seasonParam = searchParams.get(POD_SEASON_PARAM);
-  const season = seasonParam && (!data || seasons.includes(seasonParam)) ? seasonParam : null;
-  const cards = useMemo(() => {
-    const scoped = season == null ? allRows : allRows.filter((r) => r.season === season);
-    return aggregatePodCards(scoped);
-  }, [allRows, season]);
+  const scope = useMemo(() => parseSeasonScope(seasonParam, data ? seasons : null), [seasonParam, data, seasons]);
+  const scopeHref = (next: SeasonScope) => seasonHref(POD_SEASON_PARAM, seasonScopeParam(next) ?? ALL_SEASONS);
+  const cards = useMemo(() => aggregateSeasonCards(allRows, scope), [allRows, scope]);
 
   const imageItems = useMemo(() => {
     const seen = new Set<string>();
@@ -298,7 +303,7 @@ export function PodCardDataPage() {
         card={card}
         imageSources={cardImageSources(card.name, card.set, cardImages)}
         artSources={cardArtSources(card.name, card.set, cardImages)}
-        season={season}
+        seasons={scope}
         search={search}
         colSpan={POD_CARD_COLUMNS.length + (mobile ? 2 : 1)}
         mobile={mobile}
@@ -320,6 +325,14 @@ export function PodCardDataPage() {
       { value: ALL_SEASONS, label: "ALL SEASONS", icon: <CalendarRange size={20} className="text-white shrink-0" /> },
       ...seasons.map((code) => ({ value: code, label: `${code} SEASON`, glyph: code })),
     ];
+    const combined = seasonScopeParam(scope);
+    if (scope && scope.length > 1 && combined) {
+      seasonOptions.push({
+        value: combined,
+        label: scope.join(" + "),
+        icon: <CalendarRange size={20} className="text-white shrink-0" />,
+      });
+    }
     return (
       <div className="bg-bg text-text min-h-screen flex flex-col page-fade">
         <AppHeader subtitle={label.toUpperCase()} />
@@ -352,7 +365,7 @@ export function PodCardDataPage() {
             )}
             <div className="w-[150px]">
               <BoardWindowSelector
-                value={season ?? ALL_SEASONS}
+                value={seasonScopeParam(scope) ?? ALL_SEASONS}
                 options={seasonOptions}
                 hrefFor={(v) => seasonHref(POD_SEASON_PARAM, v)}
                 variant="mobile"
@@ -393,8 +406,8 @@ export function PodCardDataPage() {
         <main className="flex-1">
           {tab === "archetypes" ? (
             <div className="flex flex-col gap-4 p-4">
-              <ArchetypePanel setCode={boardCode} season={season} sets={sets} />
-              <PodRecentTrophies setCode={boardCode} season={season} sets={sets} />
+              <ArchetypePanel setCode={boardCode} seasons={scope} sets={sets} />
+              <PodRecentTrophies setCode={boardCode} seasons={scope} sets={sets} />
             </div>
           ) : (
             <div ref={mobileScrollerRef} className="overflow-auto" style={{ maxHeight: `calc(100dvh - ${chromeHeight}px)` }}>
@@ -495,16 +508,16 @@ export function PodCardDataPage() {
             <SeasonChip
               code="CUBE"
               label="ALL"
-              active={season == null}
-              to={seasonHref(POD_SEASON_PARAM, ALL_SEASONS)}
+              active={scope == null}
+              to={scopeHref(null)}
             />
             {seasons.map((code) => (
               <SeasonChip
                 key={code}
                 code={code}
                 label={code}
-                active={season === code}
-                to={seasonHref(POD_SEASON_PARAM, code)}
+                active={scope?.includes(code) ?? false}
+                to={scopeHref(toggleSeasonScope(scope, code, seasons))}
               />
             ))}
           </div>
@@ -592,8 +605,8 @@ export function PodCardDataPage() {
         </div>
 
         <aside className="flex flex-col gap-4 p-4 border-t border-border lg:border-t-0 lg:sticky lg:top-4 lg:self-start">
-          <ArchetypePanel setCode={boardCode} season={season} sets={sets} />
-          <PodRecentTrophies setCode={boardCode} season={season} sets={sets} />
+          <ArchetypePanel setCode={boardCode} seasons={scope} sets={sets} />
+          <PodRecentTrophies setCode={boardCode} seasons={scope} sets={sets} />
         </aside>
         <div className="hidden lg:block pointer-events-none absolute inset-y-0 right-[340px] w-px bg-border" />
       </main>

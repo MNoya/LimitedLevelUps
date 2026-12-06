@@ -10,6 +10,7 @@ import { cn } from "../lib/utils";
 import { usePodEvents, usePodSetResults } from "../data/hooks";
 import { podTrophyFinishes } from "../data/podArchetypes";
 import { mainColors, relativeTime, stripDiscriminator } from "../data/utils";
+import { inSeasonScope, type SeasonScope } from "../data/podSeasons";
 import type { PodEventSummary, PodSeasonResultRow, SetSummary } from "../types/leaderboard";
 
 const RECENT_PAGE = 8;
@@ -36,18 +37,18 @@ export function eventSeason(e: PodEventSummary, sets: SetSummary[] | undefined):
 
 export function PodRecentTrophies({
   setCode,
-  season,
+  seasons,
   sets,
 }: {
   setCode: string;
-  season: string | null;
+  seasons: SeasonScope;
   sets: SetSummary[] | undefined;
 }) {
   const { data } = usePodEvents(setCode);
   const { data: results } = usePodSetResults(setCode);
   const inSeason = useMemo(
-    () => (data ?? []).filter((e) => season == null || eventSeason(e, sets) === season),
-    [data, season, sets],
+    () => (data ?? []).filter((e) => inSeasonScope(seasons, eventSeason(e, sets))),
+    [data, seasons, sets],
   );
   return <RecentTrophiesCard events={inSeason} results={results ?? []} loading={!data || !results} />;
 }
