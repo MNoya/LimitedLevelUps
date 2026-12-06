@@ -19,12 +19,13 @@ from bot.commands.messages import MSG_TOKEN_INVALIDATED
 from bot.config import settings
 from bot.database import SessionLocal
 from bot.models import Player
-from bot.services.card_stats import refresh_live_card_stats_if_configured
+from bot.services.card_stats import CardStatsKv, refresh_live_card_stats_if_configured
 from bot.services.daily_sealed import ensure_pools
 from bot.services.discord_rest import DiscordRest
 from bot.services.refresh import refresh_active_players
 from bot.services.refresh_report import build_refresh_report
 from bot.services.seventeenlands import MinIntervalLimiter, SeventeenLandsClient
+from bot.services.wrapped_boards import publish_wrapped_boards
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
 log = logging.getLogger("refresh_periodic")
@@ -43,6 +44,7 @@ def main() -> None:
         summary = refresh_active_players(session, client)
         invalidated = _load_invalidated(session, summary.get("invalidated_players", []))
         _ensure_daily_sealed_pools(session)
+        _publish_wrapped_boards(session)
 
     rest = DiscordRest(settings.discord_bot_token.get_secret_value())
     _post_report(rest, summary)
@@ -61,6 +63,17 @@ def _ensure_daily_sealed_pools(session) -> None:
     except Exception:
         session.rollback()
         log.exception("daily sealed pool pick failed")
+
+
+def _publish_wrapped_boards(session) -> None:
+    kv = CardStatsKv.from_settings(settings)
+    if kv is None:
+        return
+    try:
+        publish_wrapped_boards(session, kv, datetime.now(timezone.utc).date())
+    except Exception:
+        session.rollback()
+        log.exception("wrapped boards publish failed")
 
 
 def _load_invalidated(session, player_ids: list) -> list[Player]:

@@ -363,6 +363,9 @@ export async function fetchWrappedStandings(slug: string, year: number, setCodes
   if (servesEdgeCachedReads) {
     const params = new URLSearchParams({ year: String(year), player: slug, sets: setCodes.join(",") });
     const resp = await fetch(`/api/wrapped-standings?${params}`);
+    if (resp.status === 404) {
+      return { finishes: [], standing: null };
+    }
     if (!resp.ok) {
       throw new Error(`Wrapped standings failed: ${resp.status}`);
     }

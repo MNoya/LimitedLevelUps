@@ -27,6 +27,7 @@ import type { JoinStatus } from "../data/joinApi";
 import { reportWrappedUsage } from "../data/wrappedUsage";
 import { JoinSteps, type PullPhase } from "../components/wrapped/WrappedJoin";
 import { useAuth } from "../auth/useAuth";
+import { isAdmin } from "../data/admins";
 import { buildWrapped, podRecapOf, seasonSetsOf, WRAPPED_YEAR, type WrappedStandings } from "../data/wrapped";
 import { demoWrapped } from "../data/wrappedDemo";
 import { PLAYER_BASE } from "../data/utils";
@@ -69,7 +70,9 @@ function MyWrapped({ year, slideId }: { year: number; slideId: string | undefine
   const { user, loading, signIn } = useAuth();
   const queryClient = useQueryClient();
   const { data: ownSlug, isPending } = usePlayerSlugByDiscordId(user?.discordId, true);
-  const reviewSlug = REVIEW_BUILD ? (new URLSearchParams(search).get("player") ?? DEV_WRAPPED_PLAYER) : null;
+  const requestedSlug = new URLSearchParams(search).get("player");
+  const adminSlug = isAdmin(user?.discordId) ? requestedSlug : null;
+  const reviewSlug = REVIEW_BUILD ? (requestedSlug ?? DEV_WRAPPED_PLAYER) : adminSlug;
   const [joinedHere, setJoinedHere] = useState(false);
   const [linkSkipped, setLinkSkipped] = useState(() => localStorage.getItem(LINK_SKIPPED_KEY) === "1");
   const tracksJoin = Boolean(user) && !reviewSlug;

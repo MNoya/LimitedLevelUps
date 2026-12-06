@@ -318,6 +318,7 @@ export function useWrappedStandings(slug: string, year: number, setCodes: string
     queryFn: () => fetchWrappedStandings(slug, year, setCodes),
     enabled,
     staleTime: THIRTY_MINUTES,
+    retry: 1,
   });
 }
 

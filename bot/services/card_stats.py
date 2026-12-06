@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 
@@ -38,20 +39,20 @@ class CardStatsKv:
             return None
         return cls(settings.cloudflare_account_id, settings.cloudflare_kv_namespace_id, token.get_secret_value())
 
-    def read(self, set_code: str) -> dict | None:
-        resp = requests.get(self._value_url(set_code), headers=self._headers(), timeout=30)
+    def read(self, key: str) -> dict | None:
+        resp = requests.get(self._value_url(key), headers=self._headers(), timeout=30)
         if resp.status_code == 404:
             return None
         resp.raise_for_status()
         return resp.json()
 
-    def write(self, set_code: str, file: dict) -> None:
-        resp = requests.put(self._value_url(set_code), headers=self._headers(), data=json.dumps(file), timeout=30)
+    def write(self, key: str, file: dict) -> None:
+        resp = requests.put(self._value_url(key), headers=self._headers(), data=json.dumps(file), timeout=30)
         resp.raise_for_status()
 
-    def _value_url(self, set_code: str) -> str:
+    def _value_url(self, key: str) -> str:
         base = "https://api.cloudflare.com/client/v4/accounts"
-        return f"{base}/{self.account_id}/storage/kv/namespaces/{self.namespace_id}/values/{set_code}"
+        return f"{base}/{self.account_id}/storage/kv/namespaces/{self.namespace_id}/values/{quote(key, safe='')}"
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}

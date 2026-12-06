@@ -29,6 +29,7 @@ groups sit dormant until WOTC actually runs LCQ events for the season.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -130,7 +131,13 @@ def _aggregate(
         g = _group_for_format(groups, row["format"])
         if g is not None:
             grouped.setdefault(g.label, []).append(row)
+    return _aggregate_grouped(grouped, groups)
 
+
+def _aggregate_grouped(
+    grouped: dict[str, list[dict]],
+    groups: list[QueueGroup],
+) -> tuple[dict[str, float], float]:
     raw_by_label: dict[str, float] = {}
     lcq_by_label: dict[str, float] = {}
     total_trophies = 0
@@ -203,6 +210,23 @@ def compute_score(
     """
     contrib, _ = _aggregate(stats_rows, groups)
     return round(sum(contrib.values()), 2)
+
+
+def score_from_group_rows(
+    group_rows: Sequence[dict],
+    groups: Iterable[QueueGroup] = DEFAULT_QUEUE_GROUPS,
+) -> float:
+    """Total 17lands score from rows already rolled up by group label, as public_player_format_breakdown has them"""
+    groups_list = list(groups)
+    grouped: dict[str, list[dict]] = {}
+    for row in group_rows:
+        grouped.setdefault(row["label"], []).append(row)
+    contrib, _ = _aggregate_grouped(grouped, groups_list)
+    return round_cents_like_js(sum(contrib.values()))
+
+
+def round_cents_like_js(value: float) -> float:
+    return math.floor(value * 100 + 0.5) / 100
 
 
 def boxes_for_event(set_code: str, wins: int, finished_at: datetime | None, is_trophy: bool) -> int:
