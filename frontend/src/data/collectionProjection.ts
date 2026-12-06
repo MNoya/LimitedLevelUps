@@ -7,6 +7,10 @@ export interface MasteryTrack {
   mythicIcrs: Array<{ atLevel: number; cards: number }>;
 }
 
+export interface PackEconomy extends SetEconomy {
+  passUnlocked: boolean;
+}
+
 export interface SetPackRules {
   track: MasteryTrack;
   mythicUpgrade: number;
@@ -132,12 +136,12 @@ export function packYield(rules: SetPackRules): PackYield {
   return { rares, mythics };
 }
 
-/** Packs still to come on a set's mastery track at the level given */
-export function remainingMasteryPacks(masteryLevel: number, track: MasteryTrack): number {
+/** Packs still to come on a set's mastery track; a locked pass still owes the bonus packs of levels already passed */
+export function remainingMasteryPacks(masteryLevel: number, track: MasteryTrack, passUnlocked: boolean): number {
   const level = Math.max(0, masteryLevel);
   let earned = Math.min(Math.trunc(level / 2), track.levelsCap);
   for (const bonus of track.bonuses) {
-    if (level >= bonus.atLevel) {
+    if (passUnlocked && level >= bonus.atLevel) {
       earned += bonus.packs;
     }
   }
@@ -162,7 +166,7 @@ export interface MythicCompletionMath {
 }
 
 export function projectCompletion(
-  economy: SetEconomy,
+  economy: PackEconomy,
   rares: { owned: number; cards: number },
   mythics: { owned: number; cards: number },
   rules: SetPackRules,
@@ -190,7 +194,7 @@ export interface RareCompletionMath {
 
 /** Extra packs to accrue for a full rare playset, past every pack already owned or promised */
 export function packsToRareComplete(
-  economy: SetEconomy,
+  economy: PackEconomy,
   rares: { owned: number; cards: number },
   rules: SetPackRules,
 ): RareCompletionMath {
@@ -218,7 +222,7 @@ export interface DraftRates {
 
 /** Drafts still needed for a full rare set once every owned and future pack has been opened */
 export function draftsToRareComplete(
-  economy: SetEconomy,
+  economy: PackEconomy,
   rares: { owned: number; cards: number },
   perDraft: DraftRates,
   rules: SetPackRules,
@@ -230,7 +234,7 @@ export function draftsToRareComplete(
 
 /** Drafts still needed for a full mythic set once every owned and future pack and ICR has been claimed */
 export function draftsToMythicComplete(
-  economy: SetEconomy,
+  economy: PackEconomy,
   mythics: { owned: number; cards: number },
   perDraft: DraftRates,
   rules: SetPackRules,
@@ -242,7 +246,7 @@ export function draftsToMythicComplete(
 
 /** Mythics still missing once every owned and future pack and ICR has been claimed */
 export function mythicsToComplete(
-  economy: SetEconomy,
+  economy: PackEconomy,
   mythics: { owned: number; cards: number },
   rules: SetPackRules,
 ): number {
@@ -261,22 +265,23 @@ function unitsToCover(shortfall: number, perUnit: number): number {
   return Math.max(Math.ceil(shortfall / perUnit), 0);
 }
 
-function projectedRares(economy: SetEconomy, owned: number, rules: SetPackRules): number {
+function projectedRares(economy: PackEconomy, owned: number, rules: SetPackRules): number {
   return owned + packsToOpen(economy, rules) * packYield(rules).rares + economy.goldenPacks * GOLDEN_PACK_YIELD.rares;
 }
 
-function packsToOpen(economy: SetEconomy, rules: SetPackRules): number {
-  return economy.packsOwned + remainingMasteryPacks(economy.masteryLevel, rules.track) + economy.rankedSeasonPacks;
+function packsToOpen(economy: PackEconomy, rules: SetPackRules): number {
+  const passPacks = remainingMasteryPacks(economy.masteryLevel, rules.track, economy.passUnlocked);
+  return economy.packsOwned + passPacks + economy.rankedSeasonPacks;
 }
 
 function mythicCompletionMath(
-  economy: SetEconomy,
+  economy: PackEconomy,
   mythics: { owned: number; cards: number },
   rules: SetPackRules,
 ): MythicCompletionMath {
   const toOpen = packsToOpen(economy, rules);
   const mythicsPerPack = packYield(rules).mythics;
-  const remainingIcrs = remainingMythicIcrs(economy.masteryLevel, rules.track);
+  const remainingIcrs = remainingMythicIcrs(economy.masteryLevel, rules.track, economy.passUnlocked);
   return {
     owned: mythics.owned,
     playsetTotal: mythics.cards * 4,
@@ -290,10 +295,10 @@ function mythicCompletionMath(
   };
 }
 
-function remainingMythicIcrs(masteryLevel: number, track: MasteryTrack): number {
+function remainingMythicIcrs(masteryLevel: number, track: MasteryTrack, passUnlocked: boolean): number {
   let remaining = 0;
   for (const icr of track.mythicIcrs) {
-    if (masteryLevel < icr.atLevel) {
+    if (!passUnlocked || masteryLevel < icr.atLevel) {
       remaining += icr.cards;
     }
   }

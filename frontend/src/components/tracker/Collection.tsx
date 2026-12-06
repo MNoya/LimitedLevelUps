@@ -122,19 +122,20 @@ export function Collection({
   const draftRates = useDraftRates(slug, setCode, accountId);
   const [copiesMode, setCopiesMode] = useState<"playset" | "singles">("playset");
   const [shownRarity, setShownRarity] = useState<"rare" | "mythic">("rare");
+  const [passUnlocked, setPassUnlocked] = useStoredPassUnlocked(setCode);
 
   if (isLoading) return <div className="px-5 md:px-10 py-8 text-muted text-[14px]">Loading {setCode} cards</div>;
   if (error || !lists || lists.rares.length + lists.mythics.length === 0) return <div className="px-5 md:px-10 py-8 text-red text-[14px]">Scryfall has no rares or mythics for {setCode}</div>;
 
   const rare = tallySections(lists.rares, lookup);
   const myth = tallySections(lists.mythics, lookup);
-  const eco = economy ?? EMPTY_ECONOMY;
+  const eco = { ...(economy ?? EMPTY_ECONOMY), passUnlocked };
   const packRules = setPackRulesFor(setCode);
   const projection = packRules && projectCompletion(eco, rare, myth, packRules);
   // Side by side the way the spreadsheet tab held them, stacked on a phone
   const columnsCls = isMobile ? "grid-cols-1" : narrow ? "grid-cols-2" : "grid-cols-2 xl:grid-cols-4";
   const sectionsCls = isMobile || narrow ? "grid-cols-1" : "grid-cols-1 xl:grid-cols-2";
-  const passPacksLeft = packRules && remainingMasteryPacks(eco.masteryLevel, packRules.track);
+  const passPacksLeft = packRules && remainingMasteryPacks(eco.masteryLevel, packRules.track, passUnlocked);
   const futurePacks = passPacksLeft == null ? null : passPacksLeft + eco.rankedSeasonPacks;
   const packsToOpen = futurePacks == null ? null : eco.packsOwned + futurePacks;
   const rareMath = packRules && packsToRareComplete(eco, rare, packRules);
@@ -196,7 +197,8 @@ export function Collection({
                        tooltip="Packs from Ranked Season Rewards"
                        onCommit={(n) => saveEconomy({ rankedSeasonPacks: n })} />
           <DerivedCell label="PASS PACKS" value={passPacksLeft}
-                       tooltip="Pass Packs left on the track" />
+                       tooltip="Pass Packs left on the track"
+                       accessory={<PassUnlockedCheckbox checked={passUnlocked} onChange={setPassUnlocked} />} />
           <DerivedCell label="FUTURE PACKS" value={futurePacks}
                        tooltip="Pass Packs plus Ranked Packs" />
           <DerivedCell label="TO OPEN" value={packsToOpen}
@@ -553,17 +555,58 @@ function mythicCompletionFormula(math: MythicCompletionMath): string {
 }
 
 /** Computed from the economy inputs, so it carries no input affordance */
-function DerivedCell({ label, value, tooltip }: { label: string; value: number | null; tooltip: string }) {
+function DerivedCell({
+  label, value, tooltip, accessory,
+}: { label: string; value: number | null; tooltip: string; accessory?: ReactNode }) {
+  const valueBox = (
+    <div className="relative bg-surface px-2.5 py-1.5 flex items-center justify-center">
+      <span className="font-display tabular-nums text-[17px] text-subtle">{value}</span>
+      {accessory && <div className="absolute right-2 top-1/2 -translate-y-1/2 flex">{accessory}</div>}
+    </div>
+  );
   return (
     <>
       <CellLabel label={label} tooltip={tooltip} />
-      <Tooltip label={tooltip}>
-        <div className="bg-surface px-2.5 py-1.5 flex items-center justify-center">
-          <span className="font-display tabular-nums text-[17px] text-subtle">{value}</span>
-        </div>
-      </Tooltip>
+      {accessory ? valueBox : <Tooltip label={tooltip}>{valueBox}</Tooltip>}
     </>
   );
+}
+
+function PassUnlockedCheckbox({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <Tooltip label="Unlocked">
+      <input
+        type="checkbox"
+        aria-label="Mastery Pass unlocked"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-3.5 w-3.5 cursor-pointer accent-green"
+      />
+    </Tooltip>
+  );
+}
+
+function useStoredPassUnlocked(setCode: string): [boolean, (unlocked: boolean) => void] {
+  const storageKey = `tracker-pass-unlocked:${setCode}`;
+  const [unlocked, setUnlocked] = useState(() => readStoredFlag(storageKey));
+  useEffect(() => { setUnlocked(readStoredFlag(storageKey)); }, [storageKey]);
+  const store = useCallback((next: boolean) => {
+    setUnlocked(next);
+    try {
+      window.localStorage.setItem(storageKey, next ? "1" : "0");
+    } catch {
+      return;
+    }
+  }, [storageKey]);
+  return [unlocked, store];
+}
+
+function readStoredFlag(storageKey: string): boolean {
+  try {
+    return window.localStorage.getItem(storageKey) === "1";
+  } catch {
+    return false;
+  }
 }
 
 const CardRow = memo(function CardRow({
@@ -694,8 +737,8 @@ function collectionLists(pool: SetCardPool) {
     if (card.manaCost) {
       costs[card.name] = card.manaCost;
     }
-    const colorless = card.colorIdentity.length === 0;
-    identities[card.name] = colorless ? ["C"] : arenaPairOrdered(wubrgSorted(card.colorIdentity));
+    const colors = arenaColors(card);
+    identities[card.name] = colors.length === 0 ? ["C"] : arenaPairOrdered(wubrgSorted(colors));
   }
   return {
     rares: colorSections(cards.filter((card) => card.rarity === "rare")),
@@ -719,11 +762,10 @@ function collectionLists(pool: SetCardPool) {
   };
 }
 
-/** Color identity, not casting cost, so the sections match how Arena sorts a collection */
 function colorSections(cards: SetCard[]): ColorSection[] {
   const bySection = new Map<ColorSection["color"], SetCard[]>();
   for (const card of cards) {
-    const key = card.land ? "L" : sectionColor(card.colorIdentity);
+    const key = card.land ? "L" : sectionColor(arenaColors(card));
     if (!bySection.has(key)) {
       bySection.set(key, []);
     }
@@ -744,6 +786,14 @@ function arenaSorted(cards: SetCard[]): string[] {
   return colorSections(cards).flatMap((section) => section.cards);
 }
 
+/** Arena sorts spells by the colors of their cost and lands by what they produce */
+function arenaColors(card: SetCard): string[] {
+  if (card.land || !card.colors) {
+    return card.colorIdentity;
+  }
+  return card.colors;
+}
+
 function sectionColor(identity: string[]): ColorSection["color"] {
   if (identity.length === 0) {
     return "C";
@@ -755,7 +805,7 @@ function sectionColor(identity: string[]): ColorSection["color"] {
 }
 
 function compareArenaOrder(a: SetCard, b: SetCard): number {
-  const byIdentity = identityRank(a.colorIdentity) - identityRank(b.colorIdentity);
+  const byIdentity = identityRank(arenaColors(a)) - identityRank(arenaColors(b));
   if (byIdentity !== 0) {
     return byIdentity;
   }

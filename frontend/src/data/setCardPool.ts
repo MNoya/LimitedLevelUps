@@ -9,6 +9,7 @@ export interface SetCard {
   collectorNumber: string;
   rarity: string;
   colorIdentity: string[];
+  colors: string[];
   manaCost: string | null;
   land: boolean;
   image: string | null;
@@ -36,9 +37,10 @@ interface ScryfallPrinting {
   layout: string;
   type_line?: string;
   color_identity?: string[];
+  colors?: string[];
   mana_cost?: string;
   image_uris?: { grid?: string };
-  card_faces?: Array<{ mana_cost?: string; image_uris?: { grid?: string } }>;
+  card_faces?: Array<{ mana_cost?: string; colors?: string[]; image_uris?: { grid?: string } }>;
 }
 
 export function isSetCode(setCode: string): boolean {
@@ -127,6 +129,7 @@ function toSetCard(printing: ScryfallPrinting): SetCard {
     collectorNumber: printing.collector_number,
     rarity: printing.rarity,
     colorIdentity: printing.color_identity ?? [],
+    colors: printing.colors ?? frontFace?.colors ?? [],
     manaCost: printing.mana_cost || frontFace?.mana_cost || null,
     land: frontTypes(printing).includes("Land"),
     image: printing.image_uris?.grid ?? frontFace?.image_uris?.grid ?? null,
