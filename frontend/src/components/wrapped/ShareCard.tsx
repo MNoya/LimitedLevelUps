@@ -79,16 +79,32 @@ function useCardScale(reservedPx: number): number {
 
 const WRAPPED_URL = `https://${WRAPPED_DISPLAY_URL}`;
 
-export async function shareWrappedLink(context: WrappedContext): Promise<"shared" | "copied"> {
+export async function shareWrappedLink(context: WrappedContext): Promise<"shared" | "copied" | "failed"> {
   if (navigator.share) {
     await navigator
       .share({ title: `${context.identity.displayName} ${context.year} Wrapped`, url: WRAPPED_URL })
       .catch(() => undefined);
     return "shared";
   }
-  await navigator.clipboard.writeText(WRAPPED_URL);
-  return "copied";
+  return (await copyText(WRAPPED_URL)) ? "copied" : "failed";
 }
+
+const copyText = async (text: string): Promise<boolean> => {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    return copied;
+  }
+};
 
 export function ShareActions({
   context,

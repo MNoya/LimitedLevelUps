@@ -17,16 +17,18 @@ export function RanksSlide({ context }: { context: WrappedContext }) {
       peakMonths += 1;
     }
   }
+  const badge = (
+    <span className="block" style={{ filter: `drop-shadow(0 0 10px ${TIER_TONES[tierOf(peak.rank)]}66)` }}>
+      <ArenaRankIcon endRank={peak.rank} size={wide ? 104 : 60} />
+    </span>
+  );
   const title = (
     <>
+      {wide && <span className="w-rise mb-3">{badge}</span>}
       <HeroTitle
         eyebrow="Highest rank"
-        lead={
-          <span className="block" style={{ filter: `drop-shadow(0 0 10px ${TIER_TONES[tierOf(peak.rank)]}66)` }}>
-            <ArenaRankIcon endRank={peak.rank} size={wide ? 104 : 60} />
-          </span>
-        }
-        value={(parseArenaRank(peak.rank)?.label ?? peak.rank).toUpperCase()}
+        lead={wide ? undefined : badge}
+        value={(parseArenaRank(peak.rank)?.label ?? peak.rank).toUpperCase().replace(" ", NBSP)}
       />
       <span
         className="w-rise mt-4 font-display uppercase tracking-[0.1em] text-[20px] lg:text-[26px] leading-none text-white/75"
@@ -38,7 +40,11 @@ export function RanksSlide({ context }: { context: WrappedContext }) {
   );
   const visual = <IconCalendar months={months} peak={peak} wide={wide} />;
   if (wide) {
-    return <SideStage title={title}>{visual}</SideStage>;
+    return (
+      <SideStage title={title} titleWidth="38%">
+        {visual}
+      </SideStage>
+    );
   }
   return (
     <Stage roomy title={title}>
@@ -48,6 +54,7 @@ export function RanksSlide({ context }: { context: WrappedContext }) {
 }
 
 const REPEAT_PEAK_MONTHS = 2;
+const NBSP = "\u00a0";
 const TIER_TONES = ["#a8754f", "#9aa6b5", "#d8ae4c", "#57b7ad", "#8794ee", "#e2733f"];
 
 interface ChartProps {

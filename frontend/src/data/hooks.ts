@@ -504,11 +504,11 @@ export function usePlayerSlugByDiscordId(discordId: string | undefined, pollWhil
 
 const MISSING_SLUG_POLL_MS = 10_000;
 
-export const JOIN_STATUS_KEY = ["site-join-status"];
+export const joinStatusKey = (discordId: string | undefined) => ["site-join-status", discordId];
 
-export const useJoinStatus = (enabled: boolean) =>
+export const useJoinStatus = (discordId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: JOIN_STATUS_KEY,
+    queryKey: joinStatusKey(discordId),
     queryFn: fetchJoinStatus,
     enabled,
     staleTime: 0,

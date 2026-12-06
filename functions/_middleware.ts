@@ -42,7 +42,7 @@ import {
   POD_GUIDE_TITLE,
 } from "../frontend/src/data/podPageMeta";
 import { skeletonsFor } from "../frontend/src/data/skeletons";
-import { WRAPPED_YEAR } from "../frontend/src/data/wrapped";
+import { FIRST_WRAPPED_YEAR, WRAPPED_YEAR } from "../frontend/src/data/wrapped";
 import { scryfallWebp } from "../frontend/src/data/scryfallImage";
 import { SET_ROWS_QUERY, type SetRow, restGet, restRows, toSetSummary } from "./_shared/public-data";
 import {
@@ -1012,7 +1012,8 @@ const toolsRoute = async (rest: string[]): Promise<RouteResolution> => {
 };
 
 const wrappedRoute = (rawYear: string | undefined): RouteResolution => {
-  const year = rawYear && WRAPPED_YEAR_SEGMENT.test(rawYear) ? Number(rawYear) : WRAPPED_YEAR;
+  const requested = rawYear && WRAPPED_YEAR_SEGMENT.test(rawYear) ? Number(rawYear) : WRAPPED_YEAR;
+  const year = requested >= FIRST_WRAPPED_YEAR && requested <= WRAPPED_YEAR ? requested : WRAPPED_YEAR;
   const meta = page(`${year} Wrapped`, WRAPPED_DESCRIPTION, { kind: "asset", path: WRAPPED_OG_IMAGE });
   return resolved({ ...meta, tabTitle: `${year}${TITLE_SEPARATOR}${SITE}` }, `/wrapped/${year}`);
 };

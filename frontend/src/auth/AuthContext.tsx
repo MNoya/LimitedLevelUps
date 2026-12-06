@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { useQueryClient } from "@tanstack/react-query";
 import { initialAuthUser } from "../data/api";
 import { DEV_AUTH_USER } from "../data/devAuth";
 import { supabase } from "../data/supabase";
@@ -50,6 +51,7 @@ function mapSessionUser(session: Session | null): AuthUser | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(DEV_AUTH_USER ?? initialAuthUser);
   const [loading, setLoading] = useState(!(DEV_AUTH_USER ?? initialAuthUser));
 
@@ -83,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = () => {
+    queryClient.clear();
     if (!supabase) {
       setUser(null);
       return;
@@ -90,9 +93,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.signOut();
   };
 
-  return (
-    <AuthContext.Provider value={{ user, loading, signIn, signOut }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={{ user, loading, signIn, signOut }}>{children}</AuthContext.Provider>;
 }

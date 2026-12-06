@@ -21,7 +21,7 @@ import {
   usePodYearRows,
   useSets,
   useYearDraftEvents,
-  JOIN_STATUS_KEY,
+  joinStatusKey,
 } from "../data/hooks";
 import type { JoinStatus } from "../data/joinApi";
 import { reportWrappedUsage } from "../data/wrappedUsage";
@@ -32,6 +32,8 @@ import { demoWrapped } from "../data/wrappedDemo";
 import { PLAYER_BASE } from "../data/utils";
 import { AAvatar, ALogo } from "../components/Brand";
 import { AppHeader } from "../components/AppHeader";
+import { canCopyImages } from "../lib/share-image";
+import { Tooltip } from "../components/Tooltip";
 import { ExternalLink } from "../components/Icons";
 import { SITE_LINKS } from "../data/site";
 import { revisedIndexOf, wrappedSlides } from "../components/wrapped/WrappedSlides";
@@ -45,6 +47,7 @@ import { LabBar, LabProvider, WRAPPED_BACKDROP, WRAPPED_VARS, useLab, useLabStat
 
 export function WrappedPage() {
   const { year, slide } = useParams();
+  useNoScrollbarGutter();
   const lab = useLabState();
   const wideScreen = useWideFrame();
   const [phoneView, togglePhoneView] = usePhoneView();
@@ -70,7 +73,7 @@ function MyWrapped({ year, slideId }: { year: number; slideId: string | undefine
   const [joinedHere, setJoinedHere] = useState(false);
   const [linkSkipped, setLinkSkipped] = useState(() => localStorage.getItem(LINK_SKIPPED_KEY) === "1");
   const tracksJoin = Boolean(user) && !reviewSlug;
-  const joinStatus = useJoinStatus(tracksJoin);
+  const joinStatus = useJoinStatus(user?.discordId, tracksJoin);
   const pullPhase = pullPhaseOf(joinedHere, joinStatus.data);
   const joinState = joinStatus.data?.state;
   const offerLink = Boolean(ownSlug) && !linkSkipped && (joinState === "needs_link" || joinState === "relink");
@@ -86,12 +89,12 @@ function MyWrapped({ year, slideId }: { year: number; slideId: string | undefine
     return <WrappedYear slug={slug} year={year} slideId={slideId} ownWrapped={!reviewSlug} />;
   }
   const onJoined = () => {
-    queryClient.setQueryData<JoinStatus>(JOIN_STATUS_KEY, {
+    queryClient.setQueryData<JoinStatus>(joinStatusKey(user?.discordId), {
       state: "joined",
       fetch: { status: "fetching", events: 0 },
     });
     setJoinedHere(true);
-    queryClient.invalidateQueries({ queryKey: JOIN_STATUS_KEY });
+    queryClient.invalidateQueries({ queryKey: joinStatusKey(user?.discordId) });
   };
   const waiting = loading || (Boolean(user) && (isPending || joinStatus.isPending));
   return (
@@ -316,14 +319,23 @@ function WrappedYear({
 
 const NO_STANDINGS: WrappedStandings = { finishes: [], standing: null };
 
+function useNoScrollbarGutter() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.scrollbarGutter;
+    root.style.scrollbarGutter = "auto";
+    return () => {
+      root.style.scrollbarGutter = previous;
+    };
+  }, []);
+}
+
 function PhoneFrame({ onExit }: { onExit: () => void }) {
   return (
     <div className="wrapped-story fixed inset-0 bg-bg flex items-center justify-center gap-6">
-      <iframe
-        title="Wrapped phone view"
-        src={window.location.href}
-        className="h-[min(92vh,880px)] aspect-[412/860] ring-1 ring-white/10 bg-bg"
-      />
+      <div className="h-[min(92vh,880px)] aspect-[412/860] border border-white/15 bg-bg">
+        <iframe title="Wrapped phone view" src={window.location.href} className="block w-full h-full" />
+      </div>
       <button
         type="button"
         onClick={onExit}
@@ -354,23 +366,24 @@ function HeaderButton({
   };
   return (
     <span className="relative">
-      <button
-        type="button"
-        aria-label={label}
-        title={label}
-        disabled={disabled}
-        className="p-1 text-subtle hover:text-text disabled:opacity-40"
-        onPointerDown={(e) => e.stopPropagation()}
-        onPointerUp={(e) => {
-          e.stopPropagation();
-          if (e.pointerType === "touch") {
-            showTip();
-          }
-        }}
-        onClick={onClick}
-      >
-        {children}
-      </button>
+      <Tooltip label={label} side="bottom">
+        <button
+          type="button"
+          aria-label={label}
+          disabled={disabled}
+          className="p-1 text-subtle hover:text-text disabled:opacity-40"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            if (e.pointerType === "touch") {
+              showTip();
+            }
+          }}
+          onClick={onClick}
+        >
+          {children}
+        </button>
+      </Tooltip>
       {tip && (
         <span className="absolute top-full right-0 mt-1.5 whitespace-nowrap bg-black/90 border border-white/15 px-2 py-1 text-[13px] leading-none text-white pointer-events-none">
           {label}
@@ -493,12 +506,20 @@ function WrappedStory({
   };
   const copyPanel = async () => {
     const node = frameRef.current;
-    if (node && (await copyNodeImage(node))) {
+    if (!node) {
+      return;
+    }
+    if (!canCopyImages()) {
+      await saveNodeAsImage(node, imageFileName(context.identity.slug, context.year, slide.id));
+      flashDone("copy");
+      return;
+    }
+    if (await copyNodeImage(node)) {
       flashDone("copy");
     }
   };
   const sharePanel = async () => {
-    if ((await shareWrappedLink(context)) === "copied") {
+    if ((await shareWrappedLink(context)) !== "failed") {
       flashDone("share");
     }
   };
@@ -595,17 +616,18 @@ function WrappedStory({
                   {doneAction === "share" ? <Check size={20} className="text-green" /> : <Link2 size={20} />}
                 </HeaderButton>
               </span>
-              <Link
-                to={`${PLAYER_BASE}/${context.identity.slug}`}
-                data-share-hide
-                className="p-1 text-subtle hover:text-text"
-                title="Close"
-                aria-label="Close"
-                onPointerDown={(e) => e.stopPropagation()}
-                onPointerUp={(e) => e.stopPropagation()}
-              >
-                <X size={20} />
-              </Link>
+              <Tooltip label="Close" side="bottom">
+                <Link
+                  to={`${PLAYER_BASE}/${context.identity.slug}`}
+                  data-share-hide
+                  className="p-1 text-subtle hover:text-text"
+                  aria-label="Close"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerUp={(e) => e.stopPropagation()}
+                >
+                  <X size={20} />
+                </Link>
+              </Tooltip>
             </div>
           </div>
           <div
@@ -638,7 +660,7 @@ function WrappedStory({
 const DEV_WRAPPED_PLAYER = "noya";
 
 const REVIEW_BUILD = import.meta.env.DEV || import.meta.env.VITE_WRAPPED_REVIEW === "1";
-const SHOW_LAB = REVIEW_BUILD || new URLSearchParams(window.location.search).has("lab");
+const SHOW_LAB = REVIEW_BUILD;
 
 function StepButton({
   label,

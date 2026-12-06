@@ -48,7 +48,7 @@ export function wrappedSlides(context: WrappedContext): WrappedSlide[] {
   add({
     id: "year",
     variants: [REVISED],
-    hint: "Tap the chart or the stats for details",
+    hint: "Tap the chart or any stat for details",
     render: () => <YearSlide context={context} />,
   });
   add({
@@ -85,7 +85,7 @@ export function wrappedSlides(context: WrappedContext): WrappedSlide[] {
   add({
     id: "trophies",
     variants: [REVISED],
-    hint: "Tap a shelf or the stats for details",
+    hint: "Tap a shelf or any stat for details",
     render: () => <TrophyCabinetSlide context={context} />,
   });
   add(

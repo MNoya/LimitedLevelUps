@@ -8,7 +8,9 @@
     "/fonts/*",
     "/guilds/*",
     "/platforms/*",
+    "/premier-badges/*",
     "/rank/*",
+    "/set-logos/*",
     "/set-symbols/*",
     "/sponsors/*",
     "/tier-fixtures/*",
@@ -27,6 +29,8 @@
     "/llu-logo.png",
     "/llu-logo.svg",
     "/robots.txt",
-    "/site.webmanifest"
+    "/site.webmanifest",
+    "/wrapped/gem.webp",
+    "/wrapped/og-image.jpg"
   ]
 }

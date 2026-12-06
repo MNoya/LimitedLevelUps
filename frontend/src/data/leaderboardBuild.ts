@@ -11,11 +11,29 @@ export interface BoardSources {
   selfReported: ViewRow[];
 }
 
-export const BOARD_SOURCE_QUERIES = {
-  leaderboard: "public_leaderboard?select=slug,display_name,avatar_url,trophies,events,wins,losses,last_calculated_at",
-  breakdown: "public_player_format_breakdown?select=slug,format_label,events,wins,losses,trophies,weighted_trophies",
-  pod: "public_pod_scoring?select=*",
-  selfReported: "public_self_reported_events?select=slug,display_name,avatar_url,is_trophy",
+export interface BoardSource {
+  view: string;
+  columns: string;
+  order: string[];
+}
+
+export const BOARD_SOURCES: Record<keyof BoardSources, BoardSource> = {
+  leaderboard: {
+    view: "public_leaderboard",
+    columns: "slug,display_name,avatar_url,trophies,events,wins,losses,last_calculated_at",
+    order: ["slug"],
+  },
+  breakdown: {
+    view: "public_player_format_breakdown",
+    columns: "slug,format_label,events,wins,losses,trophies,weighted_trophies",
+    order: ["slug", "format_label"],
+  },
+  pod: { view: "public_pod_scoring", columns: "*", order: ["slug"] },
+  selfReported: {
+    view: "public_self_reported_events",
+    columns: "slug,display_name,avatar_url,is_trophy",
+    order: ["slug", "reported_at"],
+  },
 };
 
 export function buildLeaderboard(setCode: string, sources: BoardSources): LeaderboardRow[] {

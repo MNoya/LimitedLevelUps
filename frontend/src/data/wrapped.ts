@@ -80,6 +80,7 @@ export interface Standing {
 }
 
 export const WRAPPED_YEAR = 2026;
+export const FIRST_WRAPPED_YEAR = 2026;
 export const WRAPPED_IN_NAV = false;
 
 export const RANK_TIERS = ["Bronze", "Silver", "Gold", "Platinum", "Diamond", "Mythic"] as const;

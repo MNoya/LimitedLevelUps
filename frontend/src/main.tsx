@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, type Query } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { del, get, set } from "idb-keyval";
@@ -27,6 +27,11 @@ const persister = createAsyncStoragePersister({
   key: `llu-query-cache-${import.meta.env.VITE_DATA_MODE ?? "prod"}`,
 });
 
+const PERSISTED_QUERIES = new Set(["sets", "year-events", "player-identity", "wrapped-standings", "pod-year-rows"]);
+
+const persistsAcrossVisits = (query: Query) =>
+  query.state.status === "success" && PERSISTED_QUERIES.has(String(query.queryKey[0]));
+
 const router = createBrowserRouter([
   {
     path: "*",
@@ -42,9 +47,14 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <PersistQueryClientProvider
       client={queryClient}
-      persistOptions={{ persister, maxAge: CACHE_MAX_AGE_MS, buster: __BUILD_ID__ }}
+      persistOptions={{
+        persister,
+        maxAge: CACHE_MAX_AGE_MS,
+        buster: __BUILD_ID__,
+        dehydrateOptions: { shouldDehydrateQuery: persistsAcrossVisits },
+      }}
     >
       <RouterProvider router={router} />
     </PersistQueryClientProvider>
-  </React.StrictMode>
+  </React.StrictMode>,
 );

@@ -168,9 +168,14 @@ function PodGrid({ context, pods, wide }: { context: WrappedContext; pods: Playe
           key={event.eventId}
           event={event}
           player={player}
-          className="absolute flex flex-col items-center [@media(hover:hover)]:hover:bg-white/[0.12]"
+          className="group absolute flex flex-col items-center"
           style={{ left: percentX(xOf(i)), top: percentY(yOf(i)), width: percentX(cell), height: percentY(rowH) }}
         >
+          <span
+            aria-hidden
+            className="absolute inset-x-0 bottom-0 pointer-events-none [@media(hover:hover)]:group-hover:bg-white/[0.12]"
+            style={{ top: trophyBand }}
+          />
           <span className="flex items-start justify-center" style={{ height: trophyBand }}>
             {event.isTrophy && (
               <span className="w-fade block" style={delay(revealMs(i) + (byRow ? ROW_FADE_MS : 250))}>

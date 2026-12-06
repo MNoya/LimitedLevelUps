@@ -14,10 +14,20 @@ export function Stage({ title, roomy = false, children }: { title: ReactNode; ro
   );
 }
 
-export function SideStage({ title, children }: { title: ReactNode; children: ReactNode }) {
+export function SideStage({
+  title,
+  titleWidth = "30%",
+  children,
+}: {
+  title: ReactNode;
+  titleWidth?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex-1 flex items-center gap-12 text-center">
-      <div className="w-[30%] shrink-0 flex flex-col items-center">{title}</div>
+      <div className="shrink-0 flex flex-col items-center" style={{ width: titleWidth }}>
+        {title}
+      </div>
       <div className="flex-1 min-w-0 flex flex-col">{children}</div>
     </div>
   );

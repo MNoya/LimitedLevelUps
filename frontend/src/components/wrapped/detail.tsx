@@ -128,8 +128,9 @@ export function DetailSheet({
     trophies += event.isTrophy ? 1 : 0;
   }
   const hidden = new Set(request.hide ?? []);
-  const trophyRuns = matching
-    .filter((event) => event.isTrophy)
+  const listsEveryEvent = matching.length <= RUN_LIST_LIMIT;
+  const runs = matching
+    .filter((event) => listsEveryEvent || event.isTrophy)
     .sort((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""));
   return (
     <div className={`absolute inset-0 z-40 flex ${wide ? "justify-end" : "flex-col justify-end"}`} {...STOP_TAP}>
@@ -192,16 +193,16 @@ export function DetailSheet({
             fill={pairFill}
           />
         )}
-        {trophyRuns.length > 0 && (
+        {runs.length > 0 && (
           <div className="flex flex-col">
-            <SectionLabel>Trophy runs</SectionLabel>
+            <SectionLabel>{listsEveryEvent ? "Events" : "Trophy runs"}</SectionLabel>
             <div className="mt-2 flex flex-col">
-              {trophyRuns.slice(0, TROPHY_RUN_LIMIT).map((event) => (
-                <TrophyRun key={event.eventId} event={event} />
+              {runs.slice(0, RUN_LIST_LIMIT).map((event) => (
+                <EventRun key={event.eventId} event={event} markTrophy={listsEveryEvent} />
               ))}
             </div>
-            {trophyRuns.length > TROPHY_RUN_LIMIT && (
-              <span className="mt-2 text-[14px] text-white/70">And {trophyRuns.length - TROPHY_RUN_LIMIT} more</span>
+            {runs.length > RUN_LIST_LIMIT && (
+              <span className="mt-2 text-[14px] text-white/70">And {runs.length - RUN_LIST_LIMIT} more</span>
             )}
           </div>
         )}
@@ -210,7 +211,7 @@ export function DetailSheet({
   );
 }
 
-const TROPHY_RUN_LIMIT = 12;
+const RUN_LIST_LIMIT = 12;
 const GOLD = "#d9b45f";
 const NEUTRAL_TONE = "#b8c0cc";
 const FORMAT_FILLS = [
@@ -314,7 +315,7 @@ function Breakdown({
   );
 }
 
-function TrophyRun({ event }: { event: PlayerDraftEvent }) {
+function EventRun({ event, markTrophy }: { event: PlayerDraftEvent; markTrophy: boolean }) {
   const when = event.finishedAt ?? event.startedAt;
   const colors = colorsOf(event.colors);
   const body = (
@@ -323,7 +324,8 @@ function TrophyRun({ event }: { event: PlayerDraftEvent }) {
         {when ? dayLabel(when) : "-"}
       </span>
       <SetLogo code={event.setCode} glyphSize={18} className="h-[20px] w-[70px] object-left" />
-      <span className="flex-1 min-w-0 text-[14px] text-white truncate">{prettyFormat(event.format)}</span>
+      <span className="flex-1 min-w-0 text-[14px] text-white truncate">{eventFormatLabel(event.format)}</span>
+      {markTrophy && event.isTrophy && <Trophy size={15} color={GOLD} />}
       <span className="font-display text-[18px] leading-none text-white pt-[2px]">
         {event.wins}-{event.losses}
       </span>
@@ -345,6 +347,10 @@ function TrophyRun({ event }: { event: PlayerDraftEvent }) {
       {body}
     </a>
   );
+}
+
+function eventFormatLabel(format: string): string {
+  return format.startsWith("MidWeek") ? `Midweek ${prettyFormat(format)}` : prettyFormat(format);
 }
 
 export function eventInstant(event: PlayerDraftEvent): string | null {

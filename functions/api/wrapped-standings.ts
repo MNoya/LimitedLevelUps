@@ -1,5 +1,10 @@
-import { BOARD_SOURCE_QUERIES, buildLeaderboard, type BoardSources } from "../../frontend/src/data/leaderboardBuild";
-import { WRAPPED_YEAR, seasonSetsOf, standingsOf } from "../../frontend/src/data/wrapped";
+import {
+  BOARD_SOURCES,
+  buildLeaderboard,
+  type BoardSource,
+  type BoardSources,
+} from "../../frontend/src/data/leaderboardBuild";
+import { FIRST_WRAPPED_YEAR, WRAPPED_YEAR, seasonSetsOf, standingsOf } from "../../frontend/src/data/wrapped";
 import type { LeaderboardRow } from "../../frontend/src/types/leaderboard";
 import { SET_ROWS_QUERY, restRows, toSetSummary, type SetRow } from "../_shared/public-data";
 
@@ -23,6 +28,8 @@ interface StoredBoards {
 }
 
 const REBUILD_AFTER_MS = 4 * 60 * 60 * 1000;
+const BUILD_MARKER_SECONDS = 120;
+const BUILD_WAIT_ATTEMPTS = 10;
 const VIEW_CACHE_SECONDS = 60;
 const YEAR_PATTERN = /^\d{4}$/;
 
@@ -30,6 +37,9 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const params = new URL(context.request.url).searchParams;
   const rawYear = params.get("year") ?? "";
   const year = YEAR_PATTERN.test(rawYear) ? Number(rawYear) : WRAPPED_YEAR;
+  if (year < FIRST_WRAPPED_YEAR || year > WRAPPED_YEAR) {
+    return new Response("Unknown year", { status: 400 });
+  }
   const slug = (params.get("player") ?? "").toLowerCase();
   const codes = (params.get("sets") ?? "").split(",").filter(Boolean);
   if (!slug) {
@@ -39,7 +49,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   if (!stored) {
     return new Response("Upstream error", { status: 502 });
   }
-  const boards = codes.map((code) => (stored.boards[code] ?? []).map(expandRow));
+  const boards = codes.map((code) => (Object.hasOwn(stored.boards, code) ? stored.boards[code] : []).map(expandRow));
   const result = standingsOf(boards, codes, slug);
   return new Response(JSON.stringify(result), {
     headers: {
@@ -55,8 +65,14 @@ const storedBoards = async (
 ): Promise<StoredBoards | null> => {
   const kv = context.env.CARD_STATS;
   const key = `wrapped-boards:${year}`;
-  const cached = kv ? await kv.get<StoredBoards>(key, "json") : null;
+  const markerKey = `${key}:building`;
+  const [cached, building] = kv
+    ? await Promise.all([kv.get<StoredBoards>(key, "json"), kv.get(markerKey)])
+    : [null, null];
   const rebuild = async () => {
+    if (kv) {
+      await kv.put(markerKey, "1", { expirationTtl: BUILD_MARKER_SECONDS });
+    }
     const built = await buildBoards(year);
     if (built && kv) {
       await kv.put(key, JSON.stringify(built));
@@ -64,12 +80,23 @@ const storedBoards = async (
     return built;
   };
   if (!cached) {
-    return rebuild();
+    return building && kv ? awaitOtherBuild(kv, key) : rebuild();
   }
-  if (Date.now() - cached.builtAt > REBUILD_AFTER_MS) {
+  if (!building && Date.now() - cached.builtAt > REBUILD_AFTER_MS) {
     context.waitUntil(rebuild().catch(() => null));
   }
   return cached;
+};
+
+const awaitOtherBuild = async (kv: KVNamespace, key: string): Promise<StoredBoards | null> => {
+  for (let attempt = 0; attempt < BUILD_WAIT_ATTEMPTS; attempt++) {
+    await new Promise((done) => setTimeout(done, 1000));
+    const built = await kv.get<StoredBoards>(key, "json");
+    if (built) {
+      return built;
+    }
+  }
+  return null;
 };
 
 const buildBoards = async (year: number): Promise<StoredBoards | null> => {
@@ -90,12 +117,13 @@ const buildBoards = async (year: number): Promise<StoredBoards | null> => {
 };
 
 const buildBoard = async (setCode: string): Promise<LeaderboardRow[] | null> => {
-  const filter = `&set_code=eq.${encodeURIComponent(setCode)}`;
+  const sourceRows = ({ view, columns, order }: BoardSource) =>
+    pagedViewRows(`${view}?select=${columns}&set_code=eq.${encodeURIComponent(setCode)}&order=${order.join(",")}`);
   const [leaderboard, breakdown, pod, selfReported] = await Promise.all([
-    pagedViewRows(BOARD_SOURCE_QUERIES.leaderboard + filter + "&order=slug"),
-    pagedViewRows(BOARD_SOURCE_QUERIES.breakdown + filter + "&order=slug,format_label"),
-    pagedViewRows(BOARD_SOURCE_QUERIES.pod + filter + "&order=slug"),
-    pagedViewRows(BOARD_SOURCE_QUERIES.selfReported + filter + "&order=slug,reported_at"),
+    sourceRows(BOARD_SOURCES.leaderboard),
+    sourceRows(BOARD_SOURCES.breakdown),
+    sourceRows(BOARD_SOURCES.pod),
+    sourceRows(BOARD_SOURCES.selfReported),
   ]);
   if (!leaderboard || !breakdown || !pod || !selfReported) {
     return null;

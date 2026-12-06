@@ -28,7 +28,7 @@ export function BellCurveSlide({ context }: { context: WrappedContext }) {
   const youMs = CONTENT_START_MS + BELL_FILL_MS;
   return (
     <StandingLayout hero={hero} rest={rest} factsMs={youMs + 400}>
-      <div className="relative w-full max-w-[360px] mx-auto" style={{ aspectRatio: `${BELL_W} / ${BELL_H}` }}>
+      <div className="relative w-full max-w-[360px] lg:max-w-[300px] mx-auto" style={{ aspectRatio: `${BELL_W} / ${BELL_H}` }}>
         <svg viewBox={`0 0 ${BELL_W} ${BELL_H}`} className="absolute inset-0 w-full h-full overflow-visible">
           <defs>
             <linearGradient id="wrapped-bell-fill" x1="0" y1="0" x2="0" y2="1">
@@ -151,7 +151,7 @@ function StandingLayout({
         />
       }
     >
-      <div className="w-full flex flex-col items-center gap-4">
+      <div className="w-full flex flex-col items-center gap-4 lg:pt-8">
         {children}
         <span
           className="w-rise font-display uppercase tracking-[0.12em] text-[20px] text-subtle"
