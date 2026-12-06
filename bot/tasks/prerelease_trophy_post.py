@@ -27,20 +27,24 @@ MSG_BODY = (
 )
 
 def init_prerelease_trophy_post(bot: commands.Bot) -> None:
-    bot.pod_scheduler.add_job(
-        fire_prerelease_post, "cron", args=[bot], hour=f"{POST_TIME.hour}-20", minute=POST_TIME.minute,
-        timezone=OPEN_TZ, id="prerelease-trophy-post", replace_existing=True,
-    )
-    log.info(f"prerelease-trophy: hourly tick armed from {POST_TIME:%H:%M} {OPEN_TZ.key} on prerelease Fridays")
+    today = datetime.now(OPEN_TZ).date()
+    for seed in ALL_SETS:
+        friday = prerelease_friday(seed)
+        if friday is None or friday < today:
+            continue
+        bot.pod_scheduler.add_job(
+            fire_prerelease_post, "cron", args=[bot, seed], hour=f"{POST_TIME.hour}-20", minute=POST_TIME.minute,
+            start_date=datetime.combine(friday, time.min, tzinfo=OPEN_TZ),
+            end_date=datetime.combine(friday, time.max, tzinfo=OPEN_TZ),
+            timezone=OPEN_TZ, id=f"prerelease-trophy-post-{seed.code}", replace_existing=True,
+        )
+        log.info(f"prerelease-trophy: {seed.code} hourly tick armed from {POST_TIME:%H:%M} {OPEN_TZ.key} on {friday}")
 
 
-async def fire_prerelease_post(bot: commands.Bot) -> None:
+async def fire_prerelease_post(bot: commands.Bot, seed: SetSeed) -> None:
     if bot.user is None:
         return
     today = datetime.now(OPEN_TZ).date()
-    seed = prerelease_set_on(today)
-    if seed is None:
-        return
     guild = bot.get_guild(settings.discord_guild_id) if settings.discord_guild_id else None
     if guild is None:
         log.warning("prerelease-trophy: no configured guild, skipping")
@@ -58,13 +62,6 @@ async def fire_prerelease_post(bot: commands.Bot) -> None:
         return
     audit.event("prerelease_trophy_post", set=seed.code, channel_id=str(channel.id))
     log.info(f"prerelease-trophy: posted the {seed.code} reminder in #{channel.name}")
-
-
-def prerelease_set_on(day: date) -> SetSeed | None:
-    for seed in ALL_SETS:
-        if prerelease_friday(seed) == day:
-            return seed
-    return None
 
 
 async def send_trophy_card(

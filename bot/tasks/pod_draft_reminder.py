@@ -135,16 +135,14 @@ async def fire_roster_reminder(event_id: str) -> None:
         log.error(f"fire_roster_reminder for {event_id}: bot reference is not initialised")
         return
 
-    with SessionLocal() as session:
-        event = session.get(PodDraftEvent, event_id)
-        if event is None:
-            log.warning(f"fire_roster_reminder: pod_draft_event {event_id} not found")
-            return
-        if event.socket_status != "pending":
-            log.info(f"fire_roster_reminder: event {event_id} is {event.socket_status}; skipping")
-            return
-        event_time = event.event_time
-
+    loaded = await asyncio.to_thread(_load_event_for_roster_by_id, event_id)
+    if loaded is None:
+        log.warning(f"fire_roster_reminder: pod_draft_event {event_id} not found")
+        return
+    _thread_id, event_time, _name, status, _set_code, _opens_by_hand = loaded
+    if status != "pending":
+        log.info(f"fire_roster_reminder: event {event_id} is {status}; skipping")
+        return
     if event_time <= datetime.now(timezone.utc):
         log.info(f"fire_roster_reminder: event {event_id} already started; skipping")
         return

@@ -163,6 +163,7 @@ PLAY_AGAIN_PODIUM_SLACK_SECONDS = 60
 PLAY_AGAIN_FALLBACK_SECONDS = CHAMPIONSHIP_DEADLINE_SECONDS + PLAY_AGAIN_PODIUM_SLACK_SECONDS
 
 _repost_lock = asyncio.Lock()
+_roll_lock = asyncio.Lock()
 _PLAY_AGAIN_POSTED: set[str] = set()
 
 CHAMPIONSHIP_SLOT_LABEL = "Set Championship"
@@ -2112,27 +2113,28 @@ async def _roll_slot(
     """Open the next day's pods for a slot_key, arm each one's beats, and re-render the live board so the column
     shows them. Returns (bucket_key, slot_time) per pod now gathering, empty when a pod already covers every
     format that slot offers."""
-    board = await asyncio.to_thread(pod_launch.live_launcher_board_sync)
-    if board is None:
-        return []
-    guild_id, channel_id, message_id, board_date = board
-    passed_over = await asyncio.to_thread(
-        pod_launch.expire_open_slot_signals_sync, slot_key=slot_key, day=from_day,
-    )
-    rolled = await asyncio.to_thread(
-        pod_launch.roll_slot_forward_sync,
-        slot_key=slot_key, from_day=from_day, guild_id=guild_id, channel_id=channel_id, message_id=message_id,
-    )
-    await _rerender_poll(bot, message_id, board_date)
-    for signal_id in passed_over:
-        await clear_slot_nudge(bot, signal_id)
-    opened: list[tuple[str, datetime]] = []
-    for signal_id, bucket_key, slot_time in rolled:
-        pod_launch.arm_slot_expiry(bot, signal_id, slot_time)
-        schedule_slot_underfill_checks(bot, signal_id, slot_time, datetime.now(timezone.utc))
-        log.info(f"rolled {slot_key} slot_key from {from_day} to {slot_time.isoformat()} as signal {signal_id}")
-        opened.append((bucket_key, slot_time))
-    return opened
+    async with _roll_lock:
+        board = await asyncio.to_thread(pod_launch.live_launcher_board_sync)
+        if board is None:
+            return []
+        guild_id, channel_id, message_id, board_date = board
+        passed_over = await asyncio.to_thread(
+            pod_launch.expire_open_slot_signals_sync, slot_key=slot_key, day=from_day,
+        )
+        rolled = await asyncio.to_thread(
+            pod_launch.roll_slot_forward_sync,
+            slot_key=slot_key, from_day=from_day, guild_id=guild_id, channel_id=channel_id, message_id=message_id,
+        )
+        await _rerender_poll(bot, message_id, board_date)
+        for signal_id in passed_over:
+            await clear_slot_nudge(bot, signal_id)
+        opened: list[tuple[str, datetime]] = []
+        for signal_id, bucket_key, slot_time in rolled:
+            pod_launch.arm_slot_expiry(bot, signal_id, slot_time)
+            schedule_slot_underfill_checks(bot, signal_id, slot_time, datetime.now(timezone.utc))
+            log.info(f"rolled {slot_key} slot_key from {from_day} to {slot_time.isoformat()} as signal {signal_id}")
+            opened.append((bucket_key, slot_time))
+        return opened
 
 
 def _arm_play_again(bot: commands.Bot, event_id: str) -> None:

@@ -2150,19 +2150,14 @@ async def open_ondemand_lobby(
 
     Every other pod DMs its whole Yes roster, confirmed or not. One table short of firing needs every body
     it can reach, and there is no second table for a late arrival to take a seat away from."""
-    with SessionLocal() as session:
-        event = session.get(PodDraftEvent, event_id)
-        if event is None:
-            log.warning(f"open_ondemand_lobby: event {event_id} not found")
-            return
-        if event.socket_status not in PRE_LAUNCH_STATUSES:
-            log.info(f"open_ondemand_lobby: event {event_id} is {event.socket_status}; skipping")
-            return
-        thread_id = int(event.discord_thread_id)
-        session_id = event.draftmancer_session
-        set_code = event.set_code
-        event_name = event.name
-        event_time = event.event_time
+    loaded = await asyncio.to_thread(_load_event_for_lobby_sync, event_id)
+    if loaded is None:
+        log.warning(f"open_ondemand_lobby: event {event_id} not found")
+        return
+    status, thread_id, session_id, set_code, event_name, event_time = loaded
+    if status not in PRE_LAUNCH_STATUSES:
+        log.info(f"open_ondemand_lobby: event {event_id} is {status}; skipping")
+        return
 
     roster = await asyncio.to_thread(roster_for_event_sync, event_id)
     single_table = await asyncio.to_thread(championship_seeds.rank_override_sync, event_id) is not None
@@ -2222,11 +2217,7 @@ async def open_ondemand_lobby(
         if manager is not None:
             manager.lobby_link_message = link_message
 
-    with SessionLocal() as session:
-        event = session.get(PodDraftEvent, event_id)
-        if event is not None and event.socket_status == "pending":
-            event.socket_status = "reminded"
-            session.commit()
+    await asyncio.to_thread(_mark_lobby_reminded_sync, event_id)
 
     recipients = [(did, name, "yes") for did, name in (seated if split else roster)]
     if not single_table and not split:
@@ -2240,6 +2231,25 @@ async def open_ondemand_lobby(
         await _apply_scheduled_pick_timer(event_id, manager)
         await _offer_pick_2_at_lobby_open(manager, len(roster), single_table, split, set_code)
 
+
+
+def _load_event_for_lobby_sync(event_id: str) -> tuple[str, int, str, str, str, datetime] | None:
+    with SessionLocal() as session:
+        event = session.get(PodDraftEvent, event_id)
+        if event is None:
+            return None
+        return (
+            event.socket_status, int(event.discord_thread_id), event.draftmancer_session, event.set_code,
+            event.name, event.event_time,
+        )
+
+
+def _mark_lobby_reminded_sync(event_id: str) -> None:
+    with SessionLocal() as session:
+        event = session.get(PodDraftEvent, event_id)
+        if event is not None and event.socket_status == "pending":
+            event.socket_status = "reminded"
+            session.commit()
 
 async def _offer_pick_2_at_lobby_open(
     manager, yes_count: int, single_table: bool, split: bool, set_code: str,
@@ -2814,7 +2824,7 @@ async def _retire_registered_message(channel_id: int, message_id: int) -> None:
     longer takes signups, so the card stops pointing at a Draftmancer link and a sign-up row that are
     both gone."""
     channel = await _resolve_channel(channel_id)
-    if channel is None:
+    if channel is None or getattr(channel, "archived", False):
         return
     try:
         message = await channel.fetch_message(message_id)

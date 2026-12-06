@@ -1,13 +1,4 @@
-"""Route failures to the bot-spam channel, so a broken path is noticed before a player reports it.
-
-Railway keeps the full log. This is the alarm, and it is built to stay quiet: one embed per flush
-window, each failure reported once per cooldown carrying the count it accumulated while silent. A storm
-of the same failure is one field saying how many, never one message per occurrence.
-
-A WARNING alerts only when it carries a traceback, since the handled-and-logged path is the bot working
-as designed. `BENIGN_DISCORD_CODES` and `_benign` list the failures dropped outright, each labelled
-where it lives.
-"""
+"""Route failures to the bot-spam channel once per signature per cooldown, keeping external one-off blips log-only"""
 from __future__ import annotations
 
 import asyncio
@@ -15,9 +6,13 @@ import logging
 import os
 import time
 import traceback
+import urllib.error
+from dataclasses import dataclass
 
 import aiohttp
 import discord
+import requests
+import socketio
 from discord.ext import commands
 
 from bot.discord_helpers import run_detached
@@ -29,9 +24,22 @@ REPEAT_COOLDOWN_S = 1800.0
 FINGERPRINTS_PER_MESSAGE = 5
 DETAIL_MAX_CHARS = 900
 TRACE_FRAMES = 4
+EXTERNAL_ALERT_AFTER = 3
 
 APP_MARKER = f"{os.sep}bot{os.sep}"
 SILENT_LOGGERS = ("bot.services.bot_log", "bot.services.error_alerts")
+EXTERNAL_ERRORS = (
+    aiohttp.ClientError,
+    TimeoutError,
+    requests.ConnectionError,
+    requests.Timeout,
+    socketio.exceptions.ConnectionError,
+    discord.DiscordServerError,
+)
+EXTERNAL_DISCORD_CODES = {
+    10015: "interaction token expired",
+    10062: "interaction not answered within three seconds",
+}
 BENIGN_DISCORD_CODES = {
     10003: "unknown channel",
     10008: "unknown message",
@@ -42,40 +50,51 @@ BENIGN_DISCORD_CODES = {
 log = logging.getLogger(__name__)
 
 
-class ErrorAlertHandler(logging.Handler):
-    """Counts failures by crash site and hands the due ones to the flush loop.
+@dataclass
+class PendingAlert:
+    detail: str
+    count: int
+    first_at: float
+    external: bool
 
-    `emit` runs on whichever thread logged, including `asyncio.to_thread` workers, so it only touches
-    memory. Every send happens on the loop, in `flush_alerts`."""
+
+class ErrorAlertHandler(logging.Handler):
+    """Counts failures by signature in memory, since `emit` runs on whichever thread logged; `flush_alerts` sends"""
 
     def __init__(self) -> None:
         super().__init__(level=logging.WARNING)
-        self._pending: dict[str, tuple[str, int]] = {}
+        self._pending: dict[str, PendingAlert] = {}
         self._reported_at: dict[str, float] = {}
 
     def emit(self, record: logging.LogRecord) -> None:
         if not _alertable(record):
             return
-        fingerprint = getattr(record, "alert_fingerprint", None) or _crash_site(record)
-        detail = _compose_detail(record)
-        _, count = self._pending.get(fingerprint, (detail, 0))
-        self._pending[fingerprint] = (detail, count + 1)
+        fingerprint = getattr(record, "alert_fingerprint", None) or _signature(record)
+        pending = self._pending.get(fingerprint)
+        if pending is not None:
+            pending.count += 1
+            return
+        self._pending[fingerprint] = PendingAlert(
+            detail=_compose_detail(record), count=1, first_at=time.monotonic(), external=_external(record),
+        )
 
     def drain(self) -> list[tuple[str, str, int]]:
-        """The failures due now, each `(crash site, detail, count)`. A fingerprint inside its cooldown
-        keeps counting silently and reports the whole run at once when the cooldown lapses, so a failure
-        firing every second still costs one message every half hour."""
+        """The failures due now as `(signature, detail, count)`; one inside its cooldown keeps counting silently"""
         now = time.monotonic()
         due: list[tuple[str, str, int]] = []
-        for fingerprint, (detail, count) in list(self._pending.items()):
+        for fingerprint, pending in list(self._pending.items()):
             if len(due) >= FINGERPRINTS_PER_MESSAGE:
                 break
+            if pending.external and pending.count < EXTERNAL_ALERT_AFTER:
+                if now - pending.first_at > REPEAT_COOLDOWN_S:
+                    del self._pending[fingerprint]
+                continue
             last = self._reported_at.get(fingerprint)
             if last is not None and now - last < REPEAT_COOLDOWN_S:
                 continue
             del self._pending[fingerprint]
             self._reported_at[fingerprint] = now
-            due.append((fingerprint, detail, count))
+            due.append((fingerprint, pending.detail, pending.count))
         self._forget_stale(now)
         return due
 
@@ -152,10 +171,35 @@ def _alertable(record: logging.LogRecord) -> bool:
 
 
 def _benign(record: logging.LogRecord) -> bool:
-    error = record.exc_info[1] if record.exc_info else None
-    if isinstance(error, aiohttp.ClientConnectionError):
+    error = _logged_error(record)
+    if isinstance(error, (aiohttp.ClientConnectionError, asyncio.CancelledError)):
         return True
     return isinstance(error, discord.HTTPException) and error.code in BENIGN_DISCORD_CODES
+
+
+def _external(record: logging.LogRecord) -> bool:
+    error = _logged_error(record)
+    if isinstance(error, EXTERNAL_ERRORS):
+        return True
+    if isinstance(error, discord.HTTPException):
+        return error.status == 429 or error.code in EXTERNAL_DISCORD_CODES
+    if isinstance(error, requests.HTTPError):
+        return error.response is not None and error.response.status_code >= 500
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500
+    return isinstance(error, urllib.error.URLError)
+
+
+def _logged_error(record: logging.LogRecord) -> BaseException | None:
+    return record.exc_info[1] if record.exc_info else None
+
+
+def _signature(record: logging.LogRecord) -> str:
+    error = _logged_error(record)
+    site = _crash_site(record)
+    if error is None:
+        return site
+    return f"{type(error).__name__} at {site}"
 
 
 def _crash_site(record: logging.LogRecord) -> str:
@@ -190,7 +234,7 @@ def _compose_detail(record: logging.LogRecord) -> str:
 
 
 def _exception_line(record: logging.LogRecord) -> str:
-    error = record.exc_info[1] if record.exc_info else None
+    error = _logged_error(record)
     if error is None:
         return ""
     return f"{type(error).__name__}: {error}"

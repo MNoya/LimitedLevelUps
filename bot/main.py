@@ -262,9 +262,8 @@ def build_bot(guild_id: int) -> commands.Bot:
 
         await emojis.load(bot)
 
-        # Pod-draft scheduler — in-memory; on_ready() runs a sweep that re-arms any
-        # pending T-5 reminders so restarts don't lose work
-        bot.pod_scheduler = AsyncIOScheduler()
+        # In-memory; on_ready() re-arms pending reminders so a restart loses no work
+        bot.pod_scheduler = AsyncIOScheduler(job_defaults={"misfire_grace_time": 30, "coalesce": True})
         bot.pod_scheduler.start()
         init_reminder(bot)
         init_underfill()

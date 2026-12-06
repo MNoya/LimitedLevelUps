@@ -49,9 +49,9 @@ async def voice_invite_url(channel: discord.VoiceChannel) -> str:
     invite is what Discord's own Invite to Voice Chat button creates, and it is what draws the wide join
     card with the current occupants.
 
-    The failure logs without a traceback: a Community server refuses guest invites outright, so the retry
-    is the ordinary path here, and `error_alerts` promotes any WARNING carrying a traceback to bot-spam."""
-    for guest in (True, False):
+    A Community server refuses guest invites outright, so it skips straight to the plain one."""
+    guest_options = (False,) if "COMMUNITY" in channel.guild.features else (True, False)
+    for guest in guest_options:
         try:
             invite = await channel.create_invite(
                 max_age=VOICE_INVITE_MAX_AGE, unique=False, guest=guest, reason=VOICE_INVITE_REASON,

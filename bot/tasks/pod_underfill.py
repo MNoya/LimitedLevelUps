@@ -150,20 +150,17 @@ def _arm_underfill_beats(
 
 
 async def fire_underfill(bot: commands.Bot, event_id: str, hours_before: int, resurface: bool = False) -> None:
-    with SessionLocal() as session:
-        event = session.get(PodDraftEvent, event_id)
-        if event is None:
-            log.warning(f"fire_underfill: pod_draft_event {event_id} not found")
-            return
-        if event.socket_status != "pending":
-            log.info(f"fire_underfill: event {event_id} is {event.socket_status}; skipping")
-            return
-        if is_championship(event.name):
-            log.info(f"fire_underfill: {event_id} is a championship, which recruits nobody; skipping")
-            return
-        event_time = event.event_time
-        name = event.name
-
+    loaded = await asyncio.to_thread(_load_event_by_id_for_nudge, event_id)
+    if loaded is None:
+        log.warning(f"fire_underfill: pod_draft_event {event_id} not found")
+        return
+    name, event_time, status = loaded
+    if status != "pending":
+        log.info(f"fire_underfill: event {event_id} is {status}; skipping")
+        return
+    if is_championship(name):
+        log.info(f"fire_underfill: {event_id} is a championship, which recruits nobody; skipping")
+        return
     if event_time <= datetime.now(timezone.utc):
         log.info(f"fire_underfill: event {event_id} already started; skipping")
         return

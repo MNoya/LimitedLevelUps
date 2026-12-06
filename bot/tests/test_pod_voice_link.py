@@ -32,6 +32,15 @@ def test_voice_link_falls_back_by_invite_permission(guest_invites, can_invite, e
     assert getattr(channel, expected_url) in thread.sent[0]
 
 
+def test_community_server_skips_the_guest_invite():
+    mgr, thread, channel = _manager(guest_invites=False, community=True)
+
+    asyncio.run(mgr.post_voice_offer())
+
+    assert channel.invite_attempts == [False]
+    assert channel.plain_invite_url in thread.sent[0]
+
+
 def test_voice_link_skips_and_latches_when_channel_absent():
     mgr, thread, _ = _manager(voice_channel=False)
 
@@ -84,11 +93,14 @@ def test_a_team_draft_without_two_free_rooms_falls_back_to_the_shared_channel():
 
 
 def _manager(
-    *, voice_channel: bool = True, can_invite: bool = True, guest_invites: bool = True,
+    *, voice_channel: bool = True, can_invite: bool = True, guest_invites: bool = True, community: bool = False,
     rooms: list["_Channel"] | None = None,
 ) -> tuple[PodDraftManager, "_Thread", "_Channel | None"]:
     channel = (
-        _Channel(settings.pod_draft_voice_channel_name, can_invite=can_invite, guest_invites=guest_invites)
+        _Channel(
+            settings.pod_draft_voice_channel_name, can_invite=can_invite, guest_invites=guest_invites,
+            community=community,
+        )
         if voice_channel else None
     )
     voice_channels = ([channel] if channel else []) + (rooms or [])
@@ -114,8 +126,11 @@ async def _resolved(value):
 class _Channel:
     def __init__(
         self, name: str, *, can_invite: bool = True, guest_invites: bool = True, members: list | None = None,
+        community: bool = False,
     ) -> None:
         self.name = name
+        self.guild = SimpleNamespace(features=["COMMUNITY"] if community else [])
+        self.invite_attempts: list[bool] = []
         self.members = members or []
         self.jump_url = f"https://discord.com/channels/1/{name}"
         self.invite_url = "https://discord.gg/podvoice"
@@ -124,6 +139,7 @@ class _Channel:
         self._guest_invites = guest_invites
 
     async def create_invite(self, *, guest: bool = False, **kwargs):
+        self.invite_attempts.append(guest)
         if not self._can_invite:
             raise discord.HTTPException(_ForbiddenResponse(), "Missing Permissions")
         if guest and not self._guest_invites:
