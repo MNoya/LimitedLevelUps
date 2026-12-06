@@ -15,6 +15,7 @@ import { PLAYER_BASE } from "../../data/utils";
 import { ImageBuildCancelled, asJpeg, canCopyImages, deferredBlob } from "../../lib/share-image";
 import { postWrappedToDiscord, type DiscordPostResult } from "../../data/wrappedShare";
 import { DiscordIcon } from "../BrandIcons";
+import { openDiscordInApp } from "../../lib/discord-link";
 import { buildNodeImage, copyImageBlob, imageFileName, saveImageBlob } from "./shareImage";
 import type { WrappedContext } from "./context";
 import { STOP_TAP, afterEntrances, delay, useWideFrame } from "./parts";
@@ -294,6 +295,7 @@ function DiscordPostLink({ postUrl }: { postUrl: string }) {
       href={postUrl}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={(e) => openDiscordInApp(e, postUrl)}
       {...STOP_TAP}
       className="group relative block h-12 no-underline text-white font-mono font-bold tracking-[0.12em] text-[14px]"
     >

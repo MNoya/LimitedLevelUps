@@ -1,5 +1,6 @@
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { ExternalLink, X } from "lucide-react";
+import { openDiscordInApp } from "../../lib/discord-link";
 import { Trophy } from "../Brand";
 import { Pips } from "../ManaPips";
 import { colorsOf, prettyFormat, winPct } from "../../data/utils";
@@ -93,7 +94,10 @@ export function EventLink({
       target="_blank"
       rel="noopener noreferrer"
       {...STOP_TAP}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        openDiscordInApp(e, href);
+      }}
       className={`${TAPPABLE_CLASS} ${armed ? "" : "pointer-events-none"} ${className ?? ""}`}
       style={style}
     >
@@ -355,6 +359,7 @@ function EventRun({ event, markTrophy }: { event: PlayerDraftEvent; markTrophy: 
       href={event.externalUrl}
       target="_blank"
       rel="noreferrer"
+      onClick={(e) => openDiscordInApp(e, event.externalUrl!)}
       className={`${row} no-underline -mx-2 px-2 transition-colors hover:bg-white/[0.06]`}
     >
       {body}
