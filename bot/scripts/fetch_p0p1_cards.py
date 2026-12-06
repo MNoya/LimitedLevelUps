@@ -25,14 +25,16 @@ results) defaults to release + 28 days, independent of the deadline, so an early
 shorten the 17lands data window. Bare dates mean noon ET, matching the release clock in
 ``bot/sets.py``.
 
-A new contest is written at the current ballot layout, version 2: five color commons, five color
-uncommons, one multicolor uncommon and one Best Card rare/mythic. An existing contest keeps its
-own ``layout``.
+A new contest is written at the current ballot layout, version 3: five color commons, five color
+uncommons, one multicolor uncommon and one Best Card rare/mythic, with a hybrid counted only for a
+color that can pay its whole cost. Version 2 is the same ballot counting a hybrid for any color in a
+hybrid symbol. An existing contest keeps its own ``layout``.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -104,18 +106,25 @@ def extract_card(raw: dict) -> dict:
 
 
 COLORS = ("W", "U", "B", "R", "G")
-LAYOUT_VERSION = 2
-
-def _color_count(playable: list[dict], color: str, rarity: str) -> int:
-    return sum(
-        1
-        for c in playable
-        if c["rarity"] == rarity
-        and (c["colors"] == [color] or castable_with_one_color(c.get("manaCost", ""), color))
-    )
+LAYOUT_VERSION = 3
 
 
-def report_pool_coverage(cards: list[dict]) -> list[str]:
+def in_color_slot(card: dict, color: str, layout: int) -> bool:
+    if card["colors"] == [color]:
+        return True
+    mana_cost = card.get("manaCost", "")
+    one_color_hybrid_layout = 3
+    if layout >= one_color_hybrid_layout:
+        return castable_with_one_color(mana_cost, color)
+    hybrid_symbols = re.finditer(r"\{([WUBRG])/([WUBRG])\}", mana_cost)
+    return any(color in (m.group(1), m.group(2)) for m in hybrid_symbols)
+
+
+def _color_count(playable: list[dict], color: str, rarity: str, layout: int) -> int:
+    return sum(1 for c in playable if c["rarity"] == rarity and in_color_slot(c, color, layout))
+
+
+def report_pool_coverage(cards: list[dict], layout: int) -> list[str]:
     """Print what the 12 slots have to draw from and return the shortfalls. Mid-spoiler a set is
     missing whole slots, so the pool has to be complete before voting opens; say so here instead of
     on the live ballot. Color slots count mono-color and hybrid-of-color at their rarity."""
@@ -125,7 +134,7 @@ def report_pool_coverage(cards: list[dict]) -> list[str]:
     print("Slot coverage:")
     for rarity in ("common", "uncommon"):
         for color in COLORS:
-            count = _color_count(playable, color, rarity)
+            count = _color_count(playable, color, rarity, layout)
             print(f"  {color} {rarity:8}      {count:4}")
             if count == 0:
                 shortfalls.append(f"no {color} {rarity}s")
@@ -262,7 +271,7 @@ def main() -> None:
 
     existing = read_contests().get(set_code)
     layout = resolve_layout(existing)
-    shortfalls = report_pool_coverage(cards)
+    shortfalls = report_pool_coverage(cards, layout)
 
     if shortfalls:
         print(f"POOL INCOMPLETE: {', '.join(shortfalls)}. Those slots have nothing to pick from.")

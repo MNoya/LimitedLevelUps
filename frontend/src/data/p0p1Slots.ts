@@ -154,11 +154,22 @@ function monoColor(color: string, rarity: Rarity) {
     card.rarity === rarity && card.colors.length === 1 && card.colors[0] === color && !picked.has(card.name);
 }
 
-function monoOrHybridColor(color: string, rarity: Rarity) {
+function hasHybridSymbolOf(manaCost: string, color: string): boolean {
+  for (const m of manaCost.matchAll(/\{([WUBRG])\/([WUBRG])\}/g)) {
+    if (m[1] === color || m[2] === color) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function monoOrHybridColor(color: string, rarity: Rarity, layout: number) {
+  const oneColorHybridLayout = 3;
+  const hybridIn = layout >= oneColorHybridLayout ? castableWithOneColor : hasHybridSymbolOf;
   return (card: Card, picked: Set<string>) =>
     card.rarity === rarity &&
     !picked.has(card.name) &&
-    ((card.colors.length === 1 && card.colors[0] === color) || castableWithOneColor(card.manaCost, color));
+    ((card.colors.length === 1 && card.colors[0] === color) || hybridIn(card.manaCost, color));
 }
 
 const COLORS = ["W", "U", "B", "R", "G"] as const;
@@ -197,18 +208,19 @@ function buildSlotsV1(): SlotDefinition[] {
 
 // Layout 2: each color's common then uncommon (hybrids count for their color at both rarities), the
 // Gold signpost uncommon, and a Best Card rare/mythic. FRA onward. WWUUBBRRGG keeps a color's two
-// slots adjacent in the one-row ballot.
-function buildSlotsV2(): SlotDefinition[] {
+// slots adjacent in the one-row ballot. Layout 3 is the same ballot counting a hybrid only for a color
+// that can pay its whole cost.
+function buildSlotsV2(layout: number): SlotDefinition[] {
   const colorSlots = COLORS.flatMap((c) => [
     {
       key: `${COLOR_LABELS[c].toLowerCase()}_common` as SlotKey,
       label: `${COLOR_LABELS[c]} Common`,
-      filter: monoOrHybridColor(c, "common"),
+      filter: monoOrHybridColor(c, "common", layout),
     },
     {
       key: `${COLOR_LABELS[c].toLowerCase()}_uncommon` as SlotKey,
       label: `${COLOR_LABELS[c]} Uncommon`,
-      filter: monoOrHybridColor(c, "uncommon"),
+      filter: monoOrHybridColor(c, "uncommon", layout),
     },
   ]);
   return [
@@ -223,7 +235,8 @@ function buildSlotsV2(): SlotDefinition[] {
 }
 
 export function buildSlots(config?: ContestConfig): SlotDefinition[] {
-  return (config?.layout ?? 1) >= 2 ? buildSlotsV2() : buildSlotsV1();
+  const layout = config?.layout ?? 1;
+  return layout >= 2 ? buildSlotsV2(layout) : buildSlotsV1();
 }
 
 // The slot list for a contest addressed by set code, the per-contest replacement for a global

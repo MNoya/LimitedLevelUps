@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timezone
 
-from bot.scripts.fetch_p0p1_cards import LAYOUT_VERSION, resolve_layout
+from bot.scripts.fetch_p0p1_cards import LAYOUT_VERSION, in_color_slot, resolve_layout
 from bot.services.p0p1_contest import SCORING_WINDOW, all_contests
 
 
@@ -47,3 +47,13 @@ def test_resolve_layout():
     assert resolve_layout(None) == LAYOUT_VERSION
     assert resolve_layout({"layout": 2}) == 2
     assert resolve_layout({"name": "The Hobbit"}) == 1
+
+
+def test_layout_2_contests_keep_counting_a_hybrid_for_any_color_in_its_symbols():
+    card = {"colors": ["W", "B", "R"], "manaCost": "{R}{W/B}"}
+
+    in_white_live = in_color_slot(card, "W", 2)
+    in_white_new = in_color_slot(card, "W", 3)
+
+    assert in_white_live
+    assert not in_white_new
