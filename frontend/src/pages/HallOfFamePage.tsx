@@ -196,7 +196,7 @@ function ChampionshipCard({
               <Crown size={14} />
               {championTitle(setCode, champion?.eventId)}
             </span>
-            <span className="block font-display text-[34px] leading-none tracking-[0.04em] text-text truncate">
+            <span className="block font-display text-[34px] md:max-lg:text-[27px] leading-none tracking-[0.04em] text-text truncate">
               {champion ? stripDiscriminator(champion.championDisplayName ?? "").toUpperCase() : "TBD"}
             </span>
           </span>

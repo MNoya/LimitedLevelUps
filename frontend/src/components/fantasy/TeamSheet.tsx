@@ -958,7 +958,7 @@ function SpoilerEye({ on, onToggle }: { on: boolean; onToggle: () => void }) {
         onPointerUp={showToastOnTap}
         onPointerEnter={(event) => event.pointerType === "mouse" && setHover(true)}
         onPointerLeave={() => setHover(false)}
-        className="flex p-0.5 bg-transparent border-0 cursor-pointer text-subtle hover:text-text transition-colors"
+        className="relative flex p-0.5 before:absolute before:-inset-2.5 before:content-[''] bg-transparent border-0 cursor-pointer text-subtle hover:text-text transition-colors"
       >
         <Icon size={16} />
       </button>
@@ -1123,7 +1123,7 @@ function MobileHeader({ status }: { status: ReactNode }) {
             onClick={() => setOpen((value) => !value)}
             aria-expanded={open}
             aria-label={open ? "Hide rules" : "Show rules"}
-            className="absolute left-full top-1/2 -translate-y-1/2 ml-1.5 flex bg-transparent border-0 p-0 cursor-pointer"
+            className="absolute left-full top-1/2 -translate-y-1/2 ml-1.5 flex before:absolute before:-inset-3 before:content-[''] bg-transparent border-0 p-0 cursor-pointer"
           >
             <ChevronDown size={18} className={`text-subtle transition-transform ${open ? "" : "-rotate-90"}`} />
           </button>

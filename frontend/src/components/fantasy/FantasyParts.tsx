@@ -142,7 +142,7 @@ export function EventSwitcher({ activeCode, mobile = false }: { activeCode: stri
           type="button"
           onClick={toggle}
           aria-label="Switch event"
-          className="flex items-center justify-center w-6 h-6 -mb-0.5 border border-border2 bg-surface text-subtle hover:text-text hover:bg-surface2 cursor-pointer transition-colors"
+          className="relative flex items-center justify-center w-6 h-6 -mb-0.5 before:absolute before:-inset-2 before:content-[''] border border-border2 bg-surface text-subtle hover:text-text hover:bg-surface2 cursor-pointer transition-colors"
         >
           <ChevronDown strokeWidth={2.5} className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
         </button>
