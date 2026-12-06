@@ -2,10 +2,6 @@ import React from "react";
 import { Info } from "./Icons";
 import { cn } from "../lib/utils";
 
-// Compact label + value tile used in the player profile mobile hero strip.
-// `accent` paints the value green for the headline POINTS metric. Mirrors the
-// desktop StatStrip font choice (Bebas Neue) for visual parity.
-
 export function StatChip({
   label,
   value,
@@ -23,7 +19,7 @@ export function StatChip({
     "flex flex-col items-center text-center py-[7px] px-[6px] bg-surface border border-border min-w-0 overflow-hidden";
   const inner = (
     <>
-      <span className="text-[10.5px] tracking-[0.16em] leading-none text-muted font-display whitespace-nowrap relative inline-block">
+      <span className="text-[12px] tracking-[0.16em] leading-none text-muted font-display whitespace-nowrap relative inline-block">
         {label}
         {onClick && (
           <span

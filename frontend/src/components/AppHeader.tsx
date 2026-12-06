@@ -670,7 +670,7 @@ function isProPlayPath(pathname: string): boolean {
 
 function navPillClass(active: boolean): string {
   return cn(
-    "absolute -top-2.5 z-10 rounded-full border border-green px-1.5 py-0.5 text-[9px] leading-none",
+    "absolute -top-2.5 z-10 rounded-full border border-green px-1.5 py-0.5 text-[12px] leading-none",
     "font-sans font-bold tracking-wide",
     active ? "bg-bg text-green" : "bg-green text-bg",
   );
