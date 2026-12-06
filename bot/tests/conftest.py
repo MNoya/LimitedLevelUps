@@ -16,12 +16,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture(scope="session")
 def postgres_url():
-    """TEST_DATABASE_URL reuses an already-running Postgres and skips the container start, which otherwise costs every
-    run about 1.6s. Reading .env by value keeps the rest of it out of os.environ, so local runs match CI."""
+    """TEST_DATABASE_URL reuses a running Postgres; .env is read by value so the rest of it stays out of os.environ"""
     env_file = dotenv_values(REPO_ROOT / ".env")
     configured = os.environ.get("TEST_DATABASE_URL") or env_file.get("TEST_DATABASE_URL")
     if configured:
         os.environ["DATABASE_URL"] = verified_test_database(configured)
+        reset_schema(configured)
         yield configured
         return
     with PostgresContainer("postgres:17-alpine") as pg:
@@ -70,3 +70,13 @@ def verified_test_database(url):
             "Every table in it would be truncated. Use a database with 'test' in the name."
         )
     return url
+
+
+def reset_schema(url):
+    """create_all never adds a column to an existing table, so a reused database starts from an empty schema"""
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+        conn.execute(text("GRANT USAGE ON SCHEMA public TO PUBLIC"))
+    engine.dispose()
