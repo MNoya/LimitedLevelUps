@@ -50,7 +50,7 @@ function useCardImage(cardRef: RefObject<HTMLDivElement | null>, key: string): C
         pending.reject(new Error("The share card is not mounted"));
         return;
       }
-      buildNodeImage(node).then(
+      buildNodeImage(node, CARD_PIXEL_RATIO).then(
         (blob) => (blob ? pending.resolve(blob) : pending.reject(new Error("The share image did not build"))),
         pending.reject,
       );
@@ -61,7 +61,8 @@ function useCardImage(cardRef: RefObject<HTMLDivElement | null>, key: string): C
   return { ready, pending: image.promise };
 }
 
-const CARD_SETTLE_MS = 900;
+const CARD_SETTLE_MS = 300;
+const CARD_PIXEL_RATIO = 2;
 const ACTION_ROW_PX = 60;
 
 function useCardScale(reservedPx: number): number {
