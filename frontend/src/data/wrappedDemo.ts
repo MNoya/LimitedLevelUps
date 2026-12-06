@@ -43,10 +43,18 @@ const DEMO_POD: PodRecap = {
   matchLosses: 17,
   opponents: 22,
   rival: { key: "finkel", name: "Finkel", avatarUrl: null, played: 6, won: 4, lost: 2, podSlugs: [] },
+  rivals: [
+    { key: "finkel", name: "Finkel", avatarUrl: null, played: 6, won: 4, lost: 2, podSlugs: [] },
+    { key: "lsv", name: "LSV", avatarUrl: null, played: 4, won: 1, lost: 3, podSlugs: [] },
+    { key: "reid", name: "Reid", avatarUrl: null, played: 3, won: 2, lost: 1, podSlugs: [] },
+    { key: "budde", name: "Budde", avatarUrl: null, played: 2, won: 1, lost: 1, podSlugs: [] },
+  ],
   tablemate: { key: "lsv", name: "LSV", avatarUrl: null, tables: 9 },
   championships: [
     {
       setCode: "TLA",
+      label: "Set",
+      eventSlug: "tla-set-championship",
       eventDate: "2026-01-03",
       result: "finalist",
       placement: 1,
@@ -56,6 +64,8 @@ const DEMO_POD: PodRecap = {
     },
     {
       setCode: "ECL",
+      label: "Set",
+      eventSlug: "ecl-set-championship",
       eventDate: "2026-02-28",
       result: "champion",
       placement: 1,
@@ -65,6 +75,8 @@ const DEMO_POD: PodRecap = {
     },
     {
       setCode: "HOB",
+      label: "Set",
+      eventSlug: "hob-set-championship",
       eventDate: "2026-09-19",
       result: "played",
       placement: 5,

@@ -38,6 +38,7 @@ import {
   fetchOtherColorsLeaderboard,
   fetchPlayerDraftEvents,
   fetchLifetimeDraftEvents,
+  fetchSelfReportedEventsBetween,
   fetchLifetimeProfile,
   fetchLifetimeStats,
   LIFETIME_EVENTS_PAGE,
@@ -54,6 +55,8 @@ import {
   fetchPlayersDraftEvents,
   fetchPodEventMatches,
   fetchPodEventParticipants,
+  fetchPodEventIdsOfPlayer,
+  fetchPodEventsByIds,
   fetchPodEventsBySlugs,
   fetchPodEventsMatches,
   fetchPodEventsParticipants,
@@ -107,7 +110,7 @@ import { fetchCubeCardNames } from "./podFormats";
 import { useNow } from "../lib/countdown";
 import { ACTIVE_SET_CODE } from "./constants";
 import { playerPath } from "./utils";
-import { splitChampionshipFinals } from "./wrapped";
+import { selfReportedDraftEvent, splitChampionshipFinalSlugs } from "./wrapped";
 const THIRTY_MINUTES = 30 * 60 * 1000;
 const LIVE_POLL_MS = 30 * 1000;
 const ONE_HOUR = 60 * 60 * 1000;
@@ -464,22 +467,23 @@ export function useYearDraftEvents(slug: string | undefined, year: number) {
   });
 }
 
-export function usePodYearRows(podSlugs: string[]) {
+export function usePodYearRows(slug: string | undefined) {
   return useQuery({
-    queryKey: ["pod-year-rows", podSlugs.join()],
+    queryKey: ["pod-year-rows", slug],
     queryFn: async () => {
-      const [pods, championships] = await Promise.all([
-        fetchPodEventsBySlugs(podSlugs),
-        fetchPodEventsBySlugs(splitChampionshipFinals(podSlugs)),
+      const [myEventIds, championships] = await Promise.all([
+        fetchPodEventIdsOfPlayer(slug!),
+        fetchPodEventsBySlugs(splitChampionshipFinalSlugs()),
       ]);
-      const eventIds = [...new Set([...pods, ...championships].map((event) => event.eventId))];
-      const [participants, matches] = await Promise.all([
+      const eventIds = [...new Set([...myEventIds, ...championships.map((event) => event.eventId)])];
+      const [pods, participants, matches] = await Promise.all([
+        fetchPodEventsByIds(myEventIds),
         fetchPodEventsParticipants(eventIds),
         fetchPodEventsMatches(eventIds),
       ]);
       return { pods, championships, participants, matches };
     },
-    enabled: podSlugs.length > 0,
+    enabled: !!slug,
     staleTime: THIRTY_MINUTES,
   });
 }
@@ -1055,9 +1059,17 @@ export function useP0P1Ratings(setCode: string) {
 }
 
 async function fetchYearDraftEvents(slug: string, year: number): Promise<PlayerDraftEvent[]> {
-  const pageSize = 1000;
   const start = `${year}-01-01`;
   const endExclusive = `${year + 1}-01-01`;
+  const [tracked, selfReported] = await Promise.all([
+    fetchTrackedYearEvents(slug, start, endExclusive),
+    fetchSelfReportedEventsBetween(slug, start, endExclusive),
+  ]);
+  return [...tracked, ...selfReported.map(selfReportedDraftEvent)];
+}
+
+async function fetchTrackedYearEvents(slug: string, start: string, endExclusive: string): Promise<PlayerDraftEvent[]> {
+  const pageSize = 1000;
   const events: PlayerDraftEvent[] = [];
   for (;;) {
     const page = await fetchLifetimeDraftEvents(slug, events.length, pageSize, "ALL", "ALL", start, endExclusive);

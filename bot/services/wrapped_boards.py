@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -30,6 +30,17 @@ class BoardRow:
         return [self.slug, rank, self.score, self.trophies, self.events, self.wins, self.losses]
 
 
+@dataclass
+class YearTotal:
+    trophies: int
+    events: int
+    wins: int
+    losses: int
+
+    def compact(self) -> list[int]:
+        return [self.trophies, self.events, self.wins, self.losses]
+
+
 def publish_wrapped_boards(session: Session, kv: CardStatsKv, today: date) -> None:
     for year in range(FIRST_WRAPPED_YEAR, today.year + 1):
         kv.write(wrapped_boards_key(year), build_year_boards(session, year))
@@ -42,7 +53,50 @@ def wrapped_boards_key(year: int) -> str:
 
 def build_year_boards(session: Session, year: int) -> dict:
     boards = {code: ranked_board(session, code) for code in season_set_codes(session, year)}
-    return {"builtAt": int(time.time() * 1000), "boards": boards}
+    totals = {slug: total.compact() for slug, total in year_totals(session, year).items()}
+    return {"builtAt": int(time.time() * 1000), "boards": boards, "totals": totals}
+
+
+def year_totals(session: Session, year: int) -> dict[str, YearTotal]:
+    window = {
+        "start": datetime(year, 1, 1, tzinfo=UTC),
+        "end": datetime(year + 1, 1, 1, tzinfo=UTC),
+    }
+    totals: dict[str, YearTotal] = {}
+    tracked = session.execute(
+        text(
+            "SELECT slug, COUNT(*) AS events, COUNT(*) FILTER (WHERE is_trophy) AS trophies, "
+            "COALESCE(SUM(wins), 0) AS wins, COALESCE(SUM(losses), 0) AS losses "
+            "FROM public_player_draft_events "
+            "WHERE (format <> 'PodDraft' OR wins > 0 OR losses > 0) "
+            "AND finished_at >= :start AND finished_at < :end "
+            "GROUP BY slug"
+        ),
+        window,
+    ).all()
+    for r in tracked:
+        totals[r.slug] = YearTotal(int(r.trophies), int(r.events), int(r.wins), int(r.losses))
+    self_reported = session.execute(
+        text(
+            "SELECT slug, record, is_trophy FROM public_self_reported_events "
+            "WHERE reported_at >= :start AND reported_at < :end"
+        ),
+        window,
+    ).all()
+    for r in self_reported:
+        total = totals.setdefault(r.slug, YearTotal(0, 0, 0, 0))
+        wins, losses = record_wins_losses(r.record)
+        total.events += 1
+        total.trophies += 1 if r.is_trophy else 0
+        total.wins += wins
+        total.losses += losses
+    return totals
+
+
+def record_wins_losses(record: str) -> tuple[int, int]:
+    parts = [int(part) if part.strip().isdigit() else 0 for part in (record or "").split("-")]
+    parts += [0, 0]
+    return parts[0], parts[1]
 
 
 def season_set_codes(session: Session, year: int) -> list[str]:

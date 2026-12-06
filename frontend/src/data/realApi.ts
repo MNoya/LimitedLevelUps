@@ -32,7 +32,7 @@ import {
   type ScoringStatRow,
 } from "./scoring";
 import { buildLeaderboard, BOARD_SOURCES, type BoardSource } from "./leaderboardBuild";
-import { standingsOf, type WrappedStandings } from "./wrapped";
+import { boardTotals, standingsOf, type WrappedStandings } from "./wrapped";
 import { aggregatePodStandings } from "./podSeasons";
 import { podBoardWindowFor, type PodBoardWindow } from "./podFormats";
 import { cubeBoardCode, CUBE_VARIANTS } from "./cubeVariants";
@@ -64,6 +64,7 @@ import type {
   PodCalendarDayRow,
   PodSetCode,
   RecentTrophy,
+  SelfReportedEvent,
   SetPlayed,
   SetSummary,
   TrophyLeaderboardRow,
@@ -372,7 +373,7 @@ export async function fetchWrappedStandings(slug: string, year: number, setCodes
     return (await resp.json()) as WrappedStandings;
   }
   const boards = await Promise.all(setCodes.map(fetchLeaderboard));
-  return standingsOf(boards, setCodes, slug);
+  return standingsOf(boards, setCodes, slug, boardTotals(boards));
 }
 
 export async function fetchLeaderboard(setCode: string): Promise<LeaderboardRow[]> {
@@ -1531,6 +1532,21 @@ export async function fetchLifetimeDraftEvents(
   return (data ?? []).map((r) => adaptDraftEvent(r as unknown as Record<string, unknown>));
 }
 
+export async function fetchSelfReportedEventsBetween(
+  slug: string,
+  start: string,
+  endExclusive: string,
+): Promise<SelfReportedEvent[]> {
+  const { data, error } = await client()
+    .from("public_self_reported_events")
+    .select("*")
+    .eq("slug", slug)
+    .gte("reported_at", start)
+    .lt("reported_at", endExclusive);
+  if (error) throw error;
+  return (data ?? []).map((r) => adaptSelfReportedEvent(r));
+}
+
 export async function fetchLifetimeStats(
   slug: string,
   formatFilter = "ALL",
@@ -1826,6 +1842,25 @@ export async function fetchPodEventsBySlugs(slugs: string[]): Promise<PodEventSu
   }
   const rows = await inChunks(slugs, 100, (chunk) =>
     client().from("public_pod_draft_events").select("*").in("slug", chunk),
+  );
+  return rows.map((r) => adaptPodEvent(r as Record<string, unknown>));
+}
+
+export async function fetchPodEventIdsOfPlayer(slug: string): Promise<string[]> {
+  const { data, error } = await client()
+    .from("public_pod_draft_event_participants")
+    .select("event_id")
+    .eq("player_slug", slug);
+  if (error) throw error;
+  return (data ?? []).map((row) => row.event_id as string);
+}
+
+export async function fetchPodEventsByIds(eventIds: string[]): Promise<PodEventSummary[]> {
+  if (eventIds.length === 0) {
+    return [];
+  }
+  const rows = await inChunks(eventIds, 50, (chunk) =>
+    client().from("public_pod_draft_events").select("*").in("event_id", chunk),
   );
   return rows.map((r) => adaptPodEvent(r as Record<string, unknown>));
 }

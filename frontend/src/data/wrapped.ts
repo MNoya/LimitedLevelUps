@@ -4,10 +4,12 @@ import type {
   PodEventMatchRow,
   PodEventParticipantRow,
   PodEventSummary,
+  SelfReportedEvent,
   SetSummary,
 } from "../types/leaderboard";
 import { FORMAT_BUCKETS } from "./format-buckets";
 import { boxesForEvent } from "./scoring";
+import { specialChampionshipOfSet, type SpecialChampionship } from "./specialChampionships";
 import { colorsOf, isChampionshipEvent, isRealSeasonSet, lcqCashPrize } from "./utils";
 
 export interface Tally {
@@ -69,6 +71,13 @@ export interface SetFinish {
   rank: number;
   score: number;
   players: number;
+}
+
+export interface YearTotal {
+  trophies: number;
+  events: number;
+  wins: number;
+  losses: number;
 }
 
 export interface Standing {
@@ -143,12 +152,45 @@ export function buildWrapped(events: PlayerDraftEvent[]): WrappedStats {
   };
 }
 
+export function selfReportedDraftEvent(report: SelfReportedEvent): PlayerDraftEvent {
+  const [wins, losses] = recordWinsLosses(report.record);
+  return {
+    slug: "",
+    setCode: report.setCode,
+    eventId: `self-reported-${report.sourceMessageId}`,
+    format: SELF_REPORTED_FORMATS[report.format ?? ""] ?? report.format ?? report.platform,
+    expansion: report.setCode,
+    wins,
+    losses,
+    isTrophy: report.isTrophy,
+    colors: report.colors,
+    startedAt: null,
+    finishedAt: report.reportedAt,
+    externalUrl: report.sourceUrl,
+  };
+}
+
+export function recordWinsLosses(record: string): [number, number] {
+  const [wins = 0, losses = 0] = record.split("-").map((part) => Number.parseInt(part, 10) || 0);
+  return [wins, losses];
+}
+
+const SELF_REPORTED_FORMATS: Record<string, string> = {
+  Premier: "PremierDraft",
+  Traditional: "TradDraft",
+};
+
 export interface WrappedStandings {
   finishes: SetFinish[];
   standing: Standing | null;
 }
 
-export function standingsOf(boards: LeaderboardRow[][], codes: string[], slug: string): WrappedStandings {
+export function standingsOf(
+  boards: LeaderboardRow[][],
+  codes: string[],
+  slug: string,
+  totals: Map<string, YearTotal>,
+): WrappedStandings {
   const finishes: SetFinish[] = [];
   boards.forEach((board, i) => {
     const row = board.find((r) => r.slug === slug);
@@ -156,12 +198,11 @@ export function standingsOf(boards: LeaderboardRow[][], codes: string[], slug: s
       finishes.push({ code: codes[i], rank: row.rank, score: row.score, players: board.length });
     }
   });
-  const loaded = boards.filter((board) => board.length > 0);
-  return { finishes, standing: loaded.length > 0 ? communityStanding(loaded, slug) : null };
+  return { finishes, standing: communityStanding(totals, slug) };
 }
 
-export function communityStanding(boards: LeaderboardRow[][], slug: string): Standing | null {
-  const totals = new Map<string, { trophies: number; events: number; wins: number; losses: number }>();
+export function boardTotals(boards: LeaderboardRow[][]): Map<string, YearTotal> {
+  const totals = new Map<string, YearTotal>();
   for (const board of boards) {
     for (const row of board) {
       const total = totals.get(row.slug) ?? { trophies: 0, events: 0, wins: 0, losses: 0 };
@@ -172,6 +213,10 @@ export function communityStanding(boards: LeaderboardRow[][], slug: string): Sta
       totals.set(row.slug, total);
     }
   }
+  return totals;
+}
+
+export function communityStanding(totals: Map<string, YearTotal>, slug: string): Standing | null {
   const mine = totals.get(slug);
   if (!mine) {
     return null;
@@ -255,6 +300,7 @@ export interface PodRecap {
   matchWins: number;
   matchLosses: number;
   rival: PodRival | null;
+  rivals: PodRival[];
   tablemate: PodTablemate | null;
   opponents: number;
   championships: ChampionshipRun[];
@@ -264,6 +310,8 @@ export type ChampionshipResult = "champion" | "finalist" | "pod-winner" | "playe
 
 export interface ChampionshipRun {
   setCode: string;
+  label: string;
+  eventSlug: string;
   eventDate: string;
   result: ChampionshipResult;
   placement: number | null;
@@ -331,6 +379,7 @@ export function podRecapOf(
       tablemates.set(person.key, mate);
     }
   }
+  const ranked = [...rivals.values()].sort((a, b) => b.played - a.played || b.won - a.won);
   let firstPlaces = 0;
   let bestPlacement: number | null = null;
   for (const row of mine) {
@@ -347,7 +396,8 @@ export function podRecapOf(
     bestPlacement,
     matchWins,
     matchLosses,
-    rival: mostOf([...rivals.values()], (rival) => rival.played * 100 + rival.won),
+    rival: ranked[0] ?? null,
+    rivals: ranked,
     tablemate: mostOf([...tablemates.values()], (mate) => mate.tables),
     opponents: rivals.size,
     championships: championshipRunsOf(slug, uniqueEvents([...pods, ...championships]), allMine),
@@ -362,23 +412,29 @@ function championshipRunsOf(slug: string, pods: PodEventSummary[], mine: PodEven
     }
   }
   const runs: ChampionshipRun[] = [];
-  for (const [setCode, events] of bySet) {
+  for (const [setCode, setEvents] of bySet) {
+    const special = specialChampionshipOfSet(setCode);
+    const events = special ? setEvents.filter(countsForSpecial(special, slug)) : setEvents;
     const seats = mine.filter((row) => events.some((event) => event.eventId === row.eventId));
     if (seats.length === 0) {
       continue;
     }
     const split = SPLIT_CHAMPIONSHIPS.find((championship) => championship.setCode === setCode);
-    const final = split ? (events.find((event) => event.slug === split.finalSlug) ?? null) : events[0];
+    const finalId = split ? events.find((event) => event.slug === split.finalSlug)?.eventId : special?.eventId;
+    const final = events.find((event) => event.eventId === (finalId ?? events[0].eventId)) ?? null;
     const inFinal = final ? seats.find((row) => row.eventId === final.eventId) : undefined;
-    const qualifyingWin = split
-      ? events.some((event) => split.podSlugs.includes(event.slug) && event.championPlayerSlug === slug)
-      : false;
+    const qualifyingPods = split
+      ? events.filter((event) => split.podSlugs.includes(event.slug))
+      : special
+        ? events.filter((event) => event !== final)
+        : [];
+    const qualifyingWin = qualifyingPods.some((event) => event.championPlayerSlug === slug);
     const result: ChampionshipResult =
       final?.championPlayerSlug === slug
         ? "champion"
         : split && inFinal
           ? "finalist"
-          : qualifyingWin
+          : !inFinal && qualifyingWin
             ? "pod-winner"
             : "played";
     const qualifyingSeat = seats.find((row) => row !== inFinal);
@@ -386,6 +442,8 @@ function championshipRunsOf(slug: string, pods: PodEventSummary[], mine: PodEven
     const seatEvent = events.find((event) => event.eventId === seat.eventId) ?? events[0];
     runs.push({
       setCode,
+      label: special?.label ?? "Set",
+      eventSlug: seatEvent.slug,
       eventDate: seatEvent.eventDate,
       result,
       placement: seat.placement,
@@ -395,6 +453,12 @@ function championshipRunsOf(slug: string, pods: PodEventSummary[], mine: PodEven
     });
   }
   return runs.sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+}
+
+function countsForSpecial(special: SpecialChampionship, slug: string) {
+  return (event: PodEventSummary) =>
+    event.eventId === special.eventId ||
+    (special.podEventIds.includes(event.eventId) && event.championPlayerSlug === slug);
 }
 
 const SPLIT_CHAMPIONSHIPS = [
@@ -413,14 +477,8 @@ function uniqueEvents(events: PodEventSummary[]): PodEventSummary[] {
   return [...byId.values()];
 }
 
-export function splitChampionshipFinals(podSlugs: string[]): string[] {
-  const finals: string[] = [];
-  for (const championship of SPLIT_CHAMPIONSHIPS) {
-    if (championship.podSlugs.some((podSlug) => podSlugs.includes(podSlug))) {
-      finals.push(championship.finalSlug);
-    }
-  }
-  return finals;
+export function splitChampionshipFinalSlugs(): string[] {
+  return SPLIT_CHAMPIONSHIPS.map((championship) => championship.finalSlug);
 }
 
 function podPersonOf(seat: PodEventParticipantRow | undefined, fallbackName: string): PodPerson {

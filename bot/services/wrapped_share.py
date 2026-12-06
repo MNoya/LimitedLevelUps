@@ -27,6 +27,12 @@ WEBHOOK_NAME = "LLU Wrapped"
 
 
 @dataclass(frozen=True)
+class ShareOutcome:
+    kind: ShareKind
+    post_url: str | None = None
+
+
+@dataclass(frozen=True)
 class _Sharer:
     slug: str
     display_name: str
@@ -34,24 +40,33 @@ class _Sharer:
 
 
 class WrappedShare:
-    def __init__(self, sessions: Callable[[], Session], rest: DiscordRest, channel_id: int, wrapped_url: str) -> None:
+    def __init__(
+        self,
+        sessions: Callable[[], Session],
+        rest: DiscordRest,
+        guild_id: int,
+        channel_id: int,
+        wrapped_url: str,
+    ) -> None:
         self._sessions = sessions
         self._rest = rest
+        self._guild_id = guild_id
         self._channel_id = channel_id
         self._wrapped_url = wrapped_url
         self._posted_at: dict[str, float] = {}
+        self._post_urls: dict[tuple[str, int], str] = {}
         self._webhook: tuple[str, str] | None = None
 
-    async def share(self, discord_id: str, year: int, image: bytes) -> ShareKind:
+    async def share(self, discord_id: str, year: int, image: bytes) -> ShareOutcome:
         image_type = _image_type(image)
         if image_type is None or len(image) > MAX_IMAGE_BYTES:
-            return "bad_image"
+            return ShareOutcome("bad_image")
         if not self._claim_slot(discord_id):
-            return "too_soon"
+            return ShareOutcome("too_soon", self._post_urls.get((discord_id, year)))
         sharer = await asyncio.to_thread(self._sharer, discord_id)
         if sharer is None:
             self._posted_at.pop(discord_id, None)
-            return "not_a_player"
+            return ShareOutcome("not_a_player")
         extension = "jpg" if image_type == "image/jpeg" else "png"
         filename = f"{sharer.slug}-{year}-wrapped.{extension}"
         try:
@@ -61,10 +76,12 @@ class WrappedShare:
             raise
         if not post.posted:
             self._posted_at.pop(discord_id, None)
-            return "failed"
+            return ShareOutcome("failed")
         audit.event("wrapped_shared", user_id=discord_id, year=year, message_id=post.message_id)
         log.info(f"wrapped share: {sharer.slug} posted their {year} card as message {post.message_id}")
-        return "posted"
+        post_url = f"https://discord.com/channels/{self._guild_id}/{self._channel_id}/{post.message_id}"
+        self._post_urls[(discord_id, year)] = post_url
+        return ShareOutcome("posted", post_url)
 
     def _post(
         self, discord_id: str, sharer: _Sharer, year: int, filename: str, image: bytes, image_type: str

@@ -1,4 +1,5 @@
 """The bot's HTTP API for the site, each call checked against the signed-in user's Supabase session"""
+
 from __future__ import annotations
 
 import asyncio
@@ -12,7 +13,7 @@ from aiohttp import web
 from discord.ext import commands
 
 from bot.commands.messages import BOT_LOG_JOINED, BOT_LOG_REJOINED
-from bot.config import is_admin, settings
+from bot.config import PRODUCTION_GUILD_ID, is_admin, settings
 from bot.database import SessionLocal
 from bot.discord_helpers import extract_avatar_hash
 from bot.services import bot_log
@@ -242,11 +243,15 @@ async def _handle_wrapped_share(request: web.Request) -> web.Response:
     except web.HTTPRequestEntityTooLarge:
         return web.json_response({"result": "bad_image"}, status=400, headers=_cors_headers())
     try:
-        kind = await request.app["wrapped_share"].share(user, int(year), image)
+        outcome = await request.app["wrapped_share"].share(user, int(year), image)
     except Exception:
         log.exception("wrapped share: failed")
         return web.json_response({"error": "share failed"}, status=500, headers=_cors_headers())
-    return web.json_response({"result": kind}, status=SHARE_HTTP_STATUS.get(kind, 200), headers=_cors_headers())
+    return web.json_response(
+        {"result": outcome.kind, "postUrl": outcome.post_url},
+        status=SHARE_HTTP_STATUS.get(outcome.kind, 200),
+        headers=_cors_headers(),
+    )
 
 
 def _site_join_for(bot: commands.Bot) -> SiteJoin:
@@ -269,6 +274,7 @@ async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
     app["wrapped_share"] = WrappedShare(
         SessionLocal,
         DiscordRest(settings.discord_bot_token.get_secret_value() if settings.discord_bot_token else ""),
+        settings.discord_guild_id or PRODUCTION_GUILD_ID,
         settings.feedback_channel_id,
         f"{settings.public_site_url.rstrip('/')}/wrapped",
     )

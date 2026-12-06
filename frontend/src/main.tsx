@@ -27,7 +27,14 @@ const persister = createAsyncStoragePersister({
   key: `llu-query-cache-${import.meta.env.VITE_DATA_MODE ?? "prod"}`,
 });
 
-const PERSISTED_QUERIES = new Set(["sets", "year-events", "player-identity", "wrapped-standings", "pod-year-rows"]);
+const PERSISTED_QUERIES = new Set([
+  "sets",
+  "player-slug-by-discord",
+  "year-events",
+  "player-identity",
+  "wrapped-standings",
+  "pod-year-rows",
+]);
 
 const persistsAcrossVisits = (query: Query) =>
   query.state.status === "success" && PERSISTED_QUERIES.has(String(query.queryKey[0]));

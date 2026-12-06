@@ -4,6 +4,7 @@ export interface SpecialChampionship {
   eventId: string;
   setCode: string;
   title: string;
+  label: string;
   threadId: string;
   vodUrl: string;
   podEventIds: string[];
@@ -14,6 +15,7 @@ export const SPECIAL_CHAMPIONSHIPS: SpecialChampionship[] = [
     eventId: "4e15afa9-d144-4275-8df5-5e08d8080f53",
     setCode: "DSK",
     title: "Duskmourn Halloween Champion",
+    label: "Halloween",
     threadId: "1566144689118118039",
     vodUrl: "https://www.youtube.com/watch?v=h6jl_J7NqeE",
     podEventIds: [
@@ -31,6 +33,15 @@ export const SPECIAL_CHAMPIONSHIP_EVENT_IDS: ReadonlySet<string> = new Set(
 export function specialChampionship(eventId: string): SpecialChampionship | undefined {
   for (const special of SPECIAL_CHAMPIONSHIPS) {
     if (special.eventId === eventId) {
+      return special;
+    }
+  }
+  return undefined;
+}
+
+export function specialChampionshipOfSet(setCode: string): SpecialChampionship | undefined {
+  for (const special of SPECIAL_CHAMPIONSHIPS) {
+    if (special.setCode === setCode) {
       return special;
     }
   }

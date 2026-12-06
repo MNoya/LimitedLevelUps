@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { communityStanding } from "./wrapped";
-import type { LeaderboardRow } from "../types/leaderboard";
+import { communityStanding, type YearTotal } from "./wrapped";
 
 describe("communityStanding", () => {
   it("rounds each Top percent down to the 1, 2, 5, 10 tiers and then to tens", () => {
@@ -14,17 +13,17 @@ describe("communityStanding", () => {
       { ahead: 36, expected: 30 },
     ];
 
-    const results = cases.map(({ ahead }) => communityStanding([boardWithAhead(ahead)], "you")!.trophiesTop);
+    const results = cases.map(({ ahead }) => communityStanding(totalsWithAhead(ahead), "you")!.trophiesTop);
 
     expect(results).toEqual(cases.map(({ expected }) => expected));
   });
 });
 
-function boardWithAhead(ahead: number): LeaderboardRow[] {
-  const rows: LeaderboardRow[] = [];
+function totalsWithAhead(ahead: number): Map<string, YearTotal> {
+  const totals = new Map<string, YearTotal>();
   for (let i = 0; i < 100; i++) {
     const slug = i === ahead ? "you" : `player-${i}`;
-    rows.push({ slug, trophies: 100 - i, events: 30, wins: 10, losses: 10 } as LeaderboardRow);
+    totals.set(slug, { trophies: 100 - i, events: 30, wins: 10, losses: 10 });
   }
-  return rows;
+  return totals;
 }

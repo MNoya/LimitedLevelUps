@@ -21,7 +21,7 @@ export function ChampionshipSlide({ context }: { context: WrappedContext }) {
   const wide = useWideFrame();
   const runs = context.pod?.championships ?? [];
   const won = runs.filter((run) => run.result === "champion");
-  const title = won.length > 0 ? <ChampionTitle won={won} wide={wide} /> : <TopEightTitle entries={runs.length} />;
+  const title = won.length > 0 ? <ChampionTitle won={won} wide={wide} /> : <TopEightTitle runs={runs} />;
   const visual = <Banners context={context} runs={runs} wide={wide} />;
   if (wide) {
     return <SideStage title={title}>{visual}</SideStage>;
@@ -53,11 +53,11 @@ function ChampionTitle({ won, wide }: { won: ChampionshipRun[]; wide: boolean })
         style={{ color: GOLD, ...delay(350) }}
       >
         {single ? (
-          "Set Champion"
+          `${won[0].label} Champion`
         ) : (
           <>
             {won.length}
-            <span className="text-[0.75em]">X</span> Set Champion
+            <span className="text-[0.75em]">X</span> {sharedLabelOf(won)} Champion
           </>
         )}
       </span>
@@ -103,10 +103,11 @@ const SPARKLES = [
   { x: 58, y: -6, size: 6, delayMs: 400 },
 ];
 
-function TopEightTitle({ entries }: { entries: number }) {
+function TopEightTitle({ runs }: { runs: ChampionshipRun[] }) {
+  const entries = runs.length;
   return (
     <HeroTitle
-      eyebrow={entries === 1 ? "Set Championship" : "Set Championships"}
+      eyebrow={`${sharedLabelOf(runs)} ${entries === 1 ? "Championship" : "Championships"}`.trim()}
       value={
         <>
           {entries} TOP 8{entries === 1 ? "" : <span className="text-[0.75em]">S</span>}
@@ -192,7 +193,7 @@ function RunLink({
   style: CSSProperties;
   children: ReactNode;
 }) {
-  const event = context.events.find(isChampionshipDraft(run.setCode));
+  const event = context.events.find((candidate) => candidate.podEventSlug === run.eventSlug);
   if (event) {
     return (
       <EventLink event={event} player={context.identity.displayName} className={className} style={style}>
@@ -203,7 +204,7 @@ function RunLink({
   return (
     <Tappable
       detail={{
-        title: `${championshipSetName(context, run.setCode).toUpperCase()} CHAMPIONSHIP`,
+        title: `${run.label === "Set" ? championshipSetName(context, run.setCode).toUpperCase() : run.label.toUpperCase()} CHAMPIONSHIP`,
         filter: isChampionshipDraft(run.setCode),
       }}
       className={className}
@@ -242,4 +243,9 @@ function shortResult(run: ChampionshipRun): ReactNode {
 
 function championshipSetName(context: WrappedContext, code: string): string {
   return context.allSets.find((set) => set.code === code)?.name ?? setName(context, code);
+}
+
+function sharedLabelOf(runs: ChampionshipRun[]): string {
+  const labels = new Set(runs.map((run) => run.label));
+  return labels.size === 1 ? runs[0].label : "";
 }

@@ -151,7 +151,7 @@ const championTile: TileBuilder = (context) => {
     layout: "stack",
     art: (scale) => <ChampionArt codes={won.map((run) => run.setCode)} scale={scale} />,
     value: null,
-    label: won.length > 1 ? <TimesBefore count={won.length}>Champion</TimesBefore> : "Set Champion",
+    label: won.length > 1 ? <TimesBefore count={won.length}>Champion</TimesBefore> : `${won[0].label} Champion`,
   };
 };
 

@@ -190,6 +190,7 @@ export function ShareActions({
   const [saving, setSaving] = useState(false);
   const [imageCopy, setImageCopy] = useState<keyof typeof IMAGE_COPY_LABELS>("idle");
   const [discordPost, setDiscordPost] = useState<DiscordPostState>("idle");
+  const [postUrl, setPostUrl] = useState<string | null>(null);
   const fileName = imageFileName(identity.slug, year, "wrapped");
   const saveImage = async () => {
     setSaving(true);
@@ -216,7 +217,9 @@ export function ShareActions({
     setDiscordPost("posting");
     image.buildNow();
     try {
-      setDiscordPost(await postWrappedToDiscord(year, await asJpeg(await image.pending)));
+      const outcome = await postWrappedToDiscord(year, await asJpeg(await image.pending));
+      setPostUrl(outcome.postUrl);
+      setDiscordPost(outcome.result);
     } catch {
       setDiscordPost("failed");
     }
@@ -240,7 +243,8 @@ export function ShareActions({
           {IMAGE_COPY_LABELS[imageCopy]}
         </ChamferFrame>
       </button>
-      {context.ownWrapped && (
+      {context.ownWrapped && postUrl && <DiscordPostLink postUrl={postUrl} />}
+      {context.ownWrapped && !postUrl && (
         <button
           type="button"
           onClick={postToDiscord}
@@ -281,6 +285,23 @@ export function ShareActions({
         </Link>
       </div>
     </div>
+  );
+}
+
+function DiscordPostLink({ postUrl }: { postUrl: string }) {
+  return (
+    <a
+      href={postUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...STOP_TAP}
+      className="group relative block h-12 no-underline text-white font-mono font-bold tracking-[0.12em] text-[14px]"
+    >
+      <ChamferFrame line={DISCORD_BLURPLE} thickness={2}>
+        <DiscordIcon size={18} />
+        VIEW ON LLU DISCORD
+      </ChamferFrame>
+    </a>
   );
 }
 

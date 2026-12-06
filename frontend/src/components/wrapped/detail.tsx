@@ -6,16 +6,17 @@ import { colorsOf, prettyFormat, winPct } from "../../data/utils";
 import { formatBucketOf, localDay } from "../../data/wrapped";
 import type { PlayerDraftEvent } from "../../types/leaderboard";
 import { GLASS_BOX } from "./panels";
-import { STOP_TAP, SetLogo, dayLabel, useArmed, useWideFrame } from "./parts";
+import { STOP_TAP, SetLogo, dayLabel, setLogoSrc, useArmed, useWideFrame } from "./parts";
 import { MANA_TONES } from "./revisedSlides";
 import { SET_TONES } from "./timeline";
 
-export type DetailFacet = "formats" | "sets" | "colors";
+export type DetailFacet = "formats" | "sets" | "colors" | "events";
 
 export interface DetailRequest {
   title: ReactNode;
   filter: (event: PlayerDraftEvent) => boolean;
   hide?: DetailFacet[];
+  extra?: ReactNode;
 }
 
 interface DetailControls {
@@ -170,6 +171,7 @@ export function DetailSheet({
             note={`${wins}-${losses}`}
           />
         </div>
+        {request.extra}
         {!hidden.has("formats") && (
           <Breakdown
             title="Formats"
@@ -181,7 +183,15 @@ export function DetailSheet({
           <Breakdown
             title="Sets"
             tallies={tallyOf(matching, (event) => event.setCode)}
-            label={(code) => <SetLogo code={code} glyphSize={20} className="h-[22px] w-auto max-w-[100px]" />}
+            labelWidth="w-[150px]"
+            label={(code) => (
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="w-[80px] shrink-0 flex items-center">
+                  <SetLogo code={code} glyphSize={20} className="h-[22px] w-auto max-w-[80px]" />
+                </span>
+                <SetCode code={code} />
+              </span>
+            )}
             fill={(code) => solidFill(SET_TONES[code] ?? NEUTRAL_TONE)}
           />
         )}
@@ -193,7 +203,7 @@ export function DetailSheet({
             fill={pairFill}
           />
         )}
-        {runs.length > 0 && (
+        {!hidden.has("events") && runs.length > 0 && (
           <div className="flex flex-col">
             <SectionLabel>{listsEveryEvent ? "Events" : "Trophy runs"}</SectionLabel>
             <div className="mt-2 flex flex-col">
@@ -243,7 +253,7 @@ function DetailStat({ label, value, note, tone }: { label: string; value: string
   );
 }
 
-function SectionLabel({ children }: { children: ReactNode }) {
+export function SectionLabel({ children }: { children: ReactNode }) {
   return (
     <span className="font-display uppercase tracking-[0.14em] text-[16px] leading-none text-white/85">{children}</span>
   );
@@ -275,11 +285,13 @@ function Breakdown({
   tallies,
   fill,
   label = (key) => <span className="text-[14px] text-white truncate">{key}</span>,
+  labelWidth = "w-[100px]",
 }: {
   title: string;
   tallies: FacetTally[];
   fill: (key: string, index: number) => string;
   label?: (key: string) => ReactNode;
+  labelWidth?: string;
 }) {
   if (tallies.length < 2) {
     return null;
@@ -291,7 +303,7 @@ function Breakdown({
       <SectionLabel>{title}</SectionLabel>
       {shown.map((tally, index) => (
         <div key={tally.key} className="flex items-center gap-3">
-          <div className="w-[100px] shrink-0 flex items-center">{label(tally.key)}</div>
+          <div className={`${labelWidth} shrink-0 flex items-center`}>{label(tally.key)}</div>
           <div className="flex-1 h-[18px] bg-white/[0.06]">
             <div
               className="h-full"
@@ -323,7 +335,10 @@ function EventRun({ event, markTrophy }: { event: PlayerDraftEvent; markTrophy: 
       <span className="w-14 shrink-0 font-display text-[15px] leading-none text-white/75 pt-[2px]">
         {when ? dayLabel(when) : "-"}
       </span>
-      <SetLogo code={event.setCode} glyphSize={18} className="h-[20px] w-[70px] object-left" />
+      <span className="w-[70px] shrink-0 flex items-center">
+        <SetLogo code={event.setCode} glyphSize={18} className="h-[20px] w-auto max-w-[70px]" />
+      </span>
+      <SetCode code={event.setCode} />
       <span className="flex-1 min-w-0 text-[14px] text-white truncate">{eventFormatLabel(event.format)}</span>
       {markTrophy && event.isTrophy && <Trophy size={15} color={GOLD} />}
       <span className="font-display text-[18px] leading-none text-white pt-[2px]">
@@ -347,6 +362,13 @@ function EventRun({ event, markTrophy }: { event: PlayerDraftEvent; markTrophy: 
       {body}
     </a>
   );
+}
+
+function SetCode({ code }: { code: string }) {
+  if (setLogoSrc(code)) {
+    return null;
+  }
+  return <span className="shrink-0 font-mono font-bold text-[13px] tracking-[0.06em] text-white/80">{code}</span>;
 }
 
 function eventFormatLabel(format: string): string {

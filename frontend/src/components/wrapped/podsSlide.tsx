@@ -2,8 +2,7 @@ import { AAvatar, SetGlyph } from "../Brand";
 import type { PodRival } from "../../data/wrapped";
 import type { PlayerDraftEvent } from "../../types/leaderboard";
 import type { WrappedContext } from "./context";
-import { EventLink, Tappable, eventInstant } from "./detail";
-import { isChampionshipDraft } from "./extraSlides";
+import { EventLink, SectionLabel, Tappable, eventInstant, type DetailRequest } from "./detail";
 import { GlassLabel, GlassStat } from "./panels";
 import { CONTENT_START_MS, MageTrophy, PixelCrown, SideStage, Stage, delay, useWideFrame } from "./parts";
 import { HeroTitle } from "./revisedSlides";
@@ -44,10 +43,10 @@ export function PodsSlide({ context }: { context: WrappedContext }) {
           label="Opponents"
           value={pod.opponents}
           delayMs={factsMs + 160}
-          detail={{ title: "POD DRAFTS", filter: isPodDraft, hide: ["formats"] }}
+          detail={opponentsDetail(pod.rivals)}
         />
       </div>
-      {rival && <HeadToHead context={context} rival={rival} delayMs={factsMs + 300} />}
+      {rival && <HeadToHead context={context} rival={rival} rivals={pod.rivals} delayMs={factsMs + 300} />}
     </div>
   );
   if (wide) {
@@ -205,19 +204,21 @@ function PodGrid({ context, pods, wide }: { context: WrappedContext; pods: Playe
   );
 }
 
-function HeadToHead({ context, rival, delayMs }: { context: WrappedContext; rival: PodRival; delayMs: number }) {
+function HeadToHead({
+  context,
+  rival,
+  rivals,
+  delayMs,
+}: {
+  context: WrappedContext;
+  rival: PodRival;
+  rivals: PodRival[];
+  delayMs: number;
+}) {
   const you = { name: context.identity.displayName, avatarUrl: context.identity.avatarUrl };
   const them = { name: rival.name, avatarUrl: rival.avatarUrl };
   return (
-    <Tappable
-      detail={{
-        title: `VS ${rival.name.toUpperCase()}`,
-        filter: (event) => !!event.podEventSlug && rival.podSlugs.includes(event.podEventSlug),
-        hide: ["formats"],
-      }}
-      className="w-rise flex flex-col gap-3"
-      style={delay(delayMs)}
-    >
+    <Tappable detail={opponentsDetail(rivals)} className="w-rise flex flex-col gap-3" style={delay(delayMs)}>
       <span className="self-center">
         <GlassLabel>Head to head</GlassLabel>
       </span>
@@ -241,6 +242,45 @@ function HeadToHead({ context, rival, delayMs }: { context: WrappedContext; riva
       </div>
     </Tappable>
   );
+}
+
+function opponentsDetail(rivals: PodRival[]): DetailRequest {
+  const repeat = rivals.filter((rival) => rival.played > 1);
+  return {
+    title: "HEAD TO HEAD",
+    filter: isPodDraft,
+    hide: repeat.length > 0 ? ["formats", "sets", "colors", "events"] : ["formats"],
+    extra: repeat.length > 0 ? <OpponentList rivals={repeat} /> : undefined,
+  };
+}
+
+function OpponentList({ rivals }: { rivals: PodRival[] }) {
+  return (
+    <div className="flex flex-col">
+      <SectionLabel>Opponents</SectionLabel>
+      <div className="mt-2 flex flex-col">
+        {rivals.map((rival) => (
+          <div key={rival.key} className="flex items-center gap-3 py-2 border-b border-white/[0.07]">
+            <AAvatar displayName={rival.name} avatarUrl={rival.avatarUrl} size={28} />
+            <span className="flex-1 min-w-0 text-[14px] text-white truncate">{rival.name}</span>
+            <span className={`font-display text-[20px] leading-none pt-[2px] ${recordTone(rival)}`}>
+              {rival.won}-{rival.lost}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function recordTone(rival: PodRival): string {
+  if (rival.won > rival.lost) {
+    return "text-green";
+  }
+  if (rival.won < rival.lost) {
+    return "text-[#e0614f]";
+  }
+  return "text-white";
 }
 
 const YOU_TONE = "#5fae62";
@@ -281,8 +321,8 @@ function Avatar({ person, size, ring }: { person: Person; size: number; ring: st
 const isPodDraft = (event: PlayerDraftEvent) => event.format === "PodDraft";
 
 function wonChampionship(context: WrappedContext, event: PlayerDraftEvent): boolean {
-  const run = context.pod?.championships.find((candidate) => candidate.setCode === event.setCode);
-  return run?.result === "champion" && isChampionshipDraft(event.setCode)(event);
+  const run = context.pod?.championships.find((candidate) => candidate.eventSlug === event.podEventSlug);
+  return run?.result === "champion";
 }
 
 function podEventsOf(context: WrappedContext): PlayerDraftEvent[] {

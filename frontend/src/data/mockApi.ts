@@ -33,6 +33,7 @@ import type {
   PodCalendarDayRow,
   PodSetCode,
   RecentTrophy,
+  SelfReportedEvent,
   SetSummary,
   TrophyLeaderboardRow,
 } from "../types/leaderboard";
@@ -51,7 +52,7 @@ import {
 } from "./fixtures/pod-events";
 
 import { ACTIVE_SET_CODE } from "./constants";
-import { standingsOf, type WrappedStandings } from "./wrapped";
+import { boardTotals, standingsOf, type WrappedStandings } from "./wrapped";
 import { setsFixture } from "./fixtures/sets";
 import { peasantPodCardsFixture } from "./fixtures/pod-cards-peasant";
 import { peasantArchetypesFixture } from "./fixtures/pod-archetypes-peasant";
@@ -127,7 +128,10 @@ export const fetchWrappedStandings = async (
   slug: string,
   _year: number,
   setCodes: string[],
-): Promise<WrappedStandings> => standingsOf(await Promise.all(setCodes.map(fetchLeaderboard)), setCodes, slug);
+): Promise<WrappedStandings> => {
+  const boards = await Promise.all(setCodes.map(fetchLeaderboard));
+  return standingsOf(boards, setCodes, slug, boardTotals(boards));
+};
 
 export const fetchLeaderboard = (setCode: string): Promise<LeaderboardRow[]> => {
   if (setCode === "SOS") {
@@ -316,6 +320,12 @@ export const fetchLifetimeProfile = (slug: string): Promise<PlayerProfile | null
     ],
   });
 };
+
+export const fetchSelfReportedEventsBetween = (
+  _slug: string,
+  _start: string,
+  _endExclusive: string,
+): Promise<SelfReportedEvent[]> => wait([]);
 
 export const fetchLifetimeDraftEvents = (
   slug: string,
@@ -579,6 +589,14 @@ export const fetchPodEventMatches = (eventId: string): Promise<PodEventMatchRow[
 
 export const fetchPodEventsBySlugs = (slugs: string[]): Promise<PodEventSummary[]> => {
   return wait(podEventsFixture.filter((event) => slugs.includes(event.slug)));
+};
+
+export const fetchPodEventIdsOfPlayer = (slug: string): Promise<string[]> => {
+  return wait(podEventParticipantsFixture.filter((p) => p.playerSlug === slug).map((p) => p.eventId));
+};
+
+export const fetchPodEventsByIds = (eventIds: string[]): Promise<PodEventSummary[]> => {
+  return wait(podEventsFixture.filter((event) => eventIds.includes(event.eventId)));
 };
 
 export const fetchPodEventsMatches = (eventIds: string[]): Promise<PodEventMatchRow[]> => {

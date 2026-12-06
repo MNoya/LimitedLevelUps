@@ -259,7 +259,7 @@ function WrappedYear({
     const played = new Set((eventList ?? []).map((event) => event.setCode));
     return seasonSets.filter((set) => played.has(set.code)).map((set) => set.code);
   }, [seasonSets, eventList, demo]);
-  const standings = useWrappedStandings(slug, year, playedCodes, Boolean(eventList) && playedCodes.length > 0);
+  const standings = useWrappedStandings(slug, year, playedCodes, Boolean(eventList) && !demo);
   const podSlugs = useMemo(() => {
     const slugs = new Set<string>();
     for (const event of eventList ?? []) {
@@ -269,24 +269,26 @@ function WrappedYear({
     }
     return [...slugs];
   }, [eventList]);
-  const podRows = usePodYearRows(podSlugs);
-  const pod = useMemo(
-    () =>
-      demo?.pod ??
-      (podRows.data
-        ? podRecapOf(
-            slug,
-            podRows.data.pods,
-            podRows.data.championships,
-            podRows.data.participants,
-            podRows.data.matches,
-          )
-        : null),
-    [podRows.data, slug, demo],
-  );
+  const podRows = usePodYearRows(demo ? undefined : slug);
+  const pod = useMemo(() => {
+    if (demo) {
+      return demo.pod;
+    }
+    if (!podRows.data) {
+      return null;
+    }
+    const drafted = new Set(podSlugs);
+    return podRecapOf(
+      slug,
+      podRows.data.pods.filter((event) => drafted.has(event.slug)),
+      podRows.data.championships.filter((event) => event.eventDate.startsWith(String(year))),
+      podRows.data.participants,
+      podRows.data.matches,
+    );
+  }, [podRows.data, podSlugs, slug, year, demo]);
   const stats = useMemo(() => (eventList ? buildWrapped(eventList) : null), [eventList]);
-  const standingsSettled = playedCodes.length === 0 || !standings.isPending;
-  const boardsSettled = standingsSettled && (podSlugs.length === 0 || !podRows.isPending);
+  const standingsSettled = Boolean(demo) || !standings.isPending;
+  const boardsSettled = standingsSettled && (Boolean(demo) || !podRows.isPending);
   const { finishes, standing } = useMemo(
     () => (demo ? { finishes: demo.finishes, standing: demo.standing } : (standings.data ?? NO_STANDINGS)),
     [standings.data, demo],
