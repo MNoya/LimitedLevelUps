@@ -7,9 +7,9 @@ export async function saveNodeAsImage(node: HTMLElement, fileName: string): Prom
   }
 }
 
-export async function buildNodeImage(node: HTMLElement, pixelRatio = 3): Promise<Blob | null> {
+export async function buildNodeImage(node: HTMLElement): Promise<Blob | null> {
   await Promise.all([...node.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined)));
-  return renderShareImage(node, { pixelRatio, rendered: secondPassDone, filter: shownInImage });
+  return renderShareImage(node, { pixelRatio: 3, rendered: secondPassDone, filter: shownInImage });
 }
 
 const shownInImage = (child: HTMLElement) => !(child instanceof HTMLElement && child.dataset.shareHide !== undefined);

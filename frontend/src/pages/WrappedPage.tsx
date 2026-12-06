@@ -43,7 +43,7 @@ import { SetLattice, SetLogo, setLogoSrc, usePhoneView, useWideFrame } from "../
 import { WrappedIntro } from "../components/wrapped/WrappedIntro";
 import { DetailProvider, DetailSheet, type DetailRequest } from "../components/wrapped/detail";
 import { copyNodeImage, imageFileName, saveNodeAsImage } from "../components/wrapped/shareImage";
-import { shareWrappedLink } from "../components/wrapped/ShareCard";
+import { ShareImageProvider, shareWrappedLink } from "../components/wrapped/ShareCard";
 import { LabBar, LabProvider, WRAPPED_BACKDROP, WRAPPED_VARS, useLab, useLabState } from "../components/wrapped/look";
 
 export function WrappedPage() {
@@ -550,113 +550,115 @@ function WrappedStory({
   const variant = Math.min(lab.variant(slide.id, revisedDeck ? revisedIndexOf(slide) : 0), slide.variants.length - 1);
   const hint = slide.revisedHint && variant >= revisedIndexOf(slide) ? slide.revisedHint : slide.hint;
   return (
-    <div
-      className="wrapped-story fixed inset-0 bg-black flex items-center justify-center select-none overflow-hidden"
-      style={WRAPPED_VARS}
-    >
+    <ShareImageProvider context={context}>
       <div
-        className="hidden md:block absolute inset-0 opacity-60 transition-[background] duration-700"
-        style={{ background: WRAPPED_BACKDROP }}
-      />
-      <div
-        className="hidden md:block absolute inset-0"
-        style={{ maskImage: OUTER_PATTERN_FADE, WebkitMaskImage: OUTER_PATTERN_FADE }}
+        className="wrapped-story fixed inset-0 bg-black flex items-center justify-center select-none overflow-hidden"
+        style={WRAPPED_VARS}
       >
-        <SetLattice codes={context.seasonSets.map((set) => set.code)} opacity={OUTER_PATTERN_OPACITY} />
-      </div>
-      <div className="relative flex items-center md:gap-8 w-full h-full md:w-auto md:h-auto">
-        <StepButton label="Previous" hidden={false} onClick={() => go(-1)}>
-          <ChevronLeft size={26} />
-        </StepButton>
         <div
-          className="relative w-full h-full md:h-[min(92vh,860px)] md:w-auto md:aspect-[9/16] lg:h-auto lg:w-[min(82vw,1400px,calc(86vh*16/9))] lg:aspect-video overflow-hidden md:rounded-[var(--w-frame-radius)] md:ring-1 md:ring-white/10 text-text touch-none transition-[background] duration-700"
-          ref={frameRef}
+          className="hidden md:block absolute inset-0 opacity-60 transition-[background] duration-700"
           style={{ background: WRAPPED_BACKDROP }}
-          onPointerDownCapture={onPointerDown}
-          onPointerUpCapture={onSwipeEnd}
-          onPointerUp={onPointerUp}
+        />
+        <div
+          className="hidden md:block absolute inset-0"
+          style={{ maskImage: OUTER_PATTERN_FADE, WebkitMaskImage: OUTER_PATTERN_FADE }}
         >
-          <SetLattice
-            codes={context.seasonSets.map((set) => set.code)}
-            className={`transition-opacity duration-500 ${slide.plainBackdrop?.(variant) ? "opacity-0" : ""}`}
-          />
-          <div className="absolute top-0 inset-x-0 z-20 px-3 pt-3 flex flex-col gap-3">
-            <div className="flex gap-1" data-share-hide>
-              {slides.map((s, i) => (
-                <div key={s.id} className="h-[3px] flex-1 rounded-full bg-white/25 overflow-hidden">
-                  {i <= index && <div className="h-full w-full bg-[var(--w-progress)]" />}
-                </div>
-              ))}
-            </div>
-            <div className={`flex items-center gap-2 text-[13px] ${isLast ? "hidden" : ""}`}>
-              <AAvatar displayName={context.identity.displayName} avatarUrl={context.identity.avatarUrl} size={22} />
-              <span className="font-semibold text-text truncate">{context.identity.displayName}</span>
-              <span className="text-muted">{context.year}</span>
-              <span className="ml-auto flex items-center gap-1" data-share-hide>
-                {SHOW_LAB && (
-                  <HeaderButton
-                    label="Replay slide"
-                    onClick={() => {
-                      setDetail(null);
-                      setReplays((count) => count + 1);
-                    }}
-                  >
-                    <RotateCcw size={20} />
-                  </HeaderButton>
-                )}
-                {wideScreen && (
-                  <HeaderButton label="Phone view" onClick={togglePhoneView}>
-                    <Smartphone size={20} />
-                  </HeaderButton>
-                )}
-                <HeaderButton label="Copy image" onClick={copyPanel}>
-                  {doneAction === "copy" ? <Check size={20} className="text-green" /> : <Copy size={20} />}
-                </HeaderButton>
-                <HeaderButton label="Save image" onClick={savePanel} disabled={savingPanel}>
-                  <ImageDown size={20} />
-                </HeaderButton>
-                <HeaderButton label="Share link" onClick={sharePanel}>
-                  {doneAction === "share" ? <Check size={20} className="text-green" /> : <Link2 size={20} />}
-                </HeaderButton>
-              </span>
-              <Tooltip label="Close" side="bottom">
-                <Link
-                  to={`${PLAYER_BASE}/${context.identity.slug}`}
-                  data-share-hide
-                  className="p-1 text-subtle hover:text-text"
-                  aria-label="Close"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onPointerUp={(e) => e.stopPropagation()}
-                >
-                  <X size={20} />
-                </Link>
-              </Tooltip>
-            </div>
-          </div>
-          <div
-            key={`${slide.id}-${variant}-${replays}`}
-            className={`absolute inset-0 z-10 flex flex-col px-6 lg:px-[6%] lg:pb-20 ${isLast ? "pt-10 pb-8 lg:pt-14" : "pt-20 pb-16 lg:pt-24"}`}
-          >
-            <DetailProvider value={{ open: setDetail }}>{slide.render({ restart, variant })}</DetailProvider>
-          </div>
-          <div
-            key={`hint-${slide.id}-${variant}-${replays}`}
-            data-share-hide
-            className={`w-fade absolute bottom-14 lg:bottom-16 inset-x-0 z-20 flex items-center justify-center pointer-events-none ${detail ? "invisible" : ""}`}
-            style={{ animationDelay: "900ms", animationDuration: "300ms" }}
-          >
-            <ChevronLeft size={20} className="md:hidden absolute left-3 text-white/30" />
-            {hint && <span className="text-[12px] text-muted">{hint}</span>}
-            <ChevronRight size={20} className="md:hidden absolute right-3 text-white/30" />
-          </div>
-          {detail && <DetailSheet request={detail} events={context.events} onClose={() => setDetail(null)} />}
-          {SHOW_LAB && !detail && <LabBar slideId={slide.id} variants={slide.variants} current={variant} />}
+          <SetLattice codes={context.seasonSets.map((set) => set.code)} opacity={OUTER_PATTERN_OPACITY} />
         </div>
-        <StepButton label="Next" hidden={isLast} onClick={() => go(1)}>
-          <ChevronRight size={26} />
-        </StepButton>
+        <div className="relative flex items-center md:gap-8 w-full h-full md:w-auto md:h-auto">
+          <StepButton label="Previous" hidden={false} onClick={() => go(-1)}>
+            <ChevronLeft size={26} />
+          </StepButton>
+          <div
+            className="relative w-full h-full md:h-[min(92vh,860px)] md:w-auto md:aspect-[9/16] lg:h-auto lg:w-[min(82vw,1400px,calc(86vh*16/9))] lg:aspect-video overflow-hidden md:rounded-[var(--w-frame-radius)] md:ring-1 md:ring-white/10 text-text touch-none transition-[background] duration-700"
+            ref={frameRef}
+            style={{ background: WRAPPED_BACKDROP }}
+            onPointerDownCapture={onPointerDown}
+            onPointerUpCapture={onSwipeEnd}
+            onPointerUp={onPointerUp}
+          >
+            <SetLattice
+              codes={context.seasonSets.map((set) => set.code)}
+              className={`transition-opacity duration-500 ${slide.plainBackdrop?.(variant) ? "opacity-0" : ""}`}
+            />
+            <div className="absolute top-0 inset-x-0 z-20 px-3 pt-3 flex flex-col gap-3">
+              <div className="flex gap-1" data-share-hide>
+                {slides.map((s, i) => (
+                  <div key={s.id} className="h-[3px] flex-1 rounded-full bg-white/25 overflow-hidden">
+                    {i <= index && <div className="h-full w-full bg-[var(--w-progress)]" />}
+                  </div>
+                ))}
+              </div>
+              <div className={`flex items-center gap-2 text-[13px] ${isLast ? "hidden" : ""}`}>
+                <AAvatar displayName={context.identity.displayName} avatarUrl={context.identity.avatarUrl} size={22} />
+                <span className="font-semibold text-text truncate">{context.identity.displayName}</span>
+                <span className="text-muted">{context.year}</span>
+                <span className="ml-auto flex items-center gap-1" data-share-hide>
+                  {SHOW_LAB && (
+                    <HeaderButton
+                      label="Replay slide"
+                      onClick={() => {
+                        setDetail(null);
+                        setReplays((count) => count + 1);
+                      }}
+                    >
+                      <RotateCcw size={20} />
+                    </HeaderButton>
+                  )}
+                  {wideScreen && (
+                    <HeaderButton label="Phone view" onClick={togglePhoneView}>
+                      <Smartphone size={20} />
+                    </HeaderButton>
+                  )}
+                  <HeaderButton label="Copy image" onClick={copyPanel}>
+                    {doneAction === "copy" ? <Check size={20} className="text-green" /> : <Copy size={20} />}
+                  </HeaderButton>
+                  <HeaderButton label="Save image" onClick={savePanel} disabled={savingPanel}>
+                    <ImageDown size={20} />
+                  </HeaderButton>
+                  <HeaderButton label="Share link" onClick={sharePanel}>
+                    {doneAction === "share" ? <Check size={20} className="text-green" /> : <Link2 size={20} />}
+                  </HeaderButton>
+                </span>
+                <Tooltip label="Close" side="bottom">
+                  <Link
+                    to={`${PLAYER_BASE}/${context.identity.slug}`}
+                    data-share-hide
+                    className="p-1 text-subtle hover:text-text"
+                    aria-label="Close"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerUp={(e) => e.stopPropagation()}
+                  >
+                    <X size={20} />
+                  </Link>
+                </Tooltip>
+              </div>
+            </div>
+            <div
+              key={`${slide.id}-${variant}-${replays}`}
+              className={`absolute inset-0 z-10 flex flex-col px-6 lg:px-[6%] lg:pb-20 ${isLast ? "pt-10 pb-8 lg:pt-14" : "pt-20 pb-16 lg:pt-24"}`}
+            >
+              <DetailProvider value={{ open: setDetail }}>{slide.render({ restart, variant })}</DetailProvider>
+            </div>
+            <div
+              key={`hint-${slide.id}-${variant}-${replays}`}
+              data-share-hide
+              className={`w-fade absolute bottom-14 lg:bottom-16 inset-x-0 z-20 flex items-center justify-center pointer-events-none ${detail ? "invisible" : ""}`}
+              style={{ animationDelay: "900ms", animationDuration: "300ms" }}
+            >
+              <ChevronLeft size={20} className="md:hidden absolute left-3 text-white/30" />
+              {hint && <span className="text-[12px] text-muted">{hint}</span>}
+              <ChevronRight size={20} className="md:hidden absolute right-3 text-white/30" />
+            </div>
+            {detail && <DetailSheet request={detail} events={context.events} onClose={() => setDetail(null)} />}
+            {SHOW_LAB && !detail && <LabBar slideId={slide.id} variants={slide.variants} current={variant} />}
+          </div>
+          <StepButton label="Next" hidden={isLast} onClick={() => go(1)}>
+            <ChevronRight size={26} />
+          </StepButton>
+        </div>
       </div>
-    </div>
+    </ShareImageProvider>
   );
 }
 

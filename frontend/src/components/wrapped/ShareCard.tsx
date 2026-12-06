@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { Copy, ImageDown, Link2, RotateCcw, UserRound } from "lucide-react";
 import { PLAYER_BASE } from "../../data/utils";
@@ -8,20 +8,18 @@ import { DiscordIcon } from "../BrandIcons";
 import { buildNodeImage, copyImageBlob, imageFileName, saveImageBlob } from "./shareImage";
 import type { WrappedContext } from "./context";
 import { STOP_TAP, delay, useWideFrame } from "./parts";
+import { WRAPPED_VARS } from "./look";
 import { CARD_H, CARD_W, WRAPPED_DISPLAY_URL } from "./shareCanvas";
 import { GridCard } from "./shareGridCard";
 
 export function ShareSlide({ context, restart }: { context: WrappedContext; restart: () => void }) {
-  const cardRef = useRef<HTMLDivElement>(null);
   const scale = useCardScale(context.ownWrapped ? ACTION_ROW_PX : 0);
-  const image = useCardImage(cardRef, context.identity.slug);
+  const image = useCardImageContext();
   return (
     <div className="flex-1 flex flex-col items-center justify-evenly gap-4 lg:flex-row lg:justify-center lg:gap-12">
       <div className="w-pop relative shrink-0" style={{ width: CARD_W * scale, height: CARD_H * scale, ...delay(100) }}>
         <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `scale(${scale})` }}>
-          <div ref={cardRef}>
-            <GridCard context={context} />
-          </div>
+          <GridCard context={context} />
         </div>
       </div>
       <div className="w-full max-w-[340px] lg:max-w-[300px]">
@@ -30,6 +28,34 @@ export function ShareSlide({ context, restart }: { context: WrappedContext; rest
     </div>
   );
 }
+
+export function ShareImageProvider({ context, children }: { context: WrappedContext; children: ReactNode }) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const image = useCardImage(cardRef, context.identity.slug);
+  const hiddenCard = useMemo(() => <GridCard context={context} />, [context]);
+  return (
+    <CardImageContext.Provider value={image}>
+      {children}
+      <div
+        aria-hidden
+        className="fixed left-0 top-0 -z-10 opacity-0 pointer-events-none text-text"
+        style={WRAPPED_VARS}
+      >
+        <div ref={cardRef}>{hiddenCard}</div>
+      </div>
+    </CardImageContext.Provider>
+  );
+}
+
+const CardImageContext = createContext<CardImage | null>(null);
+
+const useCardImageContext = (): CardImage => {
+  const image = useContext(CardImageContext);
+  if (!image) {
+    throw new Error("ShareSlide needs a ShareImageProvider");
+  }
+  return image;
+};
 
 interface CardImage {
   ready: Blob | null;
@@ -50,19 +76,18 @@ function useCardImage(cardRef: RefObject<HTMLDivElement | null>, key: string): C
         pending.reject(new Error("The share card is not mounted"));
         return;
       }
-      buildNodeImage(node, CARD_PIXEL_RATIO).then(
+      buildNodeImage(node).then(
         (blob) => (blob ? pending.resolve(blob) : pending.reject(new Error("The share image did not build"))),
         pending.reject,
       );
     };
-    const timer = window.setTimeout(build, CARD_SETTLE_MS);
+    const timer = window.setTimeout(build, PREBUILD_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [cardRef, key]);
   return { ready, pending: image.promise };
 }
 
-const CARD_SETTLE_MS = 300;
-const CARD_PIXEL_RATIO = 2;
+const PREBUILD_DELAY_MS = 1500;
 const ACTION_ROW_PX = 60;
 
 function useCardScale(reservedPx: number): number {
