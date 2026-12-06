@@ -464,7 +464,7 @@ function Desktop({
       />
       <FilterRow {...filters} />
 
-      <div className="pl-5 pr-8 grid gap-6" style={{ gridTemplateColumns: "1fr 320px" }}>
+      <div className="pl-5 pr-8 grid gap-6 lg:grid-cols-[1fr_320px]">
         <LeaderboardTable
           rows={rows}
           variant="desktop"
@@ -487,7 +487,7 @@ function Desktop({
             />
           )}
         />
-        <div className="pt-4 self-start sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto menu-scrollbar">
+        <div className="pt-4 lg:self-start lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto menu-scrollbar">
           <LeaderboardSidebar
             setCode={activeSet}
             colors={filters.colors}
@@ -555,7 +555,7 @@ function SetHero({
   // A cube board is named for the cube it scores, so a season reads as the cube that ran it
   const heroName = isCube ? (cubeForBoard(activeSet) ?? SEASONED_CUBE_VARIANT).name : (setMeta?.name ?? "");
   return (
-    <div className="relative px-10 py-5 border-b border-border bg-surface flex items-center gap-6">
+    <div className="relative px-6 xl:px-10 py-5 border-b border-border bg-surface flex flex-wrap xl:flex-nowrap items-center gap-3 xl:gap-6">
       <SetGlyph code={base} size={84} />
       <div>
         <SectionLabel size={13} className={cn("text-green", !isActive && "invisible")}>
@@ -582,7 +582,7 @@ function SetHero({
             <span className="whitespace-nowrap ml-auto self-end translate-y-[4px]">{seasonRange || " "}</span>
           </div>
         ) : (
-          <div className="font-mono text-[11px] text-muted mt-1 flex justify-between gap-4">
+          <div className="font-mono text-[11px] text-muted mt-1 flex justify-between gap-4 whitespace-nowrap">
             {setMeta && <span>{fmtRange(setMeta.startDate, setMeta.endDate)}</span>}
             {week && <span>{week}</span>}
           </div>

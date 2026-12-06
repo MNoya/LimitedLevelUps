@@ -127,7 +127,7 @@ function formatBucketLabel(bucket: PodFormatBucket, season: SetSummary | undefin
   return bucket === "cube" ? "Peasant Cube" : "Mock Drafts";
 }
 
-const POD_DESKTOP_WIDTH = 900;
+const POD_DESKTOP_WIDTH = 720;
 
 const MONTHS_CAL = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
@@ -617,9 +617,9 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
         </>
       )}
 
-      <main className="flex-1 lg:pl-5 lg:pr-8 lg:pb-10">
-        <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-x-6 lg:gap-y-8">
-          <section className="order-1 lg:order-2 min-w-0 flex flex-col">
+      <main className="flex-1 md:px-4 lg:pl-5 lg:pr-8 lg:pb-10">
+        <div className="grid grid-cols-1 xl:grid-cols-[3fr_2fr] gap-x-6 lg:gap-y-8">
+          <section className="order-1 xl:order-2 min-w-0 flex flex-col">
             {showingMocks ? (
               isMobile ? (
                 <MockDraftsBlock events={mock} stacked />
@@ -683,12 +683,12 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
 
           {showingMocks ? (
             !isMobile && (
-              <section className="order-2 lg:order-1 min-w-0">
+              <section className="order-2 xl:order-1 min-w-0">
                 <MockDraftsBlock events={mock} controls={standingsControls} />
               </section>
             )
           ) : (
-            <section className="order-2 lg:order-1 min-w-0">
+            <section className="order-2 xl:order-1 min-w-0">
               {/* Mobile folds the column header into the sticky chrome, desktop leaves it in the table */}
               {isMobile ? (
                 <div ref={standingsHeadRef} className="sticky z-[9] bg-bg" style={{ top: chromeHeight }}>
@@ -1933,13 +1933,13 @@ function SetHero({
   const isLive = (board ?? season?.code) === liveSeasonCode;
   const seasonLabel = season ? `${season.code} SEASON` : "ALL SEASONS";
   return (
-    <div className="relative px-10 py-5 border-b border-border bg-surface flex items-center gap-6">
+    <div className="relative px-6 xl:px-10 py-5 border-b border-border bg-surface flex flex-wrap xl:flex-nowrap items-center gap-3 xl:gap-6">
       {board ? (
         <SetGlyph code={boardMeta ? setGlyphCode(boardMeta) : board} size={84} />
       ) : (
         <GiRoundTable size={84} className="text-text" />
       )}
-      <div>
+      <div className="whitespace-nowrap">
         <SectionLabel size={13} className={cn("text-green", !isLive && "invisible")}>
           LIVE
         </SectionLabel>

@@ -44,10 +44,11 @@ export function useIsCompact(): boolean {
 const SET_VISIBLE_BREAKPOINTS: Array<[number, number]> = [
   [1400, 6],
   [1100, 5],
+  [1024, 3],
 ];
 
 const VISIBLE_FLOOR = 2;
-const NARROW_VISIBLE = 4;
+const NARROW_VISIBLE = VISIBLE_FLOOR;
 
 function computeVisibleCap(): number {
   if (typeof window === "undefined") return NARROW_VISIBLE;

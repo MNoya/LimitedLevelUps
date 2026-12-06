@@ -30,7 +30,7 @@ function byDateDesc(a: SetSummary, b: SetSummary): number {
 function partitionSets(sets: SetSummary[], selectedCode: string, cap: number, pins: string[] | undefined) {
   const { leadPins, history } = pins ? pinnedByCode(sets, pins) : pinnedByRelease(sets);
 
-  const windowSize = Math.max(1, cap - leadPins.length);
+  const windowSize = Math.max(0, cap - leadPins.length);
   if (history.length <= windowSize) {
     return { visible: [...leadPins, ...history], overflow: [] };
   }
@@ -245,7 +245,7 @@ function SetOverflow({
             className="flex items-center gap-2 min-w-[98px] pl-[17px] pr-[21px] font-display transition-colors h-full bg-surface text-text group-hover:bg-surface2"
             style={{ clipPath: CHAMFER, minHeight: 40 }}
           >
-            <span className="text-[20px] tracking-[0.06em] leading-none">
+            <span className="text-[20px] tracking-[0.06em] leading-none whitespace-nowrap">
               +{sets.length} {sets.length === 1 ? "SET" : "SETS"}
             </span>
             <ChevronDown
