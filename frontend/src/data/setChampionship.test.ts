@@ -97,7 +97,10 @@ describe("pickPodWildcard", () => {
   ])("$name", ({ podOrder, wildcard }) => {
     const board = Array.from({ length: 30 }, (_, index) => ({ slug: `p${index + 1}`, rank: index + 1 }));
 
-    const pick = pickPodWildcard(board, podOrder.map((slug) => ({ slug })));
+    const pick = pickPodWildcard(
+      board,
+      podOrder.map((slug) => ({ slug })),
+    );
 
     expect(pick).toBe(wildcard);
   });

@@ -40,10 +40,7 @@ export interface GihwrBounds {
   max: number;
 }
 
-export function gihwrBounds(
-  pickStats: P0P1PickStat[],
-  ratingsByName: Map<string, CardRating>,
-): GihwrBounds {
+export function gihwrBounds(pickStats: P0P1PickStat[], ratingsByName: Map<string, CardRating>): GihwrBounds {
   let min = Infinity;
   let max = -Infinity;
   for (const stat of pickStats) {
@@ -65,10 +62,7 @@ export function buildRatingsByName(snapshot: RatingsSnapshot): Map<string, CardR
 
 // Sum GIHWR for a ballot. Cards absent from ratings, below the GIH floor,
 // or with null gihwr contribute 0 (missing slots already contribute 0 via omission).
-export function scoreBallot(
-  picks: Map<SlotKey, string>,
-  ratingsByName: Map<string, CardRating>,
-): number {
+export function scoreBallot(picks: Map<SlotKey, string>, ratingsByName: Map<string, CardRating>): number {
   let total = 0;
   for (const cardName of picks.values()) {
     const rating = ratingsByName.get(normalizeCardName(cardName));
@@ -101,9 +95,7 @@ export function bestPossibleTeam(
   );
 
   // Process most-constrained slots first (fewest eligible cards)
-  const slotOrder = slots
-    .map((_, i) => i)
-    .sort((a, b) => slotCandidates[a].length - slotCandidates[b].length);
+  const slotOrder = slots.map((_, i) => i).sort((a, b) => slotCandidates[a].length - slotCandidates[b].length);
 
   const assigned = new Map<number, { name: string; gihwr: number }>();
   const usedCards = new Set<string>();
@@ -171,9 +163,7 @@ export function mostPopularTeam(
   const picks: TeamPick[] = [];
 
   for (const slot of slots) {
-    const candidates = (statsBySlot.get(slot.key) ?? []).sort(
-      (a, b) => b.pickCount - a.pickCount,
-    );
+    const candidates = (statsBySlot.get(slot.key) ?? []).sort((a, b) => b.pickCount - a.pickCount);
     let picked: TeamPick = { slot: slot.key, cardName: "", gihwr: 0 };
     for (const stat of candidates) {
       if (!usedCards.has(stat.cardName)) {
@@ -258,7 +248,10 @@ export function buildMidwaySlotVersus(
 export function groupBallotRows(
   rows: P0P1BallotRow[],
 ): Array<{ ballotId: number; name: string; avatarUrl: string | null; picks: Map<SlotKey, string> }> {
-  const byId = new Map<number, { ballotId: number; name: string; avatarUrl: string | null; picks: Map<SlotKey, string> }>();
+  const byId = new Map<
+    number,
+    { ballotId: number; name: string; avatarUrl: string | null; picks: Map<SlotKey, string> }
+  >();
   for (const row of rows) {
     let ballot = byId.get(row.ballotId);
     if (!ballot) {
@@ -321,9 +314,7 @@ export function applyDevSelfPlacement(
     targetScore = others.length >= 2 ? (others[0].score + others[1].score) / 2 : (others[0]?.score ?? 0) - 1;
   } else {
     targetScore =
-      others.length >= 3
-        ? (others[1].score + others[2].score) / 2
-        : (others[others.length - 1]?.score ?? 0) - 1;
+      others.length >= 3 ? (others[1].score + others[2].score) / 2 : (others[others.length - 1]?.score ?? 0) - 1;
   }
 
   const rescored = [...others, { ...self, score: targetScore }];
@@ -342,8 +333,7 @@ export interface SyntheticStanding {
 }
 
 export type StandingsEntry =
-  | { kind: "ballot"; ballot: RankedBallot }
-  | { kind: "synthetic"; standing: SyntheticStanding };
+  { kind: "ballot"; ballot: RankedBallot } | { kind: "synthetic"; standing: SyntheticStanding };
 
 export interface StandingsList {
   entries: StandingsEntry[];
@@ -356,9 +346,7 @@ export function buildStandingsList(
   crowdTeam: TeamResult,
 ): StandingsList {
   const bestAchieverIds = new Set(
-    rankedBallots
-      .filter((b) => Math.abs(b.score - bestTeam.score) < BEST_SCORE_EPSILON)
-      .map((b) => b.ballotId),
+    rankedBallots.filter((b) => Math.abs(b.score - bestTeam.score) < BEST_SCORE_EPSILON).map((b) => b.ballotId),
   );
 
   const entries: StandingsEntry[] = [];
@@ -401,7 +389,10 @@ export function findUserBallot(
     if (ballot.picks.size !== picksBySlot.size) continue;
     let match = true;
     for (const [slot, cardName] of picksBySlot) {
-      if (ballot.picks.get(slot as SlotKey) !== cardName) { match = false; break; }
+      if (ballot.picks.get(slot as SlotKey) !== cardName) {
+        match = false;
+        break;
+      }
     }
     if (match) return ballot;
   }
@@ -562,9 +553,7 @@ export function highlightsFeed(
   }
 
   const feed: Highlight[] = categories.flatMap((entries) => entries.slice(0, 1));
-  const rest = categories
-    .flatMap((entries) => entries.slice(1))
-    .sort((a, b) => b.drama - a.drama);
+  const rest = categories.flatMap((entries) => entries.slice(1)).sort((a, b) => b.drama - a.drama);
   for (const e of rest) {
     if (feed.length >= feedSize) break;
     feed.push(e);

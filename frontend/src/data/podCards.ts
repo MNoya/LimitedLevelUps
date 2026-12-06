@@ -60,8 +60,20 @@ export function aggregatePodCards(rows: PodCardStatRow[]): PodCard[] {
   const byCard = new Map<string, CardSums>();
   for (const row of rows) {
     const acc = byCard.get(row.card_name) ?? {
-      card_set: row.card_set, colors: row.colors, rarity: row.rarity, cmc: row.cmc, type_line: row.type_line,
-      seen: 0, lastSeenSum: 0, sawCount: 0, picked: 0, pickSum: 0, maindecked: 0, drafts: 0, games: 0, gameWins: 0,
+      card_set: row.card_set,
+      colors: row.colors,
+      rarity: row.rarity,
+      cmc: row.cmc,
+      type_line: row.type_line,
+      seen: 0,
+      lastSeenSum: 0,
+      sawCount: 0,
+      picked: 0,
+      pickSum: 0,
+      maindecked: 0,
+      drafts: 0,
+      games: 0,
+      gameWins: 0,
     };
     acc.seen += row.seen_count;
     acc.lastSeenSum += row.last_seen_sum;
@@ -128,10 +140,23 @@ const pct = (n: number | null) => (n == null ? "—" : `${(n * 100).toFixed(1)}%
 
 export const POD_CARD_COLUMNS: PodCardColumn[] = [
   { key: "seen", label: "# Seen", title: "Times Seen", format: (c) => int(c.seen), tier: "count" },
-  { key: "picked", label: "# Picked", shortLabel: "# Pick", title: "Times Picked", format: (c) => int(c.picked), tier: "count" },
+  {
+    key: "picked",
+    label: "# Picked",
+    shortLabel: "# Pick",
+    title: "Times Picked",
+    format: (c) => int(c.picked),
+    tier: "count",
+  },
   { key: "alsa", label: "ALSA", title: "Average Last Seen At", format: (c) => dec(c.alsa), tier: "stat" },
   { key: "ata", label: "ATA", title: "Average Taken At", format: (c) => dec(c.ata), tier: "stat" },
-  { key: "gamesPlayed", label: "# GP", title: "Games Played in Maindeck", format: (c) => int(c.gamesPlayed), tier: "count" },
+  {
+    key: "gamesPlayed",
+    label: "# GP",
+    title: "Games Played in Maindeck",
+    format: (c) => int(c.gamesPlayed),
+    tier: "count",
+  },
   { key: "playRate", label: "% GP", title: "% Main-decked", format: (c) => pct(c.playRate), tier: "payoff" },
   { key: "winRate", label: "GP WR", title: "Maindeck Win Rate", format: (c) => pct(c.winRate), tier: "payoff" },
 ];
@@ -161,7 +186,13 @@ export function sortPodCards(cards: PodCard[], key: keyof PodCard, dir: SortDir)
 
 export const COLOR_COLUMNS = ["W", "U", "B", "R", "G", "M", "C"] as const;
 export const COLOR_NAMES: Record<string, string> = {
-  W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", M: "Multicolor", C: "Colorless",
+  W: "White",
+  U: "Blue",
+  B: "Black",
+  R: "Red",
+  G: "Green",
+  M: "Multicolor",
+  C: "Colorless",
 };
 
 export function colorColumn(colors: string): string {

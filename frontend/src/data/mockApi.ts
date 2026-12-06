@@ -51,6 +51,7 @@ import {
 } from "./fixtures/pod-events";
 
 import { ACTIVE_SET_CODE } from "./constants";
+import { standingsOf, type WrappedStandings } from "./wrapped";
 import { setsFixture } from "./fixtures/sets";
 import { peasantPodCardsFixture } from "./fixtures/pod-cards-peasant";
 import { peasantArchetypesFixture } from "./fixtures/pod-archetypes-peasant";
@@ -122,6 +123,12 @@ export const fetchFormatColorsLeaderboard = (_setCode: string, _format: string, 
 // ─── public_leaderboard ──────────────────────────────────────────────────────
 // Format filter is applied client-side over the cached rows in the hook layer
 // (per spec §7), so this fetcher returns the full set unfiltered.
+export const fetchWrappedStandings = async (
+  slug: string,
+  _year: number,
+  setCodes: string[],
+): Promise<WrappedStandings> => standingsOf(await Promise.all(setCodes.map(fetchLeaderboard)), setCodes, slug);
+
 export const fetchLeaderboard = (setCode: string): Promise<LeaderboardRow[]> => {
   if (setCode === "SOS") {
     return wait(mergeSelfReportedTrophies(leaderboardSosFixture, selfReportedTrophiesSosFixture, "SOS"));
@@ -568,6 +575,14 @@ export const fetchPodEventMatches = (eventId: string): Promise<PodEventMatchRow[
       .slice()
       .sort((a, b) => a.round - b.round),
   );
+};
+
+export const fetchPodEventsBySlugs = (slugs: string[]): Promise<PodEventSummary[]> => {
+  return wait(podEventsFixture.filter((event) => slugs.includes(event.slug)));
+};
+
+export const fetchPodEventsMatches = (eventIds: string[]): Promise<PodEventMatchRow[]> => {
+  return wait(podEventMatchesFixture.filter((m) => eventIds.includes(m.eventId)));
 };
 
 export const fetchPodEventReplays = (eventId: string): Promise<PodEventReplayRow[]> => {

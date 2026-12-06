@@ -31,7 +31,8 @@ import {
   type GroupTotals,
   type ScoringStatRow,
 } from "./scoring";
-import { mergeSelfReportedTrophies, type SelfReportedTrophyTally } from "./selfReported";
+import { buildLeaderboard, BOARD_SOURCES, type BoardSource } from "./leaderboardBuild";
+import { standingsOf, type WrappedStandings } from "./wrapped";
 import { aggregatePodStandings } from "./podSeasons";
 import { podBoardWindowFor, type PodBoardWindow } from "./podFormats";
 import { cubeBoardCode, CUBE_VARIANTS } from "./cubeVariants";
@@ -86,6 +87,24 @@ async function pagedRows<T>(
     const batch = data ?? [];
     rows.push(...batch);
     if (batch.length < PAGE_ROWS) break;
+  }
+  return rows;
+}
+
+async function inChunks<T>(
+  values: string[],
+  size: number,
+  query: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<T[]> {
+  const chunks: string[][] = [];
+  for (let start = 0; start < values.length; start += size) {
+    chunks.push(values.slice(start, start + size));
+  }
+  const results = await Promise.all(chunks.map((chunk) => query(chunk)));
+  const rows: T[] = [];
+  for (const { data, error } of results) {
+    if (error) throw error;
+    rows.push(...(data ?? []));
   }
   return rows;
 }
@@ -340,122 +359,41 @@ export async function fetchAvailableFormats(setCode: string): Promise<string[]> 
 
 // ─── public_leaderboard ────────────────────────────────────────────────────
 
+export async function fetchWrappedStandings(slug: string, year: number, setCodes: string[]): Promise<WrappedStandings> {
+  if (servesEdgeCachedReads) {
+    const params = new URLSearchParams({ year: String(year), player: slug, sets: setCodes.join(",") });
+    const resp = await fetch(`/api/wrapped-standings?${params}`);
+    if (!resp.ok) {
+      throw new Error(`Wrapped standings failed: ${resp.status}`);
+    }
+    return (await resp.json()) as WrappedStandings;
+  }
+  const boards = await Promise.all(setCodes.map(fetchLeaderboard));
+  return standingsOf(boards, setCodes, slug);
+}
+
 export async function fetchLeaderboard(setCode: string): Promise<LeaderboardRow[]> {
   if (isCubeSeasonCode(setCode)) return fetchCubeSeasonLeaderboard(setCode);
   const podWindow = podBoardWindowFor(setCode);
   if (podWindow) return fetchPodBoardLeaderboard(setCode, podWindow);
+  const boardRows = ({ view, columns, order }: BoardSource) =>
+    pagedRows<Record<string, unknown>>((from, to) => {
+      let query = client().from(view).select(columns).eq("set_code", setCode);
+      for (const column of order) {
+        query = query.order(column);
+      }
+      return query.range(from, to) as unknown as PromiseLike<{
+        data: Record<string, unknown>[] | null;
+        error: unknown;
+      }>;
+    });
   const [leaderboard, breakdown, pod, selfReported] = await Promise.all([
-    client()
-      .from("public_leaderboard")
-      .select("slug, display_name, avatar_url, trophies, events, wins, losses, last_calculated_at")
-      .eq("set_code", setCode),
-    client()
-      .from("public_player_format_breakdown")
-      .select("slug, format_label, events, wins, losses, trophies, weighted_trophies")
-      .eq("set_code", setCode),
-    client().from("public_pod_scoring").select("*").eq("set_code", setCode),
-    client()
-      .from("public_self_reported_events")
-      .select("slug, display_name, avatar_url, is_trophy")
-      .eq("set_code", setCode),
+    boardRows(BOARD_SOURCES.leaderboard),
+    boardRows(BOARD_SOURCES.breakdown),
+    boardRows(BOARD_SOURCES.pod),
+    boardRows(BOARD_SOURCES.selfReported),
   ]);
-  if (leaderboard.error) throw leaderboard.error;
-  if (breakdown.error) throw breakdown.error;
-  if (pod.error) throw pod.error;
-  if (selfReported.error) throw selfReported.error;
-
-  // 17lands score: group every breakdown row per slug, then aggregate (confidence is aggregate)
-  const groupsBySlug = new Map<string, GroupTotals[]>();
-  for (const raw of breakdown.data ?? []) {
-    const r = raw as Record<string, unknown>;
-    const slug = r.slug as string;
-    const list = groupsBySlug.get(slug) ?? [];
-    list.push({
-      label: r.format_label as string,
-      events: (r.events as number) ?? 0,
-      wins: (r.wins as number) ?? 0,
-      losses: (r.losses as number) ?? 0,
-      trophies: (r.trophies as number) ?? 0,
-      weightedTrophies: r.weighted_trophies as number | undefined,
-    });
-    groupsBySlug.set(slug, list);
-  }
-
-  const bySlug = new Map<string, LeaderboardRow>();
-  for (const raw of leaderboard.data ?? []) {
-    const r = raw as Record<string, unknown>;
-    const slug = r.slug as string;
-    bySlug.set(slug, {
-      setCode,
-      slug,
-      displayName: r.display_name as string,
-      avatarUrl: (r.avatar_url ?? null) as string | null,
-      rank: 0,
-      score: scoreFromGroups(groupsBySlug.get(slug) ?? []),
-      trophies: (r.trophies as number) ?? 0,
-      events: (r.events as number) ?? 0,
-      wins: (r.wins as number) ?? 0,
-      losses: (r.losses as number) ?? 0,
-      lastCalculatedAt: (r.last_calculated_at as string) ?? new Date(0).toISOString(),
-    });
-  }
-
-  // Pod points and counts: add to existing rows, or admit pod-only players as entrants. Opted-out
-  // players stay in the pod standings but never rejoin the overall board on pod points.
-  for (const raw of pod.data ?? []) {
-    const r = raw as Record<string, unknown>;
-    if (r.leaderboard_opt_in === false) continue;
-    const podTrophies = (r.trophies as number) ?? 0;
-    const podEvents = (r.events as number) ?? 0;
-    const podWins = (r.wins as number) ?? 0;
-    const podLosses = (r.losses as number) ?? 0;
-    const bonus = podPoints(podTrophies, (r.two_win_finishes as number) ?? 0, (r.one_win_finishes as number) ?? 0);
-    const slug = r.slug as string;
-    const existing = bySlug.get(slug);
-    if (existing) {
-      existing.score = Math.round((existing.score + bonus) * 100) / 100;
-      existing.trophies += podTrophies;
-      existing.events += podEvents;
-      existing.wins += podWins;
-      existing.losses += podLosses;
-    } else if (bonus > 0) {
-      bySlug.set(slug, {
-        setCode,
-        slug,
-        displayName: (r.display_name as string) ?? slug,
-        avatarUrl: (r.avatar_url ?? null) as string | null,
-        rank: 0,
-        score: bonus,
-        trophies: podTrophies,
-        events: podEvents,
-        wins: podWins,
-        losses: podLosses,
-        lastCalculatedAt: new Date(0).toISOString(),
-      });
-    }
-  }
-
-  // Self-reported trophies (paper/MTGO runs logged via /trophy). Zero score: they lift the trophy
-  // count only, and a self-report-only player enters the board the way pod-only players do.
-  const tallyBySlug = new Map<string, SelfReportedTrophyTally>();
-  for (const raw of selfReported.data ?? []) {
-    const r = raw as Record<string, unknown>;
-    if (r.is_trophy !== true) continue;
-    const slug = r.slug as string;
-    const existing = tallyBySlug.get(slug);
-    if (existing) {
-      existing.trophies += 1;
-    } else {
-      tallyBySlug.set(slug, {
-        slug,
-        displayName: (r.display_name as string) ?? slug,
-        avatarUrl: (r.avatar_url ?? null) as string | null,
-        trophies: 1,
-      });
-    }
-  }
-
-  return mergeSelfReportedTrophies([...bySlug.values()], [...tallyBySlug.values()], setCode);
+  return buildLeaderboard(setCode, { leaderboard, breakdown, pod, selfReported });
 }
 
 // MTGO flashback board: self-reported results aggregated per player. These sets have no scored
@@ -1490,6 +1428,10 @@ function trophyOnlyHeadline(slug: string, setCode: string, trophy: Record<string
 // discord_id is already embedded in the public avatar_url, so match on it to recover
 // the slug. Players on a default Discord avatar have a null avatar_url and won't resolve.
 export async function fetchPlayerSlugByDiscordId(discordId: string): Promise<string | null> {
+  const own = await client().from("public_my_player").select("slug").limit(1).maybeSingle();
+  if (!own.error && own.data) {
+    return (own.data as { slug: string }).slug;
+  }
   const { data, error } = await client()
     .from("public_player")
     .select("slug")
@@ -1842,12 +1784,10 @@ export async function fetchPodEventsParticipants(eventIds: string[]): Promise<Po
   if (eventIds.length === 0) {
     return [];
   }
-  const { data, error } = await client()
-    .from("public_pod_draft_event_participants")
-    .select("*")
-    .in("event_id", eventIds);
-  if (error) throw error;
-  return (data ?? []).map((r) => adaptPodEventParticipant(r as Record<string, unknown>));
+  const rows = await inChunks(eventIds, 50, (chunk) =>
+    client().from("public_pod_draft_event_participants").select("*").in("event_id", chunk),
+  );
+  return rows.map((r) => adaptPodEventParticipant(r as Record<string, unknown>));
 }
 
 export async function fetchPodDraftArtifact(eventId: string): Promise<PodDraftArtifact | null> {
@@ -1875,6 +1815,26 @@ export async function fetchPodEventMatches(eventId: string): Promise<PodEventMat
     .order("round", { ascending: true });
   if (error) throw error;
   return (data ?? []).map((r) => adaptPodEventMatch(r as Record<string, unknown>));
+}
+
+export async function fetchPodEventsBySlugs(slugs: string[]): Promise<PodEventSummary[]> {
+  if (slugs.length === 0) {
+    return [];
+  }
+  const rows = await inChunks(slugs, 100, (chunk) =>
+    client().from("public_pod_draft_events").select("*").in("slug", chunk),
+  );
+  return rows.map((r) => adaptPodEvent(r as Record<string, unknown>));
+}
+
+export async function fetchPodEventsMatches(eventIds: string[]): Promise<PodEventMatchRow[]> {
+  if (eventIds.length === 0) {
+    return [];
+  }
+  const rows = await inChunks(eventIds, 30, (chunk) =>
+    client().from("public_pod_draft_event_matches").select("*").in("event_id", chunk),
+  );
+  return rows.map((r) => adaptPodEventMatch(r as Record<string, unknown>));
 }
 
 export async function fetchPodEventReplays(eventId: string): Promise<PodEventReplayRow[]> {

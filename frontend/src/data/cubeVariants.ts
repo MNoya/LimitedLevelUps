@@ -123,10 +123,7 @@ export function latestWindowFor(board: string, seasons: CubeSeason[] | undefined
 
 // Board rows for one cube's declared runs. The view emits every cube's runs in one list and says
 // nothing about which cube played them, so the registry is what separates them.
-export function cubeSeasonRows(
-  variant: CubeVariant | undefined,
-  seasons: CubeSeason[] | undefined,
-): CubeSeason[] {
+export function cubeSeasonRows(variant: CubeVariant | undefined, seasons: CubeSeason[] | undefined): CubeSeason[] {
   const declared = new Set((variant?.seasons ?? []).map((s) => s.code));
   return (seasons ?? []).filter((s) => s.kind === "season" && declared.has(s.label));
 }
@@ -179,9 +176,7 @@ export function setsWithCubeBoards(
   if (!sets) {
     return undefined;
   }
-  const runByCode = new Map(
-    (seasons ?? []).filter((s) => s.kind === "variant").map((s) => [s.setCode, s]),
-  );
+  const runByCode = new Map((seasons ?? []).filter((s) => s.kind === "variant").map((s) => [s.setCode, s]));
   const cubes: SetSummary[] = [];
   for (const variant of CUBE_VARIANTS) {
     const code = cubeBoardCode(variant.slug);

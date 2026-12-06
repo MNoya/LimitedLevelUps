@@ -197,7 +197,9 @@ export const withLandsPile = (layout: Layout, sort: SortKey): Layout => {
   }
   const at = basicsColumnAt(layout, sort, row.length);
   const pile = emptySlotPile(key, sort);
-  const deck = layout.deck.map((each, index) => (index === rowIndex ? [...each.slice(0, at), pile, ...each.slice(at)] : each));
+  const deck = layout.deck.map((each, index) =>
+    index === rowIndex ? [...each.slice(0, at), pile, ...each.slice(at)] : each,
+  );
   return { ...layout, deck };
 };
 

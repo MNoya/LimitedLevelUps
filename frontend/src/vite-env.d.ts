@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 
+declare const __BUILD_ID__: string;
+
 interface ImportMetaEnv {
   readonly VITE_DATA_MODE?: "prod" | "local" | "mock";
   readonly VITE_SUPABASE_URL?: string;

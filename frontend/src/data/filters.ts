@@ -45,7 +45,6 @@ export function matchesFormatFilter(rawFormat: string, filter: string): boolean 
   return rawFormat.toLowerCase().includes(filter.toLowerCase());
 }
 
-
 // Cross-cutting bucket — decks too many-colored for a normal archetype (see isSoup).
 // Display label: "SOUP"
 export const MULTI = "MULTI";
@@ -57,20 +56,10 @@ export const OTHER = "OTHER";
 export const MONO_COLOR_CODES: string[] = ["W", "U", "B", "R", "G"];
 
 // Two-color codes in WUBRG-pair order (10 guilds).
-export const TWO_COLOR_CODES: string[] = [
-  "WU", "WB", "WR", "WG",
-  "UB", "UR", "UG",
-  "BR", "BG",
-  "RG",
-];
+export const TWO_COLOR_CODES: string[] = ["WU", "WB", "WR", "WG", "UB", "UR", "UG", "BR", "BG", "RG"];
 
 // Three-color shard/wedge codes (informational; not all formats support them).
-export const TRI_COLOR_CODES: string[] = [
-  "WUB", "WUR", "WUG",
-  "WBR", "WBG", "WRG",
-  "UBR", "UBG", "URG",
-  "BRG",
-];
+export const TRI_COLOR_CODES: string[] = ["WUB", "WUR", "WUG", "WBR", "WBG", "WRG", "UBR", "UBG", "URG", "BRG"];
 
 // Display names for mono-color codes.
 const MONO_NAMES: Record<string, string> = {
@@ -130,8 +119,7 @@ export function colorsDisplayName(code: string): string {
   return code;
 }
 
-const _wubrgSort = (s: string) =>
-  [...s].sort((a, b) => "WUBRG".indexOf(a) - "WUBRG".indexOf(b)).join("");
+const _wubrgSort = (s: string) => [...s].sort((a, b) => "WUBRG".indexOf(a) - "WUBRG".indexOf(b)).join("");
 
 // "URg" → "IZZET SPLASH G", "UGbr" → "SIMIC SPLASH BR", "WB" → "ORZHOV"
 export function formatDeckColors(colors: string | null | undefined): string {

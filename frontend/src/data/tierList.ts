@@ -36,15 +36,13 @@ export function buildTierListSets(sets: SetSummary[] | undefined): SetSummary[] 
   const liveCodes = new Set(live.map((s) => s.code));
   const previews = Object.entries(TIER_LIST_PREVIEW_SETS)
     .filter(([code]) => hasTierList(code) && !liveCodes.has(code))
-    .map(
-      ([code, info]): SetSummary => ({
-        code,
-        name: info.name,
-        startDate: info.startDate,
-        endDate: "",
-        isActive: false,
-      }),
-    );
+    .map(([code, info]): SetSummary => ({
+      code,
+      name: info.name,
+      startDate: info.startDate,
+      endDate: "",
+      isActive: false,
+    }));
   return [...previews, ...live].sort((a, b) => b.startDate.localeCompare(a.startDate));
 }
 
@@ -58,23 +56,7 @@ export interface Grader {
   uid: string;
 }
 
-export const TIER_ORDER = [
-  "A+",
-  "A",
-  "A-",
-  "B+",
-  "B",
-  "B-",
-  "C+",
-  "C",
-  "C-",
-  "D+",
-  "D",
-  "D-",
-  "F",
-  "SB",
-  "TBD",
-];
+export const TIER_ORDER = ["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "F", "SB", "TBD"];
 // Green (top) → red (bottom) accent down the grade column; SB/TBD and unknowns stay neutral.
 const MAIN_TIERS = TIER_ORDER.filter((t) => t !== "SB" && t !== "TBD");
 export function tierColor(tier: string): string {
@@ -248,8 +230,7 @@ export const TYPE_GROUPS: Array<{
   { key: "battle", label: "Battle", ms: "battle", types: ["battle"], onlyWhenPresent: true },
   { key: "land", label: "Land", ms: "land", types: ["land"] },
 ];
-const TYPE_GROUP_BY_KEY: Record<string, { types: string[] }> =
-  Object.fromEntries(TYPE_GROUPS.map((g) => [g.key, g]));
+const TYPE_GROUP_BY_KEY: Record<string, { types: string[] }> = Object.fromEntries(TYPE_GROUPS.map((g) => [g.key, g]));
 
 export const MANA_VALUE_BUCKETS = ["1", "2", "3", "4", "5", "6+"];
 
@@ -324,12 +305,7 @@ function decodeFilterValue(key: keyof TierFilters, value: string): string {
 
 export function activeFilterCount(f: TierFilters): number {
   return (
-    f.sets.length +
-    f.colors.length +
-    f.manaValues.length +
-    f.rarities.length +
-    f.cardTypes.length +
-    f.trends.length
+    f.sets.length + f.colors.length + f.manaValues.length + f.rarities.length + f.cardTypes.length + f.trends.length
   );
 }
 
@@ -341,17 +317,11 @@ function cardMatchesFilters(card: TierCard, f: TierFilters): boolean {
   if (f.trends.length > 0 && (!card.trend || !f.trends.includes(card.trend))) return false;
   if (f.sets.length > 0 && !f.sets.includes(setGroupSlug(card.inclusion_type))) return false;
   if (f.colors.length > 0 && !f.colors.includes(columnOf(card.color))) return false;
-  if (
-    f.manaValues.length > 0 &&
-    !f.manaValues.includes(manaValueBucket(card.cmc))
-  )
-    return false;
+  if (f.manaValues.length > 0 && !f.manaValues.includes(manaValueBucket(card.cmc))) return false;
   if (f.rarities.length > 0 && !f.rarities.includes(card.rarity)) return false;
   if (f.cardTypes.length > 0) {
     const present = new Set(card.types.map((t) => t.toLowerCase()));
-    const inSelectedGroup = f.cardTypes.some((key) =>
-      TYPE_GROUP_BY_KEY[key]?.types.some((t) => present.has(t)),
-    );
+    const inSelectedGroup = f.cardTypes.some((key) => TYPE_GROUP_BY_KEY[key]?.types.some((t) => present.has(t)));
     if (!inSelectedGroup) return false;
   }
   return true;
@@ -370,7 +340,11 @@ export interface TierCardMatch {
 
 const SEARCH_LIMIT = 12;
 
-const foldName = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const foldName = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 
 // Word-start name matches, whole-name matches first; start/end index the raw name
 export function searchTierCards(cards: TierCard[], query: string, limit = SEARCH_LIMIT): TierCardMatch[] {
@@ -527,9 +501,7 @@ async function fetchTierList(uid: string): Promise<TierListPayload> {
   if (Array.isArray(json)) {
     return { cards: normalizeCards(json), lastUpdated: null };
   }
-  const lastUpdated = json?.last_updated
-    ? `${String(json.last_updated).replace(" ", "T")}Z`
-    : null;
+  const lastUpdated = json?.last_updated ? `${String(json.last_updated).replace(" ", "T")}Z` : null;
   return { cards: normalizeCards(json?.ratings ?? []), lastUpdated };
 }
 

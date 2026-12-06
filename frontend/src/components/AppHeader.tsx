@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ChevronDown, LogOut, User } from "lucide-react";
-import { GiCardPick, GiRoundTable, Hammer, House, MdVideoLibrary, Rocket, TbListNumbers, Trophy } from "./Icons";
+import { GiCardPick, GiRoundTable, Gift, Hammer, House, MdVideoLibrary, Rocket, TbListNumbers, Trophy } from "./Icons";
 import { DiscordIcon } from "./BrandIcons";
 import { ALogo, AWordmark, SetGlyph } from "./Brand";
 import { cn } from "../lib/utils";
@@ -18,6 +18,7 @@ import { slotsForSet } from "../data/p0p1Slots";
 import { p0p1DevEnabled, p0p1Now, useP0P1DevPreset } from "../data/p0p1DevState";
 import { deriveP0P1Phase } from "../data/useP0P1Ballot";
 import type { P0P1Phase } from "../data/p0p1Results";
+import { WRAPPED_IN_NAV, WRAPPED_YEAR } from "../data/wrapped";
 import {
   fantasyEventPath,
   fantasyNavEvent,
@@ -41,6 +42,7 @@ type NavItem = {
   leading?: ReactNode;
   menuLeading?: ReactNode;
   tight?: boolean;
+  featured?: boolean;
   badge?: (props: { active: boolean }) => JSX.Element | null;
   menuBadge?: (props: { active: boolean }) => JSX.Element | null;
   to: string;
@@ -49,6 +51,16 @@ type NavItem = {
 };
 
 const FANTASY_NAV_EVENT = fantasyNavEvent(new Date());
+
+const WRAPPED_NAV_ITEM: NavItem = {
+  label: "WRAPPED",
+  icon: Gift,
+  featured: true,
+  badge: WrappedBadge,
+  menuBadge: WrappedMenuBadge,
+  to: `/wrapped/${WRAPPED_YEAR}`,
+  match: (p) => p.startsWith("/wrapped"),
+};
 
 const NAV: NavItem[] = [
   {
@@ -250,9 +262,12 @@ export function AppHeader({
                     n.tight && "px-3",
                     active
                       ? "text-bg bg-green border-green"
-                      : "text-text border-transparent hover:bg-surface hover:text-green",
+                      : n.featured
+                        ? "text-green border-green bg-green/10 hover:bg-green/20"
+                        : "text-text border-transparent hover:bg-surface hover:text-green",
                   )}
                 >
+                  {n.featured && !active && <span aria-hidden className="nav-foil" />}
                   {n.leading}
                   {n.label}
                   {n.badge && <n.badge active={active} />}
@@ -456,11 +471,20 @@ function MobileMenu({
                 MENU_ROW_CLASS,
                 "no-underline",
                 !includeAuth && "flex-row-reverse",
-                active ? "bg-green text-bg" : "text-text bg-transparent hover:bg-surface",
+                active
+                  ? "bg-green text-bg"
+                  : n.featured
+                    ? "text-green bg-green/10 hover:bg-green/20"
+                    : "text-text bg-transparent hover:bg-surface",
               )}
             >
               <MenuIconSlot>
-                {n.menuLeading ?? <n.icon size={n.iconSize ?? 19} className={active ? "text-bg" : "text-muted"} />}
+                {n.menuLeading ?? (
+                  <n.icon
+                    size={n.iconSize ?? 19}
+                    className={active ? "text-bg" : n.featured ? "text-green" : "text-muted"}
+                  />
+                )}
               </MenuIconSlot>
               {n.label}
               {n.menuBadge && <n.menuBadge active={active} />}
@@ -561,6 +585,20 @@ function P0P1Badge({ active }: { active: boolean }) {
   return <span className={cn(pill, "-right-1.5")}>{p0p1VotingLabel(Boolean(user), filled, total)}</span>;
 }
 
+function WrappedBadge({ active }: { active: boolean }) {
+  return <span className={cn(navPillClass(active), "left-1/2 -translate-x-1/2")}>{WRAPPED_YEAR}</span>;
+}
+
+function WrappedMenuBadge({ active }: { active: boolean }) {
+  return (
+    <span
+      className={cn("ml-3 text-[14px] font-semibold font-sans tracking-[0.08em]", active ? "text-bg" : "text-green")}
+    >
+      {WRAPPED_YEAR}
+    </span>
+  );
+}
+
 function p0p1VotingLabel(signedIn: boolean, filled: number, total: number): string {
   if (!signedIn || filled === 0) return "OPEN";
   if (filled === total) return "VOTED!";
@@ -586,7 +624,8 @@ function P0P1MenuBadge({ active }: { active: boolean }) {
 
 function navItemsFor(pathname: string): NavItem[] {
   const fantasyEvent = FANTASY_NAV_EVENT ?? (isProPlayPath(pathname) ? nextUpFantasyEvent(new Date()) : undefined);
-  return fantasyEvent ? [fantasyNavItem(fantasyEvent), ...NAV] : NAV;
+  const sections = WRAPPED_IN_NAV || pathname.startsWith("/wrapped") ? [WRAPPED_NAV_ITEM, ...NAV] : NAV;
+  return fantasyEvent ? [fantasyNavItem(fantasyEvent), ...sections] : sections;
 }
 
 function fantasyNavItem(event: FantasyEventEntry): NavItem {
@@ -631,7 +670,7 @@ function isProPlayPath(pathname: string): boolean {
 
 function navPillClass(active: boolean): string {
   return cn(
-    "absolute -top-1.5 z-10 rounded-full border border-green px-1.5 py-0.5 text-[9px] leading-none",
+    "absolute -top-2.5 z-10 rounded-full border border-green px-1.5 py-0.5 text-[9px] leading-none",
     "font-sans font-bold tracking-wide",
     active ? "bg-bg text-green" : "bg-green text-bg",
   );

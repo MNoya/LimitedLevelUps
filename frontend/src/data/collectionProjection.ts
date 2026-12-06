@@ -24,7 +24,11 @@ const SET_PACK_RULES: Record<string, SetPackRules> = {
       totalPacks: 23,
       levelsCap: 18,
       bonuses: [{ atLevel: 23, packs: 5 }],
-      mythicIcrs: [{ atLevel: 4, cards: 3 }, { atLevel: 21, cards: 3 }, { atLevel: 29, cards: 4 }],
+      mythicIcrs: [
+        { atLevel: 4, cards: 3 },
+        { atLevel: 21, cards: 3 },
+        { atLevel: 29, cards: 4 },
+      ],
     },
     mythicUpgrade: 7,
     bonusSlot: { rareChance: 1 / 10, mythicUpgrade: 5.7 },
@@ -35,7 +39,13 @@ const SET_PACK_RULES: Record<string, SetPackRules> = {
   },
   MSH: {
     track: {
-      totalPacks: 25, levelsCap: 21, bonuses: [{ atLevel: 8, packs: 2 }, { atLevel: 24, packs: 2 }], mythicIcrs: [],
+      totalPacks: 25,
+      levelsCap: 21,
+      bonuses: [
+        { atLevel: 8, packs: 2 },
+        { atLevel: 24, packs: 2 },
+      ],
+      mythicIcrs: [],
     },
     mythicUpgrade: 5.8,
   },
@@ -43,21 +53,37 @@ const SET_PACK_RULES: Record<string, SetPackRules> = {
     track: {
       totalPacks: 31,
       levelsCap: 27,
-      bonuses: [{ atLevel: 3, packs: 1 }, { atLevel: 17, packs: 1 },
-                { atLevel: 35, packs: 1 }, { atLevel: 47, packs: 1 }],
+      bonuses: [
+        { atLevel: 3, packs: 1 },
+        { atLevel: 17, packs: 1 },
+        { atLevel: 35, packs: 1 },
+        { atLevel: 47, packs: 1 },
+      ],
       mythicIcrs: [],
     },
     mythicUpgrade: 7,
   },
   TMT: {
     track: {
-      totalPacks: 26, levelsCap: 22, bonuses: [{ atLevel: 6, packs: 2 }, { atLevel: 30, packs: 2 }], mythicIcrs: [],
+      totalPacks: 26,
+      levelsCap: 22,
+      bonuses: [
+        { atLevel: 6, packs: 2 },
+        { atLevel: 30, packs: 2 },
+      ],
+      mythicIcrs: [],
     },
     mythicUpgrade: 8.1,
   },
   ECL: {
     track: {
-      totalPacks: 23, levelsCap: 18, bonuses: [{ atLevel: 4, packs: 3 }, { atLevel: 26, packs: 2 }], mythicIcrs: [],
+      totalPacks: 23,
+      levelsCap: 18,
+      bonuses: [
+        { atLevel: 4, packs: 3 },
+        { atLevel: 26, packs: 2 },
+      ],
+      mythicIcrs: [],
     },
     mythicUpgrade: 7,
   },

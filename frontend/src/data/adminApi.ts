@@ -11,8 +11,20 @@ async function postAdmin(path: string, body: unknown): Promise<unknown> {
 }
 
 async function callBot(path: string, init: RequestInit): Promise<unknown> {
+  const resp = await botFetch(path, init);
+  if (!resp.ok) {
+    throw new Error(await errorMessage(resp));
+  }
+  return resp.json();
+}
+
+export const botFetch = async (
+  path: string,
+  init: RequestInit,
+  contentType = "application/json",
+): Promise<Response> => {
   const mode = (import.meta.env?.VITE_DATA_MODE ?? "prod").toLowerCase();
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { "Content-Type": contentType };
   let base: string;
   // A dev identity has no real Supabase session, so it writes through the no-auth proxy
   if (mode === "local" || DEV_AUTH_USER) {
@@ -25,12 +37,8 @@ async function callBot(path: string, init: RequestInit): Promise<unknown> {
     if (!token) throw new Error("Not authenticated");
     headers.Authorization = `Bearer ${token}`;
   }
-  const resp = await fetch(`${base}${path}`, { ...init, headers });
-  if (!resp.ok) {
-    throw new Error(await errorMessage(resp));
-  }
-  return resp.json();
-}
+  return fetch(`${base}${path}`, { ...init, headers });
+};
 
 export async function saveTranscript(key: string, segments: TranscriptSegment[]): Promise<TranscriptSegment[]> {
   const result = (await postAdmin(`/episodes/${encodeURIComponent(key)}/transcript`, segments)) as {

@@ -4,7 +4,14 @@
 // fetch logic, fixtures, or supabase. Wired through TanStack Query so caching
 // keys, stale-time, and idle prefetch sit in one place.
 
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
 import {
@@ -26,6 +33,7 @@ import {
   fetchFormatLeaderboard,
   fetchFormatRecentTrophies,
   fetchLeaderboard,
+  fetchWrappedStandings,
   fetchTrophyLeaderboard,
   fetchOtherColorsLeaderboard,
   fetchPlayerDraftEvents,
@@ -46,6 +54,9 @@ import {
   fetchPlayersDraftEvents,
   fetchPodEventMatches,
   fetchPodEventParticipants,
+  fetchPodEventsBySlugs,
+  fetchPodEventsMatches,
+  fetchPodEventsParticipants,
   fetchPodEventReplays,
   fetchPodEvents,
   fetchPodLeaderboard,
@@ -79,12 +90,14 @@ import {
   deleteFantasyBracketPick,
   fetchP0P1Ratings,
 } from "./api";
+import { fetchJoinStatus } from "./joinApi";
 import { fetchDiscordStats } from "./discord";
 import { isLiveChampionship, isStartingOrLive } from "./setChampionship";
 import { fetchYouTubeVideos, overlayLiveMedia, toVideoEpisode, type YouTubeVideo } from "./youtube";
 import { assignEpisodeSlugs, type Episode } from "./episodes";
 import { setReviewMentionKey, type SetReviewMention, type TranscriptSegment } from "./transcript";
 import type { P0P1BallotRow, P0P1Pick, SlotKey } from "../types/p0p1";
+import type { PlayerDraftEvent } from "../types/leaderboard";
 import type { FantasyDemo, FantasyOwnBracketPick } from "../types/fantasy";
 import type { FeaturedContest } from "./p0p1Slots";
 import { resolveContestByCode, resolveFeaturedContest } from "./p0p1Slots";
@@ -94,6 +107,7 @@ import { fetchCubeCardNames } from "./podFormats";
 import { useNow } from "../lib/countdown";
 import { ACTIVE_SET_CODE } from "./constants";
 import { playerPath } from "./utils";
+import { splitChampionshipFinals } from "./wrapped";
 const THIRTY_MINUTES = 30 * 60 * 1000;
 const LIVE_POLL_MS = 30 * 1000;
 const ONE_HOUR = 60 * 60 * 1000;
@@ -298,6 +312,25 @@ export function useLeaderboard(setCode: string | undefined) {
   });
 }
 
+export function useWrappedStandings(slug: string, year: number, setCodes: string[], enabled: boolean) {
+  return useQuery({
+    queryKey: ["wrapped-standings", slug, year, setCodes.join(",")],
+    queryFn: () => fetchWrappedStandings(slug, year, setCodes),
+    enabled,
+    staleTime: THIRTY_MINUTES,
+  });
+}
+
+export function useLeaderboards(setCodes: string[]) {
+  return useQueries({
+    queries: setCodes.map((setCode) => ({
+      queryKey: ["leaderboard", setCode],
+      queryFn: () => fetchLeaderboard(setCode),
+      staleTime: THIRTY_MINUTES,
+    })),
+  });
+}
+
 export function useTrophyLeaderboard(setCode: string | undefined) {
   return useQuery({
     queryKey: ["trophy-leaderboard", setCode],
@@ -421,6 +454,35 @@ export function useLifetimeStats(
   });
 }
 
+export function useYearDraftEvents(slug: string | undefined, year: number) {
+  return useQuery({
+    queryKey: ["year-events", slug, year],
+    queryFn: () => fetchYearDraftEvents(slug!, year),
+    enabled: !!slug,
+    staleTime: THIRTY_MINUTES,
+  });
+}
+
+export function usePodYearRows(podSlugs: string[]) {
+  return useQuery({
+    queryKey: ["pod-year-rows", podSlugs.join()],
+    queryFn: async () => {
+      const [pods, championships] = await Promise.all([
+        fetchPodEventsBySlugs(podSlugs),
+        fetchPodEventsBySlugs(splitChampionshipFinals(podSlugs)),
+      ]);
+      const eventIds = [...new Set([...pods, ...championships].map((event) => event.eventId))];
+      const [participants, matches] = await Promise.all([
+        fetchPodEventsParticipants(eventIds),
+        fetchPodEventsMatches(eventIds),
+      ]);
+      return { pods, championships, participants, matches };
+    },
+    enabled: podSlugs.length > 0,
+    staleTime: THIRTY_MINUTES,
+  });
+}
+
 export function usePlayerIdentity(slug: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ["player-identity", slug],
@@ -430,14 +492,31 @@ export function usePlayerIdentity(slug: string | undefined, enabled: boolean) {
   });
 }
 
-export function usePlayerSlugByDiscordId(discordId: string | undefined) {
+export function usePlayerSlugByDiscordId(discordId: string | undefined, pollWhileMissing = false) {
   return useQuery({
     queryKey: ["player-slug-by-discord", discordId],
     queryFn: () => fetchPlayerSlugByDiscordId(discordId!),
     enabled: !!discordId,
-    staleTime: THIRTY_MINUTES,
+    staleTime: pollWhileMissing ? 0 : THIRTY_MINUTES,
+    refetchInterval: (query) => (pollWhileMissing && !query.state.data ? MISSING_SLUG_POLL_MS : false),
   });
 }
+
+const MISSING_SLUG_POLL_MS = 10_000;
+
+export const joinStatusKey = (discordId: string | undefined) => ["site-join-status", discordId];
+
+export const useJoinStatus = (discordId: string | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: joinStatusKey(discordId),
+    queryFn: fetchJoinStatus,
+    enabled,
+    staleTime: 0,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.fetch?.status === "fetching" ? JOIN_FETCH_POLL_MS : false),
+  });
+
+const JOIN_FETCH_POLL_MS = 2_000;
 
 export function useMyProfilePath(discordId: string | undefined): {
   path: string | null;
@@ -972,4 +1051,18 @@ export function useP0P1Ratings(setCode: string) {
     queryFn: () => fetchP0P1Ratings(setCode),
     staleTime: 60 * 1000,
   });
+}
+
+async function fetchYearDraftEvents(slug: string, year: number): Promise<PlayerDraftEvent[]> {
+  const pageSize = 1000;
+  const start = `${year}-01-01`;
+  const endExclusive = `${year + 1}-01-01`;
+  const events: PlayerDraftEvent[] = [];
+  for (;;) {
+    const page = await fetchLifetimeDraftEvents(slug, events.length, pageSize, "ALL", "ALL", start, endExclusive);
+    events.push(...page);
+    if (page.length < pageSize) {
+      return events;
+    }
+  }
 }

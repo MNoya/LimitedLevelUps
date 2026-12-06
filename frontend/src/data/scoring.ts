@@ -62,9 +62,7 @@ export const POD_TROPHY_WINS = 3;
 
 // Floored so fractional one-win finishes bank across pods, mirroring bot/scoring.py pod_points().
 export function podPoints(trophies: number, twoWins: number, oneWins: number): number {
-  return Math.floor(
-    trophies * POD_TROPHY_POINTS + twoWins * POD_TWO_WIN_POINTS + oneWins * POD_ONE_WIN_POINTS,
-  );
+  return Math.floor(trophies * POD_TROPHY_POINTS + twoWins * POD_TWO_WIN_POINTS + oneWins * POD_ONE_WIN_POINTS);
 }
 
 export function confidenceFactor(totalTrophies: number): number {
@@ -127,9 +125,14 @@ export function groupTotalsFromRows(rows: ScoringStatRow[]): GroupTotals[] {
   for (const row of rows) {
     const def = DEFAULT_QUEUE_GROUPS.find((g) => g.formats.includes(row.format));
     if (!def) continue;
-    const cur =
-      byLabel.get(def.label) ??
-      { label: def.label, events: 0, wins: 0, losses: 0, trophies: 0, weightedTrophies: 0 };
+    const cur = byLabel.get(def.label) ?? {
+      label: def.label,
+      events: 0,
+      wins: 0,
+      losses: 0,
+      trophies: 0,
+      weightedTrophies: 0,
+    };
     cur.events += row.events;
     cur.wins += row.wins;
     cur.losses += row.losses;
@@ -196,7 +199,7 @@ function shiftDays(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function isCollectorBoosterWindow(setCode: string, finishedAt: string): boolean {
+export function isCollectorBoosterWindow(setCode: string, finishedAt: string): boolean {
   const day = finishedAt.slice(0, 10);
   for (const w of COLLECTOR_BOOSTER_WINDOWS) {
     if (w.setCode !== setCode) continue;
@@ -207,12 +210,7 @@ function isCollectorBoosterWindow(setCode: string, finishedAt: string): boolean 
   return false;
 }
 
-export function boxesForEvent(
-  setCode: string,
-  wins: number,
-  finishedAt: string | null,
-  isTrophy: boolean,
-): number {
+export function boxesForEvent(setCode: string, wins: number, finishedAt: string | null, isTrophy: boolean): number {
   if (SIX_WIN_PLAY_DIRECT_SETS.has(setCode)) return isTrophy ? 2 : 0;
   if (SIX_WIN_COLLECTOR_DIRECT_SETS.has(setCode)) return isTrophy ? 1 : 0;
   if (finishedAt && isCollectorBoosterWindow(setCode, finishedAt)) return isTrophy ? 1 : 0;

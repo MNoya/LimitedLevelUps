@@ -114,7 +114,11 @@ export function useCardImageMap(items: CardImageItem[]): CardImages {
     [identifiers],
   );
   const missingSignature = useMemo(
-    () => missing.map((id) => mapKey(id.set, id.name)).sort().join(","),
+    () =>
+      missing
+        .map((id) => mapKey(id.set, id.name))
+        .sort()
+        .join(","),
     [missing],
   );
   const { isFetching } = useQuery({
@@ -134,11 +138,21 @@ export function useCardImageMap(items: CardImageItem[]): CardImages {
 export function useBoardCardImages(board: CardImageItem[], visible: CardImageItem[]): CardImages {
   hydrate();
   const boardIds = useMemo(() => dedupeIdentifiers(board), [board]);
-  const boardSignature = useMemo(() => boardIds.map((id) => mapKey(id.set, id.name)).sort().join(","), [boardIds]);
+  const boardSignature = useMemo(
+    () =>
+      boardIds
+        .map((id) => mapKey(id.set, id.name))
+        .sort()
+        .join(","),
+    [boardIds],
+  );
   const boardMissing = boardIds.some((id) => !memoryMap.has(mapKey(id.set, id.name)));
   const visibleIds = dedupeIdentifiers(visible);
   const visibleMissing = visibleIds.filter((id) => !memoryMap.has(mapKey(id.set, id.name)));
-  const visibleSignature = visibleMissing.map((id) => mapKey(id.set, id.name)).sort().join(",");
+  const visibleSignature = visibleMissing
+    .map((id) => mapKey(id.set, id.name))
+    .sort()
+    .join(",");
 
   const onScreen = useQuery({
     queryKey: ["card-images", visibleSignature],

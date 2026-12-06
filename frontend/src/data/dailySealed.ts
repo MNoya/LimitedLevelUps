@@ -359,7 +359,10 @@ export const NO_FILTERS: PoolFilters = {
   search: "",
 };
 
-const SPLIT_TYPE_GROUPS: Record<string, { key: string; label: string; ms: string; types: string[]; onlyWhenPresent?: boolean }[]> = {
+const SPLIT_TYPE_GROUPS: Record<
+  string,
+  { key: string; label: string; ms: string; types: string[]; onlyWhenPresent?: boolean }[]
+> = {
   spell: [
     { key: "instant", label: "Instant", ms: "instant", types: ["instant"] },
     { key: "sorcery", label: "Sorcery", ms: "sorcery", types: ["sorcery"] },
@@ -374,9 +377,7 @@ const SPLIT_TYPE_GROUPS: Record<string, { key: string; label: string; ms: string
 const POOL_TYPE_GROUPS = TYPE_GROUPS.flatMap((group) => SPLIT_TYPE_GROUPS[group.key] ?? [group]);
 
 export const typeGroupsIn = (cards: PoolCard[]) =>
-  POOL_TYPE_GROUPS.filter(
-    (group) => !group.onlyWhenPresent || cards.some((card) => inTypeGroup(card, group.key)),
-  );
+  POOL_TYPE_GROUPS.filter((group) => !group.onlyWhenPresent || cards.some((card) => inTypeGroup(card, group.key)));
 
 const inTypeGroup = (card: PoolCard, key: string) => {
   const words = new Set(cardTypeWords(card));
@@ -385,7 +386,12 @@ const inTypeGroup = (card: PoolCard, key: string) => {
 };
 
 const cardTypeWords = (card: PoolCard) =>
-  card.types.flatMap((line) => line.split(/\s[-\u2014]\s/)[0].toLowerCase().split(/\s+/));
+  card.types.flatMap((line) =>
+    line
+      .split(/\s[-\u2014]\s/)[0]
+      .toLowerCase()
+      .split(/\s+/),
+  );
 
 export const filtersActive = (filters: PoolFilters) =>
   filters.colors.length > 0 ||

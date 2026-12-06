@@ -73,7 +73,7 @@ class WrappedShare:
         self._webhook = webhook
         username = sharer.display_name[:80]
         if webhook is not None and _webhook_name_allowed(username):
-            content = MSG_WRAPPED_SHARED_AS_PLAYER.format(url=self._wrapped_url)
+            content = MSG_WRAPPED_SHARED_AS_PLAYER.format(year=year, url=self._wrapped_url)
             avatar = _avatar_url(discord_id, sharer.avatar_hash)
             post = self._rest.post_webhook_file(webhook, content, username, avatar, filename, image, image_type)
             if post.posted or not post.rejected:

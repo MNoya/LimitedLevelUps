@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Download, Share2, X } from "lucide-react";
-import { toCanvas } from "html-to-image";
+import { canCopyImages, deferredBlob, lastImageDrawn, renderShareImage } from "../../lib/share-image";
 
 import { SetGlyph } from "../Brand";
 import { Pips } from "../ManaPips";
@@ -19,8 +19,6 @@ import { useIsMobile } from "../../lib/use-is-mobile";
 
 const IMAGE_CARD_WIDTH = 140;
 const CARD_IMAGE_HOST = "https://cards.17landscapes.com/";
-const HANKEN_GROTESK_CSS = "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap";
-const MANA_FONT = "https://cdn.jsdelivr.net/npm/mana-font@latest/fonts/mana.woff";
 const ARENA_ICON = `${import.meta.env.BASE_URL}platforms/mtga.png`;
 
 export const ShareDeckModal = ({ view, onClose }: { view: BuilderView; onClose: () => void }) => {
@@ -36,7 +34,7 @@ export const ShareDeckModal = ({ view, onClose }: { view: BuilderView; onClose: 
   const fileName = `daily-sealed-${view.pool.setCode.toLowerCase()}-${view.pool.poolNumber}.png`;
   const file = useMemo(() => (blob ? new File([blob], fileName, { type: "image/png" }) : null), [blob, fileName]);
   const canShare = useMemo(() => canShareFiles(), []);
-  const canCopy = typeof ClipboardItem !== "undefined" && !!navigator.clipboard?.write;
+  const canCopy = canCopyImages();
   const pretendCopy = import.meta.env.DEV && !canCopy;
   const blobReady = useRef(deferredBlob());
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -158,7 +156,10 @@ export const ShareDeckModal = ({ view, onClose }: { view: BuilderView; onClose: 
               />
             )}
             {sweeps && !failed && !sweepDone && (
-              <div className="share-shine pointer-events-none absolute inset-0" onAnimationEnd={() => setSweepDone(true)} />
+              <div
+                className="share-shine pointer-events-none absolute inset-0"
+                onAnimationEnd={() => setSweepDone(true)}
+              />
             )}
           </div>
         </div>
@@ -171,7 +172,11 @@ export const ShareDeckModal = ({ view, onClose }: { view: BuilderView; onClose: 
           <span
             className={cn(
               "pointer-events-none whitespace-nowrap text-center",
-              narrow ? (failed ? "basis-full" : "hidden") : "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
+              narrow
+                ? failed
+                  ? "basis-full"
+                  : "hidden"
+                : "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
             )}
           >
             {failed ? (
@@ -194,9 +199,7 @@ export const ShareDeckModal = ({ view, onClose }: { view: BuilderView; onClose: 
               )
             )}
           </span>
-          {canShare && (
-            <ShareAction disabled={!file} onClick={share} icon={<Share2 size={15} />} label="Share" />
-          )}
+          {canShare && <ShareAction disabled={!file} onClick={share} icon={<Share2 size={15} />} label="Share" />}
           <ShareAction
             disabled={false}
             onClick={async () => {
@@ -282,38 +285,25 @@ const builtImages = new Map<string, Blob>();
 let lastSweptKey: string | null = null;
 
 const shareImageKey = (view: BuilderView) =>
-  JSON.stringify([view.pool.day, view.builder.layout.deck, view.builder.layout.basicsSlot, view.builder.basics, view.builder.sort.deck]);
+  JSON.stringify([
+    view.pool.day,
+    view.builder.layout.deck,
+    view.builder.layout.basicsSlot,
+    view.builder.basics,
+    view.builder.sort.deck,
+  ]);
 
 const buildShareImage = async (node: HTMLElement, imageKey: string) => {
-  const fontEmbedCSS = await shareFontCss();
-  const options = { pixelRatio: 2, backgroundColor: getComputedStyle(document.body).backgroundColor, fontEmbedCSS };
-  const maxPasses = 4;
-  let canvas = await toCanvas(node, options);
-  for (let pass = 1; pass < maxPasses && !cardArtDrawn(node, canvas); pass++) {
-    canvas = await toCanvas(node, options);
-  }
-  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+  const blob = await renderShareImage(node, {
+    pixelRatio: 2,
+    backgroundColor: getComputedStyle(document.body).backgroundColor,
+    rendered: lastImageDrawn,
+  });
   if (blob) {
     builtImages.clear();
     builtImages.set(imageKey, blob);
   }
   return blob;
-};
-
-const cardArtDrawn = (node: HTMLElement, canvas: HTMLCanvasElement) => {
-  const probe = [...node.querySelectorAll("img")].at(-1);
-  const context = canvas.getContext("2d");
-  if (!probe || !context) {
-    return true;
-  }
-  const stage = node.getBoundingClientRect();
-  const art = probe.getBoundingClientRect();
-  const scale = canvas.width / stage.width;
-  const x = Math.round((art.left - stage.left + art.width / 2) * scale);
-  const y = Math.round((art.top - stage.top + art.height / 2) * scale);
-  const drawn = context.getImageData(x, y, 1, 1).data;
-  const placeholder = getComputedStyle(probe).backgroundColor.match(/\d+/g)?.map(Number) ?? [];
-  return placeholder.slice(0, 3).some((channel, index) => Math.abs(channel - drawn[index]) > 2);
 };
 
 const ACTION_CLASS = "flex h-9 items-center gap-2 px-4 text-[13px] tracking-[0.12em] no-underline";
@@ -331,7 +321,12 @@ const ShareAction = ({
   label: string;
   widestLabel?: string;
 }) => (
-  <button type="button" disabled={disabled} onClick={onClick} className={cn(ACTION_CLASS, chipClass(false), "disabled:opacity-40")}>
+  <button
+    type="button"
+    disabled={disabled}
+    onClick={onClick}
+    className={cn(ACTION_CLASS, chipClass(false), "disabled:opacity-40")}
+  >
     <span className="flex w-4 justify-center">{icon}</span>
     <ReservedLabel label={label.toUpperCase()} widest={widestLabel.toUpperCase()} />
   </button>
@@ -353,7 +348,13 @@ const DeckImage = ({ view }: { view: BuilderView }) => {
         </span>
       </div>
       {rows.map((groups, index) => (
-        <ColumnRow key={index} groups={groups} setCode={view.pool.setCode} width={IMAGE_CARD_WIDTH} actions={NO_CARD_ACTIONS} />
+        <ColumnRow
+          key={index}
+          groups={groups}
+          setCode={view.pool.setCode}
+          width={IMAGE_CARD_WIDTH}
+          actions={NO_CARD_ACTIONS}
+        />
       ))}
       <span className="-mr-3 self-end font-display text-[15px] leading-none tracking-[0.12em] text-subtle">
         limitedlevelups.com/daily-sealed
@@ -362,11 +363,13 @@ const DeckImage = ({ view }: { view: BuilderView }) => {
   );
 };
 
-
 const sameOriginImages = (groups: CardGroup[]): CardGroup[] =>
   groups.map((group) => ({
     ...group,
-    entries: group.entries.map((entry) => ({ ...entry, card: { ...entry.card, image: sameOriginImage(entry.card.image) } })),
+    entries: group.entries.map((entry) => ({
+      ...entry,
+      card: { ...entry.card, image: sameOriginImage(entry.card.image) },
+    })),
   }));
 
 const sameOriginImage = (url: string) =>
@@ -381,54 +384,4 @@ const canShareFiles = () => {
   } catch {
     return false;
   }
-};
-
-let shareFontCssOnce: Promise<string> | null = null;
-
-const shareFontCss = () => {
-  shareFontCssOnce ??= buildShareFontCss().catch((error) => {
-    shareFontCssOnce = null;
-    throw error;
-  });
-  return shareFontCssOnce;
-};
-
-const buildShareFontCss = async () => {
-  const hankenCss = await (await fetch(HANKEN_GROTESK_CSS)).text();
-  const hankenLatin = [...hankenCss.matchAll(/\/\* latin \*\/\s*(@font-face\s*\{[^}]*\})/g)].map((match) => match[1]);
-  const faces = [
-    `@font-face { font-family: "Bebas Neue"; font-weight: 400; src: url("/fonts/bebas-neue-latin.woff2") format("woff2"); ascent-override: 85%; descent-override: 15%; line-gap-override: 0%; }`,
-    `@font-face { font-family: "Mana"; font-weight: normal; src: url("${MANA_FONT}") format("woff"); }`,
-    ...hankenLatin,
-  ];
-  return (await Promise.all(faces.map(inlineFontUrls))).join("\n");
-};
-
-const inlineFontUrls = async (face: string) => {
-  let inlined = face;
-  for (const [, url] of face.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
-    inlined = inlined.replace(url, await dataUrlOf(url));
-  }
-  return inlined;
-};
-
-const dataUrlOf = async (url: string) => {
-  const blob = await (await fetch(url)).blob();
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-};
-
-const deferredBlob = () => {
-  let resolve: (blob: Blob) => void = () => undefined;
-  let reject: (error: Error) => void = () => undefined;
-  const promise = new Promise<Blob>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  promise.catch(() => undefined);
-  return { promise, resolve, reject };
 };

@@ -6,14 +6,7 @@ import { cn } from "../lib/utils";
 export const LLU_LOGO_SRC = `${import.meta.env.BASE_URL}llu-logo.svg`;
 
 export function ALogo({ size = 32 }: { size?: number }) {
-  return (
-    <img
-      src={LLU_LOGO_SRC}
-      alt="Limited Level-Ups"
-      style={{ height: size, width: "auto" }}
-      className="block"
-    />
-  );
+  return <img src={LLU_LOGO_SRC} alt="Limited Level-Ups" style={{ height: size, width: "auto" }} className="block" />;
 }
 
 // Wordmark — Bebas Neue "LIMITED LEVEL-UPS" + the section label. Mobile (`sm`)
@@ -108,17 +101,8 @@ export function AAvatar({
   );
 }
 
-
 // Trophy glyph — the marquee stat in this community (spec).
-export function Trophy({
-  size = 12,
-  color,
-  className,
-}: {
-  size?: number;
-  color?: string;
-  className?: string;
-}) {
+export function Trophy({ size = 12, color, className }: { size?: number; color?: string; className?: string }) {
   return (
     <svg
       width={size}
@@ -236,7 +220,15 @@ export function BespokeSetGlyph({ code, size, fill }: { code: string; size: numb
   return <BespokeGlyphMark glyph={BESPOKE_GLYPHS[code]} size={size} className="block shrink-0" fill={fill} />;
 }
 
-export function SetGlyph({ code, size = 18, className = "text-white" }: { code: string; size?: number | string; className?: string }) {
+export function SetGlyph({
+  code,
+  size = 18,
+  className = "text-white",
+}: {
+  code: string;
+  size?: number | string;
+  className?: string;
+}) {
   const glyph = glyphSpec(code);
   const fontSize = typeof size === "number" ? size * glyph.scale : `calc(${size} * ${glyph.scale})`;
   return (
@@ -254,7 +246,7 @@ export function SetGlyph({ code, size = 18, className = "text-white" }: { code: 
   );
 }
 
-function rarityFill(rarity: Rarity): string {
+export function rarityFill(rarity: Rarity): string {
   const gradientStops: Record<Rarity, string | null> = {
     common: null,
     uncommon: "#5a6572 0%, #9e9e9e 50%, #5a6572 100%",
@@ -270,7 +262,12 @@ function BespokeGlyphMark({
   size,
   className,
   fill = "currentColor",
-}: { glyph: BespokeGlyph; size: number | string; className: string; fill?: string }) {
+}: {
+  glyph: BespokeGlyph;
+  size: number | string;
+  className: string;
+  fill?: string;
+}) {
   if (glyph.mode === "image") {
     return <img src={glyph.src} alt="" style={{ width: size, height: size }} className="block object-contain" />;
   }

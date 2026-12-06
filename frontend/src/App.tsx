@@ -122,6 +122,9 @@ export function App() {
         <Route path="/trophy-mage/:play" element={<TrophyMageLabPage />} />
 
         <Route path="/banner" element={<BannerLab />} />
+        <Route path="/wrapped" element={<WrappedRoute />} />
+        <Route path="/wrapped/:year" element={<WrappedRoute />} />
+        <Route path="/wrapped/:year/:slide" element={<WrappedRoute />} />
 
         {/* Legacy archetype routes redirect to the leaderboard — the archetype
           picker now lives there inline. */}
@@ -134,6 +137,14 @@ export function App() {
     </TooltipProvider>
   );
 }
+
+const WrappedPage = lazy(() => import("./pages/WrappedPage").then((module) => ({ default: module.WrappedPage })));
+
+const WrappedRoute = () => (
+  <Suspense fallback={<div className="fixed inset-0 bg-[#0b0e14]" />}>
+    <WrappedPage />
+  </Suspense>
+);
 
 const FantasyPage = lazy(() => loadFantasyPage().then((module) => ({ default: module.FantasyPage })));
 const FantasyReplayPage = lazy(() => loadFantasyReplayPage().then((module) => ({ default: module.FantasyReplayPage })));

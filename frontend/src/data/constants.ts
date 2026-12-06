@@ -64,10 +64,7 @@ export const TIER_LIST_UIDS: Record<string, string> = {
 // Per-set host graders. With a consensus list their grades join onto it by card name and
 // show in the popup; with no consensus list the first grader drives grid placement and the
 // popup compares all graders side by side.
-export const TIER_LIST_GRADERS: Record<
-  string,
-  Array<{ name: string; uid: string }>
-> = {
+export const TIER_LIST_GRADERS: Record<string, Array<{ name: string; uid: string }>> = {
   TRK: [
     { name: "Alex", uid: "5d052764d08f49238b8232f591b46507" },
     { name: "Marc", uid: "d13af031a76e4a868cf2d8aad3386e0a" },
@@ -221,10 +218,7 @@ export const hasTierList = (code: string): boolean =>
 export const THREE_COLOR_SETS: string[] = cardStatsSets.threeColorSets;
 
 // Name/date for tier-list sets absent from the live feed; future startDate shows a PREVIEW badge
-export const TIER_LIST_PREVIEW_SETS: Record<
-  string,
-  { name: string; startDate: string }
-> = {
+export const TIER_LIST_PREVIEW_SETS: Record<string, { name: string; startDate: string }> = {
   TRK: { name: "Star Trek", startDate: "2026-11-10" },
   FRA: { name: "Reality Fracture", startDate: "2026-09-29" },
   HOB: { name: "The Hobbit", startDate: "2026-08-11" },

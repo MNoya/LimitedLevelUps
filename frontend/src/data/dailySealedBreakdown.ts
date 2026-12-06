@@ -1,11 +1,4 @@
-import {
-  COLORS,
-  isLand,
-  mainColors,
-  type DailySealedBuild,
-  type DailySealedPool,
-  type PoolCard,
-} from "./dailySealed";
+import { COLORS, isLand, mainColors, type DailySealedBuild, type DailySealedPool, type PoolCard } from "./dailySealed";
 
 export const SMALL_SAMPLE = 10;
 

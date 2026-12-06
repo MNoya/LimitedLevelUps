@@ -39,7 +39,6 @@ interface BuildRow {
   colors: string;
 }
 
-
 export const useDailySealedPool = (day: string | undefined) =>
   useQuery({
     queryKey: ["daily-sealed-pool", day ?? "today"],

@@ -56,13 +56,14 @@ export function usePodDecklistAccess(
   const championship = event ? isChampionshipEvent(event) : false;
   const spectator = championship && participants !== undefined && isChampionshipSpectator(discordId, participants);
   return useMemo(
-    () => computePodDecklistAccess({
-      closedDecklist,
-      isFinalized,
-      isOrganizer: isPodOrganizer(discordId),
-      viewerDiscordId: discordId,
-      championshipSpectator: spectator,
-    }),
+    () =>
+      computePodDecklistAccess({
+        closedDecklist,
+        isFinalized,
+        isOrganizer: isPodOrganizer(discordId),
+        viewerDiscordId: discordId,
+        championshipSpectator: spectator,
+      }),
     [closedDecklist, isFinalized, discordId, spectator],
   );
 }
