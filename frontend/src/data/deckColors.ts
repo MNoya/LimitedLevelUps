@@ -243,7 +243,8 @@ const canAssignDistinctSources = (pips: Set<ManaColor>[], sources: Set<ManaColor
   return pips.every((_, pipIndex) => matchPip(pipIndex, new Set()));
 };
 
-const costParts = (cost: string): string[] => [...cost.toUpperCase().matchAll(/\{([0-9XWUBRGCP/]+)\}/g)].map((m) => m[1]);
+const costParts = (cost: string): string[] =>
+  [...cost.toUpperCase().matchAll(/\{([0-9XWUBRGCP/]+)\}/g)].map((m) => m[1]);
 
 const isManaColor = (value: string): value is ManaColor => (MANA_COLORS as string[]).includes(value);
 

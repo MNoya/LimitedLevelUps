@@ -16,7 +16,14 @@ describe("classifyDeckColors", () => {
   });
 
   it("splashes a color with one card and a land source", () => {
-    const deck = [...copies(4, spell("{W}")), ...copies(4, spell("{U}")), spell("{B}"), land("W"), land("U"), land("B")];
+    const deck = [
+      ...copies(4, spell("{W}")),
+      ...copies(4, spell("{U}")),
+      spell("{B}"),
+      land("W"),
+      land("U"),
+      land("B"),
+    ];
 
     expect(colorsOf(deck)).toBe("WUb");
   });
@@ -53,13 +60,7 @@ describe("classifyDeckColors", () => {
   });
 
   it("counts a hybrid card that needs both colors toward both", () => {
-    const deck = [
-      ...copies(3, spell("{G}")),
-      ...copies(3, spell("{W}")),
-      spell("{G}{W}{G/W}"),
-      land("G"),
-      land("W"),
-    ];
+    const deck = [...copies(3, spell("{G}")), ...copies(3, spell("{W}")), spell("{G}{W}{G/W}"), land("G"), land("W")];
 
     expect(colorsOf(deck)).toBe("WG");
   });
@@ -71,7 +72,15 @@ describe("classifyDeckColors", () => {
   });
 
   it("splashes the colors of an off-color ability when every one has a land source", () => {
-    const deck = [...copies(3, spell("{W}")), spell("{W}", "WUBRG"), land("W"), land("U"), land("B"), land("R"), land("G")];
+    const deck = [
+      ...copies(3, spell("{W}")),
+      spell("{W}", "WUBRG"),
+      land("W"),
+      land("U"),
+      land("B"),
+      land("R"),
+      land("G"),
+    ];
 
     expect(colorsOf(deck)).toBe("Wubrg");
   });

@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 import { RaritySetGlyph, type Rarity } from "../Brand";
 import { columnPipClass } from "../TierGrid";
+import { GRADE_PREFIX } from "../../data/dailySealedLayout";
+import { tierColor } from "../../data/tierList";
 
 const RARITY_KEYS: Rarity[] = ["common", "uncommon", "rare", "mythic"];
 
@@ -11,6 +13,14 @@ export const PileSymbol = ({ pileKey, setCode }: { pileKey: string; setCode: str
   }
   if (RARITY_KEYS.includes(pileKey as Rarity)) {
     return <RaritySetGlyph code={setCode} rarity={pileKey as Rarity} size={16} />;
+  }
+  if (pileKey.startsWith(GRADE_PREFIX)) {
+    const letter = pileKey.slice(GRADE_PREFIX.length);
+    return (
+      <span className="font-display text-[14px] leading-none" style={{ color: tierColor(letter) }}>
+        {letter}
+      </span>
+    );
   }
   if (pileKey.length === 1) {
     return <i className={columnPipClass(pileKey)} style={{ fontSize: pileKey === "M" ? 17 : 14 }} aria-label={pileKey} />;

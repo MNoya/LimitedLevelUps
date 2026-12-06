@@ -1,6 +1,7 @@
 import { COLORS, isCreature, isLand, type PoolCard } from "./dailySealed";
+import { TIER_ORDER } from "./tierList";
 
-export type SortKey = "mana" | "color" | "rarity";
+export type SortKey = "mana" | "color" | "rarity" | "grade";
 export type PileZone = "side" | "deck";
 
 export interface Pile {
@@ -32,11 +33,19 @@ export interface PileTarget {
   position: number;
 }
 
-export const BASICS_PILE_KEY: Record<SortKey, string> = { mana: "land", color: "C", rarity: "basic" };
+export const BASICS_PILE_KEY: Record<SortKey, string> = {
+  mana: "land",
+  color: "C",
+  rarity: "basic",
+  grade: "grade-basic",
+};
 
 const MANA_SLOTS = [0, 1, 2, 3, 4, 5, 6];
 const RARITY_ORDER = ["mythic", "rare", "uncommon", "common"];
 const COLOR_SLOTS = [...COLORS, "M", "C"];
+export const GRADE_PREFIX = "grade-";
+const UNGRADED = "?";
+const GRADE_SLOTS = ["A", "B", "C", "D", "F", UNGRADED].map((letter) => `${GRADE_PREFIX}${letter}`);
 
 const sortKeyOf = (card: PoolCard, key: SortKey): string => {
   if (key === "mana") {
@@ -44,6 +53,9 @@ const sortKeyOf = (card: PoolCard, key: SortKey): string => {
   }
   if (key === "rarity") {
     return card.rarity;
+  }
+  if (key === "grade") {
+    return `${GRADE_PREFIX}${card.grade?.[0] ?? UNGRADED}`;
   }
   if (isLand(card) || card.identity.length === 0) {
     return "C";
@@ -63,6 +75,9 @@ const sortForKey = (key: string): SortKey | null => {
   if (RARITY_ORDER.includes(key)) {
     return "rarity";
   }
+  if (GRADE_SLOTS.includes(key)) {
+    return "grade";
+  }
   return COLOR_SLOTS.includes(key) ? "color" : null;
 };
 
@@ -73,15 +88,27 @@ const slotsFor = (key: SortKey): { key: string; label: string | null }[] => {
   if (key === "rarity") {
     return RARITY_ORDER.map((rarity) => ({ key: rarity, label: null }));
   }
+  if (key === "grade") {
+    return GRADE_SLOTS.map((slot) => ({ key: slot, label: null }));
+  }
   return COLOR_SLOTS.map((color) => ({ key: color, label: null }));
 };
 
 const byValue = (cards: PoolCard[]) => (a: number, b: number) =>
   cards[a].cmc - cards[b].cmc || cards[a].name.localeCompare(cards[b].name);
 
+const byGrade = (cards: PoolCard[]) => (a: number, b: number) =>
+  gradeRank(cards[a]) - gradeRank(cards[b]) || byValue(cards)(a, b);
+
+const gradeRank = (card: PoolCard) => {
+  const rank = card.grade ? TIER_ORDER.indexOf(card.grade) : -1;
+  return rank === -1 ? TIER_ORDER.length : rank;
+};
+
 const sortRow = (cards: PoolCard[], indexes: number[], key: SortKey): Row => {
   const piles = slotsFor(key).map((slot) => ({ ...slot, cards: [] as number[] }));
-  for (const index of [...indexes].sort(byValue(cards))) {
+  const order = key === "grade" ? byGrade(cards) : byValue(cards);
+  for (const index of [...indexes].sort(order)) {
     const slot = piles.find((pile) => pile.key === sortKeyOf(cards[index], key));
     slot?.cards.push(index);
   }

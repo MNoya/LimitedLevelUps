@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { basicCount, deckColors, EMPTY_BASICS, fillLands, filterEntries, NO_FILTERS, type PoolCard } from "./dailySealed";
+import {
+  basicCount,
+  deckColors,
+  EMPTY_BASICS,
+  fillLands,
+  filterEntries,
+  NO_FILTERS,
+  type PoolCard,
+} from "./dailySealed";
 
 describe("fillLands", () => {
   it("fills basics up to 17 lands counting nonbasic lands, leaning toward the heavier color", () => {

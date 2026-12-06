@@ -1,12 +1,6 @@
 import { TYPE_GROUPS } from "./tierList";
 import { DAILY_TURNOVER_HOUR_ET } from "../lib/daily-turnover";
-import {
-  classifyDeckColors,
-  colorPips,
-  isMonocolorCastableHybrid,
-  manaCostColors,
-  type ColorCard,
-} from "./deckColors";
+import { classifyDeckColors, colorPips, isMonocolorCastableHybrid, manaCostColors, type ColorCard } from "./deckColors";
 
 export type Color = "W" | "U" | "B" | "R" | "G";
 export type Basics = Record<Color, number>;
@@ -21,6 +15,7 @@ export interface PoolCard {
   back: string | null;
   rarity: string;
   types: string[];
+  grade?: string | null;
 }
 
 export interface DailySealedPool {

@@ -23,6 +23,7 @@ type RatingFor = (card: PoolCard) => number | null;
 export interface CardActions {
   onPick: (entry: PoolEntry) => void;
   onHide?: (entry: PoolEntry) => void;
+  onAddBasic?: (entry: PoolEntry) => void;
   onPreview: (entry: PoolEntry) => void;
   ratingFor?: RatingFor;
   ratingText?: (card: PoolCard) => string;

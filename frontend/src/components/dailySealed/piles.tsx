@@ -220,6 +220,7 @@ const PileColumn = ({
             entry={entry}
             height={position === basics.length - 1 ? cardHeight : reveal}
             cardHeight={cardHeight}
+            onAdd={actions.onAddBasic}
             onRemove={actions.onPick}
             dragActive={dragging !== null}
           />
@@ -289,19 +290,26 @@ const BasicPiledCard = ({
   entry,
   height,
   cardHeight,
+  onAdd,
   onRemove,
   dragActive,
 }: {
   entry: PoolEntry;
   height: number;
   cardHeight: number;
+  onAdd?: (entry: PoolEntry) => void;
   onRemove: (entry: PoolEntry) => void;
   dragActive: boolean;
 }) => (
   <div
     className={cn("relative cursor-pointer", !dragActive && "group hover:z-30")}
     style={{ height }}
-    onClick={() => onRemove(entry)}
+    title={onAdd ? "Left click to add, right click to remove" : undefined}
+    onClick={() => (onAdd ?? onRemove)(entry)}
+    onContextMenu={(event) => {
+      event.preventDefault();
+      onRemove(entry);
+    }}
   >
     <div className="pointer-events-none absolute inset-x-0 top-0" style={{ height: cardHeight }}>
       <CardFace

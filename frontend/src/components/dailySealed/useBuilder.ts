@@ -225,7 +225,7 @@ const readSaved = (key: string, cardCount: number): BuildState | null => {
   }
 };
 
-const SORT_KEYS: SortKey[] = ["mana", "color", "rarity"];
+const SORT_KEYS: SortKey[] = ["mana", "color", "rarity", "grade"];
 
 const isWholeBuild = (build: BuildState, cardCount: number) => {
   const placed = [...zoneCards(build.layout.side), ...zoneCards(build.layout.deck), ...build.layout.hidden];

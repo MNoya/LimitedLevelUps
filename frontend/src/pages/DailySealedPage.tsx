@@ -11,7 +11,7 @@ import type { CardActions } from "../components/dailySealed/cards";
 import type { Notice } from "../components/dailySealed/shared";
 import { useAuth } from "../auth/useAuth";
 import { useSets } from "../data/hooks";
-import { useCardStats } from "../data/tierList";
+import { useCardStats, type CardStatsLookup } from "../data/tierList";
 import { useCardImageMap } from "../data/cardImages";
 import {
   basicColorOf,
@@ -161,7 +161,13 @@ const PoolBuilder = ({ pool, isMobile, screen }: { pool: DailySealedPool; isMobi
 
 export type BuilderView = ReturnType<typeof useBuilderView>;
 
-const useBuilderView = (pool: DailySealedPool, isMobile: boolean, [chosenScreen, setChosenScreen]: ScreenState) => {
+const useBuilderView = (
+  poolWithoutGrades: DailySealedPool,
+  isMobile: boolean,
+  [chosenScreen, setChosenScreen]: ScreenState,
+) => {
+  const stats = useCardStats(poolWithoutGrades.setCode);
+  const pool = useMemo(() => withGrades(poolWithoutGrades, stats), [poolWithoutGrades, stats]);
   const chooseScreen = (choice: ScreenChoice) => {
     setChosenScreen(choice);
     rememberScreen(choice);
@@ -183,7 +189,6 @@ const useBuilderView = (pool: DailySealedPool, isMobile: boolean, [chosenScreen,
   const { data: days } = useDailySealedDays();
   const { data: sets } = useSets();
   const save = useSaveDailySealedBuild(pool.day);
-  const stats = useCardStats(pool.setCode);
   const [filters, setFilters] = useState<PoolFilters>(NO_FILTERS);
   const [ratings, setRatings] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
@@ -228,6 +233,7 @@ const useBuilderView = (pool: DailySealedPool, isMobile: boolean, [chosenScreen,
       isBasicIndex(entry.index)
         ? builder.adjustBasic(basicColorOf(entry.index), -1)
         : builder.move([entry.index], "side"),
+    onAddBasic: (entry) => builder.adjustBasic(basicColorOf(entry.index), 1),
     onPreview: (entry) => {
       if (!isBasicIndex(entry.index)) {
         openPreview(entry);
@@ -307,6 +313,13 @@ const useBuilderView = (pool: DailySealedPool, isMobile: boolean, [chosenScreen,
     linkText: () => `${window.location.origin}/daily-sealed/${pool.day}`,
     copyBlocked: () => setNotice({ text: "Copying is blocked in this browser", tone: "error" }),
   };
+};
+
+const withGrades = (pool: DailySealedPool, stats: CardStatsLookup | null): DailySealedPool => {
+  if (!stats?.hasGrades) {
+    return pool;
+  }
+  return { ...pool, cards: pool.cards.map((card) => ({ ...card, grade: stats.gradesFor(card.name)?.all ?? null })) };
 };
 
 const startingScreen = (day: string, isToday: boolean): ScreenChoice => {

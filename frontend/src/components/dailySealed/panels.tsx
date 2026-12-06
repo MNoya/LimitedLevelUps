@@ -12,7 +12,12 @@ const DECK_DEFAULT_FRACTION = 0.38;
 
 export const SIDEBAR_WIDTH_CLASS = "w-[255px] shrink-0";
 
-export const SORT_LABELS: Record<SortKey, string> = { mana: "Mana Value", color: "Color", rarity: "Rarity" };
+export const SORT_LABELS: Record<SortKey, string> = {
+  mana: "Mana Value",
+  color: "Color",
+  rarity: "Rarity",
+  grade: "Grade",
+};
 
 export const Panel = ({ title, grow = false, children }: { title: string; grow?: boolean; children: ReactNode }) => (
   <section className={cn("border-b border-border px-3 pb-3 pt-2 last:border-b-0", grow && "flex flex-1 flex-col")}>
