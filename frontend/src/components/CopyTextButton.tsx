@@ -11,11 +11,13 @@ export function CopyTextButton({
   label,
   ariaLabel,
   className,
+  iconOnlyAt,
 }: {
   text: () => string;
   label: string;
   ariaLabel: string;
   className?: string;
+  iconOnlyAt?: "xl";
 }) {
   const { copied, copy: copyText } = useCopyFeedback();
 
@@ -41,7 +43,7 @@ export function CopyTextButton({
         style={{ fontSize: 13 }}
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
-        <span className="grid">
+        <span className={cn("grid", iconOnlyAt === "xl" && "xl:max-[1749px]:hidden")}>
           <span className={cn("col-start-1 row-start-1", copied && "invisible")}>{label}</span>
           <span className={cn("col-start-1 row-start-1", !copied && "invisible")}>COPIED!</span>
         </span>

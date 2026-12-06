@@ -7,7 +7,7 @@ export const onRequestGet: PagesFunction = (context) => {
     return new Response("Bad set code", { status: 400 });
   }
   const freshSeconds = 24 * 60 * 60;
-  return serveStaleWhileRefreshing(context, `/api/set-cards/v2/${setCode}`, freshSeconds, async () => {
+  return serveStaleWhileRefreshing(context, `/api/set-cards/v4/${setCode}`, freshSeconds, async () => {
     const pool = await fetchSetCardPool(setCode);
     return JSON.stringify(pool);
   });

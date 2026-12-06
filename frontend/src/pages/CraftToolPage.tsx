@@ -44,14 +44,24 @@ export function CraftToolPage() {
   const { setCode } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const copies: CraftCopies = searchParams.get("copies") === "1" ? 1 : 4;
-  const selectCopies = (next: CraftCopies) => {
-    setSearchParams(next === 1 ? { copies: "1" } : {}, { replace: true });
+  const extras = searchParams.get("extras") === "1";
+  const updateParams = (next: { copies: CraftCopies; extras: boolean }) => {
+    const params: Record<string, string> = {};
+    if (next.copies === 1) {
+      params.copies = "1";
+    }
+    if (next.extras) {
+      params.extras = "1";
+    }
+    setSearchParams(params, { replace: true });
   };
+  const selectCopies = (next: CraftCopies) => updateParams({ copies: next, extras });
+  const toggleExtras = () => updateParams({ copies, extras: !extras });
   const isMobile = useIsMobile();
   const craftSets = useMemo(() => cardSets(sets), [sets]);
   const current = setCode?.toUpperCase() ?? craftSets[0]?.code ?? ACTIVE_SET_CODE;
   const setMeta = craftSets.find((s) => s.code === current);
-  const { lists, isPending, isError } = useCraftLists(current, copies);
+  const { lists, isPending, isError } = useCraftLists(current, copies, extras);
 
   return (
     <PageShell subtitle="TOOLS">
@@ -63,8 +73,8 @@ export function CraftToolPage() {
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 min-w-0">
-            <div className="flex flex-col min-w-0 shrink-0">
-              <div className="font-display tracking-[0.12em] flex items-center gap-3 leading-none min-w-0">
+            <div className="flex flex-col min-w-0 max-w-full lg:shrink-0">
+              <div className="font-display tracking-[0.12em] flex flex-wrap items-center gap-x-3 gap-y-2 leading-none min-w-0">
                 <SetGlyphDropdown
                   sets={craftSets}
                   activeCode={current}
@@ -72,9 +82,10 @@ export function CraftToolPage() {
                   label={setMeta?.name?.toUpperCase() ?? current}
                   isMobile={isMobile}
                   loading={!sets}
-                  hrefFor={(code) => `/tools/craft/${code}${copies === 1 ? "?copies=1" : ""}`}
+                  hrefFor={(code) => `/tools/craft/${code}${paramString(copies, extras)}`}
                 />
                 <CopiesToggle copies={copies} onSelect={selectCopies} />
+                <ExtrasToggle extras={extras} onToggle={toggleExtras} />
               </div>
               <h1 className="mt-1 pl-[2px] font-mono text-[11px] tracking-[0.16em] text-muted">
                 BULK CRAFTING DECK LISTS
@@ -180,6 +191,36 @@ function CopiesToggle({ copies, onSelect }: { copies: CraftCopies; onSelect: (co
   );
 }
 
+function ExtrasToggle({ extras, onToggle }: { extras: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={extras}
+      title="Add Special Guests and bonus sheet cards"
+      className={cn(
+        "shrink-0 rounded-full border border-border px-3 py-1.5 font-display tracking-[0.14em] leading-none text-[13px]",
+        "cursor-pointer transition-colors",
+        extras ? "bg-green/15 text-green" : "bg-surface2 text-subtle hover:text-green",
+      )}
+    >
+      EXTRAS
+    </button>
+  );
+}
+
+function paramString(copies: CraftCopies, extras: boolean): string {
+  const params = new URLSearchParams();
+  if (copies === 1) {
+    params.set("copies", "1");
+  }
+  if (extras) {
+    params.set("extras", "1");
+  }
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
 function CraftListRow({ list, startExpanded }: { list: CraftList; startExpanded: boolean }) {
   const label = craftListLabel(list);
   const text = craftListText(list);
@@ -188,45 +229,61 @@ function CraftListRow({ list, startExpanded }: { list: CraftList; startExpanded:
   const showText = !isMobile || expanded;
   const title = (
     <>
-      <RaritySetGlyph code={list.setCode} rarity={list.rarity} size={26} />
-      <span className="font-display tracking-[0.12em] text-[17px] leading-none truncate">
-        {craftListTitle(list).toUpperCase()}
+      <RaritySetGlyph code={list.glyphCode} rarity={list.rarity} size={26} />
+      <span className="font-display tracking-[0.1em] text-[clamp(14px,1.25vw,17px)] leading-none whitespace-nowrap">
+        {list.supplemental ? (
+          <>
+            <span className="min-[1750px]:hidden">{shortHeading(list).toUpperCase()}</span>
+            <span className="hidden min-[1750px]:inline">{craftListTitle(list).toUpperCase()}</span>
+          </>
+        ) : (
+          craftListTitle(list).toUpperCase()
+        )}
       </span>
     </>
   );
+  const heading = isMobile ? (
+    <button
+      type="button"
+      onClick={() => setExpanded((open) => !open)}
+      aria-expanded={expanded}
+      className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+    >
+      {title}
+      <ChevronRight
+        size={16}
+        strokeWidth={2.5}
+        className={cn("shrink-0 text-muted transition-transform", expanded && "rotate-90")}
+      />
+    </button>
+  ) : (
+    <div className="flex items-center gap-2 min-w-0" title={craftListTitle(list)}>
+      {title}
+    </div>
+  );
+  const wildcards = craftListWildcards(list);
+  const dense = wildcards.length > 2;
+  const counts = (
+    <span className="flex items-center gap-x-2.5 text-subtle text-[13px] leading-none">
+      {wildcards.map(({ rarity, count }) => (
+        <span key={rarity} className="flex items-center gap-1">
+          <WildcardIcon rarity={rarity} size={16} />
+          {count}
+        </span>
+      ))}
+    </span>
+  );
   return (
     <div className="flex flex-col border border-border bg-surface min-w-0">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-4 py-2.5">
-        {isMobile ? (
-          <button
-            type="button"
-            onClick={() => setExpanded((open) => !open)}
-            aria-expanded={expanded}
-            className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
-          >
-            {title}
-            <ChevronRight
-              size={16}
-              strokeWidth={2.5}
-              className={cn("shrink-0 text-muted transition-transform", expanded && "rotate-90")}
-            />
-          </button>
-        ) : (
-          <div className="flex items-center gap-2 min-w-0">{title}</div>
-        )}
-        <span className="flex items-center gap-x-3 text-subtle text-[13px] leading-none">
-          {craftListWildcards(list).map(({ rarity, count }) => (
-            <span key={rarity} className="flex items-center gap-1">
-              <WildcardIcon rarity={rarity} size={16} />
-              {count}
-            </span>
-          ))}
-        </span>
+      <div className="grid grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 px-4 py-2.5">
+        {heading}
+        {counts}
         <CopyTextButton
           text={() => text}
           label="COPY"
           ariaLabel={`Copy ${label} to clipboard`}
           className="justify-self-end"
+          iconOnlyAt={dense ? "xl" : undefined}
         />
       </div>
       {showText && (
@@ -235,14 +292,18 @@ function CraftListRow({ list, startExpanded }: { list: CraftList; startExpanded:
             className={cn(
               "font-mono text-[12px] leading-[1.6] text-subtle whitespace-pre select-all overflow-auto",
               "[scrollbar-width:thin] max-h-[240px] xl:max-h-[max(8rem,calc((100vh-var(--craft-chrome))/2))]",
-          )}
-        >
-          {text}
-        </pre>
-      </div>
+            )}
+          >
+            {text}
+          </pre>
+        </div>
       )}
     </div>
   );
+}
+
+function shortHeading(list: CraftList): string {
+  return list.parts > 1 ? `${list.setCode} ${list.part}` : list.setCode;
 }
 
 function RarityTotals({ lists }: { lists: CraftList[] }) {
@@ -266,12 +327,29 @@ function RarityTotals({ lists }: { lists: CraftList[] }) {
 
 function rarityColumns(lists: CraftList[]): CraftList[][] {
   const columns = new Map<string, CraftList[]>();
+  const extraGroups = new Map<string, CraftList[]>();
   for (const list of lists) {
-    const column = columns.get(list.rarity) ?? [];
-    column.push(list);
-    columns.set(list.rarity, column);
+    if (!list.supplemental) {
+      const column = columns.get(list.rarity) ?? [];
+      column.push(list);
+      columns.set(list.rarity, column);
+    } else {
+      const group = extraGroups.get(list.group) ?? [];
+      group.push(list);
+      extraGroups.set(list.group, group);
+    }
   }
-  return [...columns.values()];
+  const result = [...columns.values()];
+  for (const group of extraGroups.values()) {
+    let shortest = result[0];
+    for (const column of result) {
+      if (column.length < shortest.length) {
+        shortest = column;
+      }
+    }
+    shortest.push(...group);
+  }
+  return result;
 }
 
 function CraftNotice({ text }: { text: string }) {
@@ -295,7 +373,18 @@ function CraftListsSkeleton() {
 
 function CraftListRowSkeleton() {
   const lineWidths = [
-    "w-1/4", "w-1/2", "w-0", "w-1/4", "w-3/4", "w-2/3", "w-4/5", "w-1/2", "w-3/5", "w-2/3", "w-1/2", "w-3/4",
+    "w-1/4",
+    "w-1/2",
+    "w-0",
+    "w-1/4",
+    "w-3/4",
+    "w-2/3",
+    "w-4/5",
+    "w-1/2",
+    "w-3/5",
+    "w-2/3",
+    "w-1/2",
+    "w-3/4",
   ];
   return (
     <div className="flex flex-col border border-border bg-surface">

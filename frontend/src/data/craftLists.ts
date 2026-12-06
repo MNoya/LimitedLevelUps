@@ -13,8 +13,11 @@ export {
 } from "./craftListBuilder";
 export { isSetCode } from "./setCardPool";
 
-export function useCraftLists(setCode: string, copies: CraftCopies) {
+export function useCraftLists(setCode: string, copies: CraftCopies, extras: boolean) {
   const { data: pool, isPending, isError } = useSetCardPool(setCode);
-  const lists = useMemo(() => (pool ? buildCraftLists(setCode, pool, copies) : []), [setCode, pool, copies]);
+  const lists = useMemo(
+    () => (pool ? buildCraftLists(setCode, pool, copies, extras) : []),
+    [setCode, pool, copies, extras],
+  );
   return { lists, isPending, isError };
 }

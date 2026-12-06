@@ -21,6 +21,8 @@ export interface CraftList {
   setCode: string;
   rarity: CraftRarity;
   group: string;
+  glyphCode: string;
+  supplemental: boolean;
   part: number;
   parts: number;
   copies: CraftCopies;
@@ -55,20 +57,54 @@ export function craftListText(list: CraftList): string {
   return lines.join("\n");
 }
 
-export function buildCraftLists(setCode: string, pool: SetCardPool, copies: CraftCopies): CraftList[] {
+export function buildCraftLists(setCode: string, pool: SetCardPool, copies: CraftCopies, extras = false): CraftList[] {
   const cards = toCraftCards(pool.cards);
   const lists: CraftList[] = [];
   for (const [rarity, group] of Object.entries(RARITY_GROUPS) as [CraftRarity, string][]) {
     const rarityCards = cards.filter((card) => card.rarity === rarity);
-    lists.push(...splitLists({ setCode, rarity, group, copies }, rarityCards));
+    lists.push(...splitLists({ setCode, glyphCode: setCode, supplemental: false, rarity, group, copies }, rarityCards));
   }
-  if (pool.bonusSheet) {
-    const bonusCards = toCraftCards(pool.bonusSheet.cards);
-    const { setCode: bonusCode, label } = pool.bonusSheet;
-    const bonusHeader = { setCode: bonusCode, rarity: highestRarity(bonusCards), group: label, copies };
+  for (const bonusSheet of pool.bonusSheets) {
+    if (!extras && !bonusSheet.craftByDefault) {
+      continue;
+    }
+    const bonusCards = byRarity(toCraftCards(bonusSheet.cards));
+    const bonusHeader = {
+      setCode: bonusSheet.setCode,
+      glyphCode: bonusSheet.setCode,
+      supplemental: true,
+      rarity: highestRarity(bonusCards),
+      group: bonusSheet.label,
+      copies,
+    };
     lists.push(...splitLists(bonusHeader, bonusCards));
   }
+  if (extras) {
+    lists.push(...specialGuestLists(setCode, pool, copies));
+  }
   return lists;
+}
+
+function specialGuestLists(setCode: string, pool: SetCardPool, copies: CraftCopies): CraftList[] {
+  const guests = toCraftCards(pool.specialGuests);
+  const guestHeader = {
+    setCode: pool.specialGuestsSetCode,
+    glyphCode: pool.specialGuestsSetCode,
+    supplemental: true,
+    rarity: highestRarity(guests),
+    group: pool.specialGuestsLabel,
+    copies,
+  };
+  const lists = splitLists(guestHeader, guests);
+  return lists;
+}
+
+function byRarity(cards: CraftCard[]): CraftCard[] {
+  const order = Object.keys(RARITY_GROUPS);
+  return cards
+    .map((card, index) => ({ card, index }))
+    .sort((a, b) => order.indexOf(a.card.rarity) - order.indexOf(b.card.rarity) || a.index - b.index)
+    .map(({ card }) => card);
 }
 
 function highestRarity(cards: CraftCard[]): CraftRarity {
@@ -98,7 +134,7 @@ function arenaName(card: SetCard): string {
   return card.name.split(" // ")[0];
 }
 
-type CraftListHeader = Pick<CraftList, "setCode" | "rarity" | "group" | "copies">;
+type CraftListHeader = Pick<CraftList, "setCode" | "glyphCode" | "supplemental" | "rarity" | "group" | "copies">;
 
 function splitLists(header: CraftListHeader, cards: CraftCard[]): CraftList[] {
   if (cards.length === 0) {
