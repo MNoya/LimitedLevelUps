@@ -618,8 +618,8 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
       )}
 
       <main className="flex-1 md:px-4 lg:pl-5 lg:pr-8 lg:pb-10">
-        <div className="grid grid-cols-1 xl:grid-cols-[3fr_2fr] gap-x-6 lg:gap-y-8">
-          <section className="order-1 xl:order-2 min-w-0 flex flex-col">
+        <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-x-6 lg:gap-y-8">
+          <section className="order-1 lg:order-2 min-w-0 flex flex-col">
             {showingMocks ? (
               isMobile ? (
                 <MockDraftsBlock events={mock} stacked />
@@ -683,12 +683,12 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
 
           {showingMocks ? (
             !isMobile && (
-              <section className="order-2 xl:order-1 min-w-0">
+              <section className="order-2 lg:order-1 min-w-0">
                 <MockDraftsBlock events={mock} controls={standingsControls} />
               </section>
             )
           ) : (
-            <section className="order-2 xl:order-1 min-w-0">
+            <section className="order-2 lg:order-1 min-w-0">
               {/* Mobile folds the column header into the sticky chrome, desktop leaves it in the table */}
               {isMobile ? (
                 <div ref={standingsHeadRef} className="sticky z-[9] bg-bg" style={{ top: chromeHeight }}>
@@ -737,8 +737,13 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
                       />
                     ) : undefined
                   }
-                  controls={standingsControls}
+                  controls={<span className="contents lg:max-xl:hidden">{standingsControls}</span>}
                 />
+              )}
+              {!isMobile && (
+                <div className="hidden lg:max-xl:flex items-center gap-3 pl-5 pr-2 py-2 border-b border-border">
+                  {standingsControls}
+                </div>
               )}
               <LeaderboardTable
                 rows={sortedLeaderboard}
@@ -1130,7 +1135,7 @@ function SlotSchedule() {
   return (
     <span className="flex items-center gap-3 whitespace-nowrap">
       <span
-        className="flex items-center gap-2 font-display text-text tracking-[0.16em] leading-none"
+        className="flex items-center gap-2 font-display text-text tracking-[0.16em] leading-none lg:max-xl:hidden"
         style={{ fontSize: 12 }}
       >
         <CalendarRange size={15} className="text-subtle" />
@@ -1193,7 +1198,7 @@ function rowHeightClass(stacked: boolean): string {
 }
 
 function rowBodyClass(stacked: boolean): string {
-  return cn("flex-1 min-w-0 flex items-center", stacked ? "gap-2.5 py-2 pl-5 pr-2" : "gap-4 py-2.5 px-4");
+  return cn("flex-1 min-w-0 flex items-center", stacked ? "gap-2.5 py-2 pl-5 pr-2" : "gap-4 py-2.5 px-4 lg:max-xl:gap-2.5 lg:max-xl:px-3");
 }
 
 // Leads every pod row so the format reads at a glance, hugging the title next to it
@@ -1560,7 +1565,7 @@ function ChampionResult({ event, stacked }: { event: PodEventSummary; stacked: b
         </span>
       )}
       <span
-        className="font-display text-text tracking-[0.04em] truncate"
+        className={cn("font-display text-text tracking-[0.04em] truncate", !stacked && "lg:max-xl:hidden")}
         style={{ fontSize: stacked ? 14 : 16, lineHeight: 1 }}
       >
         {stripDiscriminator(event.championDisplayName ?? "").toUpperCase()}

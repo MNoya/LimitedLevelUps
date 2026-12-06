@@ -87,7 +87,7 @@ export function sortRows<T extends LeaderboardTableRow>(
 
 // A metric track holds a short number under a long heading, so its width is mostly padding. Both
 // bounds are given so a narrow desktop spends that padding first and the name keeps its floor.
-const NAME_COL = "minmax(175px, 1fr)";
+const NAME_COL = "minmax(150px, 1fr)";
 const METRIC_COLS =
   "minmax(62px, 70px) minmax(44px, 72px) minmax(52px, 68px) minmax(48px, 54px) minmax(44px, 90px)";
 
