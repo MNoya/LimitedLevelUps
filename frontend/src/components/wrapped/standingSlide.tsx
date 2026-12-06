@@ -164,10 +164,10 @@ function StandingLayout({
         <div className="w-full grid gap-1.5" style={{ gridTemplateColumns: `repeat(${rest.length}, minmax(0, 1fr))` }}>
           {rest.map((row, i) => (
             <Gauge key={row.label} fill={(100 - row.top) / 100} label={row.label} delayMs={factsMs + i * 80}>
-              <span className="font-display uppercase tracking-[0.1em] text-[13px] leading-none text-white/75">
+              <span className="font-display uppercase tracking-[0.1em] text-[13px] leading-none text-white">
                 Top
               </span>
-              <span className="font-display text-[28px] leading-none text-[var(--w-num)]">
+              <span className="font-display text-[28px] leading-none text-white">
                 <Percent value={row.top} />
               </span>
             </Gauge>

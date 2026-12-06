@@ -98,7 +98,7 @@ export function Gauge({
             }}
           />
         </svg>
-        {children}
+        <span className="relative flex flex-col items-center">{children}</span>
       </span>
       <GlassLabel>{label}</GlassLabel>
     </div>

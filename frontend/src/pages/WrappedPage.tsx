@@ -510,23 +510,36 @@ function WrappedStory({
     }
   }, [ownWrapped, isLast, storyYear, playerSlug]);
 
+  const pushedFrom = useRef<number[]>([]);
+  useEffect(() => {
+    setDetail(null);
+    while (pushedFrom.current.length > 0 && pushedFrom.current[pushedFrom.current.length - 1] >= index) {
+      pushedFrom.current.pop();
+    }
+  }, [index]);
   const goTo = useCallback(
-    (next: number) => {
+    (next: number, addToHistory = false) => {
       const target = slides[Math.min(slides.length - 1, Math.max(0, next))];
       setDetail(null);
-      navigate(`/wrapped/${context.year}/${target.id}${search}`, { replace: true });
+      if (addToHistory) {
+        pushedFrom.current.push(index);
+      }
+      navigate(`/wrapped/${context.year}/${target.id}${search}`, { replace: !addToHistory });
     },
-    [slides, navigate, context.year, search],
+    [slides, navigate, context.year, search, index],
   );
   const go = useCallback(
     (delta: number) => {
+      const stepsBackInHistory = delta === -1 && pushedFrom.current[pushedFrom.current.length - 1] === index - 1;
       if (index + delta < 0) {
         onIntro();
+      } else if (stepsBackInHistory) {
+        navigate(-1);
       } else {
-        goTo(index + delta);
+        goTo(index + delta, delta > 0 && index + delta < slides.length);
       }
     },
-    [goTo, index, onIntro],
+    [goTo, index, onIntro, navigate, slides.length],
   );
 
   useEffect(() => {
@@ -567,6 +580,7 @@ function WrappedStory({
       return;
     }
     const bounds = e.currentTarget.getBoundingClientRect();
+    swallowTrailingClick();
     go(e.clientX - bounds.left < bounds.width / 3 ? -1 : 1);
   };
   const copyPanel = async () => {
@@ -745,6 +759,17 @@ function WrappedStory({
 }
 
 const DEV_WRAPPED_PLAYER = "noya";
+
+function swallowTrailingClick() {
+  const swallow = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  window.setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), TRAILING_CLICK_MS);
+}
+
+const TRAILING_CLICK_MS = 400;
 
 const REVIEW_BUILD = import.meta.env.DEV || import.meta.env.VITE_WRAPPED_REVIEW === "1";
 const SHOW_LAB = REVIEW_BUILD;

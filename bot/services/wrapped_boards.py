@@ -36,9 +36,11 @@ class YearTotal:
     events: int
     wins: int
     losses: int
+    rated_trophies: int
+    rated_events: int
 
     def compact(self) -> list[int]:
-        return [self.trophies, self.events, self.wins, self.losses]
+        return [self.trophies, self.events, self.wins, self.losses, self.rated_trophies, self.rated_events]
 
 
 def publish_wrapped_boards(session: Session, kv: CardStatsKv, today: date) -> None:
@@ -75,28 +77,20 @@ def year_totals(session: Session, year: int) -> dict[str, YearTotal]:
         window,
     ).all()
     for r in tracked:
-        totals[r.slug] = YearTotal(int(r.trophies), int(r.events), int(r.wins), int(r.losses))
+        trophies = int(r.trophies)
+        events = int(r.events)
+        totals[r.slug] = YearTotal(trophies, events, int(r.wins), int(r.losses), trophies, events)
     self_reported = session.execute(
         text(
-            "SELECT slug, record, is_trophy FROM public_self_reported_events "
-            "WHERE reported_at >= :start AND reported_at < :end"
+            "SELECT slug, is_trophy FROM public_self_reported_events WHERE reported_at >= :start AND reported_at < :end"
         ),
         window,
     ).all()
     for r in self_reported:
-        total = totals.setdefault(r.slug, YearTotal(0, 0, 0, 0))
-        wins, losses = record_wins_losses(r.record)
+        total = totals.setdefault(r.slug, YearTotal(0, 0, 0, 0, 0, 0))
         total.events += 1
         total.trophies += 1 if r.is_trophy else 0
-        total.wins += wins
-        total.losses += losses
     return totals
-
-
-def record_wins_losses(record: str) -> tuple[int, int]:
-    parts = [int(part) if part.strip().isdigit() else 0 for part in (record or "").split("-")]
-    parts += [0, 0]
-    return parts[0], parts[1]
 
 
 def season_set_codes(session: Session, year: int) -> list[str]:

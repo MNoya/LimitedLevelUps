@@ -19,6 +19,7 @@ export function YearSlide({ context }: { context: WrappedContext }) {
   const perWeek = stats.events / weeksElapsed(year);
   const series = useMemo(() => weeklySeries(context), [context]);
   const yearDetail = { title: `YOUR ${year}`, filter: () => true };
+  const rated = stats.ratedEvents > 0;
   return (
     <Stage
       roomy
@@ -28,13 +29,13 @@ export function YearSlide({ context }: { context: WrappedContext }) {
       <div className="w-full grid grid-cols-3 gap-2">
         <GlassStat
           label="Record"
-          value={`${stats.matchWins}-${stats.matchLosses}`}
+          value={rated ? `${stats.matchWins}-${stats.matchLosses}` : "-"}
           delayMs={TILES_MS}
           detail={yearDetail}
         />
         <GlassStat
           label="Win %"
-          value={`${winPct(stats.matchWins, stats.matchLosses)}%`}
+          value={rated ? `${winPct(stats.matchWins, stats.matchLosses)}%` : "-"}
           delayMs={TILES_MS + 80}
           detail={yearDetail}
         />

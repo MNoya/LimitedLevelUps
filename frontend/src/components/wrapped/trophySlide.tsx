@@ -1,5 +1,6 @@
 import { SetGlyph } from "../Brand";
 import { CLEAN_TROPHY_SPRITE, PixelFrame } from "../draftGames/trophy/SpriteStrip";
+import { longestTrophyStreakOf } from "../../data/wrapped";
 import type { PlayerDraftEvent } from "../../types/leaderboard";
 import { seasonTallies, setName, type WrappedContext } from "./context";
 import { Tappable, isPerfectRun, isTrophyRun, onDay } from "./detail";
@@ -33,7 +34,8 @@ export function TrophyCabinetSlide({ context }: { context: WrappedContext }) {
   const { stats } = context;
   const wide = useWideFrame();
   const shelves = shelvesOf(context);
-  const trophyRate = stats.events ? Math.round((stats.trophies / stats.events) * 100) : 0;
+  const rated = stats.ratedEvents > 0;
+  const trophyRate = rated ? `${Math.round((stats.ratedTrophies / stats.ratedEvents) * 100)}%` : "-";
   let slots = 0;
   for (const shelf of shelves) {
     slots += trophiesShown(shelf);
@@ -50,13 +52,17 @@ export function TrophyCabinetSlide({ context }: { context: WrappedContext }) {
   const trophiesDetail = { title: "YOUR TROPHIES", filter: isTrophyRun };
   const bestDay = stats.bestDay;
   const cabinetStats = [
-    { label: "Trophy rate", value: `${trophyRate}%`, detail: trophiesDetail },
+    { label: "Trophy rate", value: trophyRate, detail: trophiesDetail },
     {
       label: "Max streak",
-      value: `${stats.trophyStreak}`,
+      value: rated ? `${stats.trophyStreak}` : "-",
       detail: { title: "MAX STREAK", filter: inLongestStreak(context.events) },
     },
-    { label: "7-0 runs", value: `${stats.perfectRuns}`, detail: { title: "7-0 RUNS", filter: isPerfectRun } },
+    {
+      label: "7-0 runs",
+      value: rated ? `${stats.perfectRuns}` : "-",
+      detail: { title: "7-0 RUNS", filter: isPerfectRun },
+    },
     {
       label: "Best day",
       value: bestDay ? `${bestDay.trophies}` : "-",
@@ -213,20 +219,6 @@ function trophiesShown(shelf: Shelf): number {
 }
 
 function inLongestStreak(events: PlayerDraftEvent[]): (event: PlayerDraftEvent) => boolean {
-  const ordered = [...events].sort((a, b) => instantOf(a) - instantOf(b));
-  let best: PlayerDraftEvent[] = [];
-  let current: PlayerDraftEvent[] = [];
-  for (const event of ordered) {
-    current = event.isTrophy ? [...current, event] : [];
-    if (current.length > best.length) {
-      best = current;
-    }
-  }
-  const ids = new Set(best.map((event) => event.eventId));
+  const ids = new Set(longestTrophyStreakOf(events).map((event) => event.eventId));
   return (event) => ids.has(event.eventId);
-}
-
-function instantOf(event: PlayerDraftEvent): number {
-  const iso = event.finishedAt ?? event.startedAt;
-  return iso ? Date.parse(iso) : 0;
 }

@@ -23,7 +23,7 @@ function totalsWithAhead(ahead: number): Map<string, YearTotal> {
   const totals = new Map<string, YearTotal>();
   for (let i = 0; i < 100; i++) {
     const slug = i === ahead ? "you" : `player-${i}`;
-    totals.set(slug, { trophies: 100 - i, events: 30, wins: 10, losses: 10 });
+    totals.set(slug, { trophies: 100 - i, events: 30, wins: 10, losses: 10, ratedTrophies: 100 - i, ratedEvents: 30 });
   }
   return totals;
 }

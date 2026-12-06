@@ -35,6 +35,8 @@ export interface WrappedStats {
   matchWins: number;
   matchLosses: number;
   trophies: number;
+  ratedEvents: number;
+  ratedTrophies: number;
   podEvents: number;
   podTrophies: number;
   pairs: Tally[];
@@ -78,6 +80,8 @@ export interface YearTotal {
   events: number;
   wins: number;
   losses: number;
+  ratedTrophies: number;
+  ratedEvents: number;
 }
 
 export interface Standing {
@@ -99,6 +103,8 @@ export function buildWrapped(events: PlayerDraftEvent[]): WrappedStats {
   let matchWins = 0;
   let matchLosses = 0;
   let trophies = 0;
+  let ratedEvents = 0;
+  let ratedTrophies = 0;
   let podEvents = 0;
   let podTrophies = 0;
   let perfectRuns = 0;
@@ -119,6 +125,10 @@ export function buildWrapped(events: PlayerDraftEvent[]): WrappedStats {
     if (event.isTrophy) {
       trophies += 1;
     }
+    if (isRatedEvent(event)) {
+      ratedEvents += 1;
+      ratedTrophies += event.isTrophy ? 1 : 0;
+    }
     if (event.format === "PodDraft") {
       podEvents += 1;
       if (event.isTrophy) {
@@ -133,6 +143,8 @@ export function buildWrapped(events: PlayerDraftEvent[]): WrappedStats {
     matchWins,
     matchLosses,
     trophies,
+    ratedEvents,
+    ratedTrophies,
     podEvents,
     podTrophies,
     pairs: byEvents(tallyBy(chronological, (event) => colorsOf(event.colors))),
@@ -142,7 +154,7 @@ export function buildWrapped(events: PlayerDraftEvent[]): WrappedStats {
     monthPeaks,
     peakRank: highest(monthPeaks),
     bestDay: bestDayOf(days),
-    trophyStreak: longestTrophyStreak(chronological),
+    trophyStreak: longestTrophyStreakOf(chronological).length,
     months: monthsOf(chronological),
     perfectRuns,
     qualifierEvents,
@@ -153,15 +165,15 @@ export function buildWrapped(events: PlayerDraftEvent[]): WrappedStats {
 }
 
 export function selfReportedDraftEvent(report: SelfReportedEvent): PlayerDraftEvent {
-  const [wins, losses] = recordWinsLosses(report.record);
   return {
     slug: "",
     setCode: report.setCode,
     eventId: `self-reported-${report.sourceMessageId}`,
     format: SELF_REPORTED_FORMATS[report.format ?? ""] ?? report.format ?? report.platform,
     expansion: report.setCode,
-    wins,
-    losses,
+    wins: 0,
+    losses: 0,
+    selfReportedRecord: report.record,
     isTrophy: report.isTrophy,
     colors: report.colors,
     startedAt: null,
@@ -170,9 +182,22 @@ export function selfReportedDraftEvent(report: SelfReportedEvent): PlayerDraftEv
   };
 }
 
-export function recordWinsLosses(record: string): [number, number] {
-  const [wins = 0, losses = 0] = record.split("-").map((part) => Number.parseInt(part, 10) || 0);
-  return [wins, losses];
+export const isRatedEvent = (event: PlayerDraftEvent): boolean => !event.selfReportedRecord;
+
+export const eventRecordLabel = (event: PlayerDraftEvent): string =>
+  event.selfReportedRecord ?? `${event.wins}-${event.losses}`;
+
+export function longestTrophyStreakOf(events: PlayerDraftEvent[]): PlayerDraftEvent[] {
+  const chronological = events.filter(isRatedEvent).sort((a, b) => eventInstant(a) - eventInstant(b));
+  let longest: PlayerDraftEvent[] = [];
+  let current: PlayerDraftEvent[] = [];
+  for (const event of chronological) {
+    current = event.isTrophy ? [...current, event] : [];
+    if (current.length > longest.length) {
+      longest = current;
+    }
+  }
+  return longest;
 }
 
 const SELF_REPORTED_FORMATS: Record<string, string> = {
@@ -205,9 +230,18 @@ export function boardTotals(boards: LeaderboardRow[][]): Map<string, YearTotal> 
   const totals = new Map<string, YearTotal>();
   for (const board of boards) {
     for (const row of board) {
-      const total = totals.get(row.slug) ?? { trophies: 0, events: 0, wins: 0, losses: 0 };
+      const total = totals.get(row.slug) ?? {
+        trophies: 0,
+        events: 0,
+        wins: 0,
+        losses: 0,
+        ratedTrophies: 0,
+        ratedEvents: 0,
+      };
       total.trophies += row.trophies;
       total.events += row.events;
+      total.ratedTrophies += row.trophies;
+      total.ratedEvents += row.events;
       total.wins += row.wins;
       total.losses += row.losses;
       totals.set(row.slug, total);
@@ -222,8 +256,8 @@ export function communityStanding(totals: Map<string, YearTotal>, slug: string):
     return null;
   }
   const everyone = [...totals.values()].filter((total) => total.events > 0);
-  const regulars = everyone.filter((total) => total.events >= STANDING_MIN_EVENTS);
-  const isRegular = mine.events >= STANDING_MIN_EVENTS;
+  const regulars = everyone.filter((total) => total.ratedEvents >= STANDING_MIN_EVENTS);
+  const isRegular = mine.ratedEvents >= STANDING_MIN_EVENTS;
   return {
     players: everyone.length,
     trophiesTop: topPercent(
@@ -237,8 +271,8 @@ export function communityStanding(totals: Map<string, YearTotal>, slug: string):
     winRateTop: isRegular ? topPercent(regulars.map(winRateOf), winRateOf(mine)) : null,
     trophyRateTop: isRegular
       ? topPercent(
-          regulars.map((t) => t.trophies / t.events),
-          mine.trophies / mine.events,
+          regulars.map((t) => t.ratedTrophies / t.ratedEvents),
+          mine.ratedTrophies / mine.ratedEvents,
         )
       : null,
   };
@@ -619,18 +653,6 @@ function bestDayOf(days: Map<string, DayTally>): DayTally | null {
     }
   }
   return best && best.trophies > 0 ? best : null;
-}
-
-function longestTrophyStreak(events: PlayerDraftEvent[]): number {
-  let longest = 0;
-  let current = 0;
-  for (const event of events) {
-    current = event.isTrophy ? current + 1 : 0;
-    if (current > longest) {
-      longest = current;
-    }
-  }
-  return longest;
 }
 
 function isQualifier(event: PlayerDraftEvent): boolean {

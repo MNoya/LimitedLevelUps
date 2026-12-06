@@ -101,6 +101,8 @@ export interface PlayerDraftEvent {
   eventName?: string | null;
   // Pod draft event slug for /pods/<slug>. Null for 17lands rows
   podEventSlug?: string | null;
+  // The record a player logged with /trophy; set only on self-reported rows, whose wins and losses stay 0
+  selfReportedRecord?: string | null;
   // Arena rank when the event finished ("Gold-3", "Mythic-1"). Null for pod rows
   endRank?: string | null;
   // Opaque player_accounts id, so one Arena account's drafts separate from another's.

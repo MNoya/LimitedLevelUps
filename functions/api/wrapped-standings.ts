@@ -19,6 +19,8 @@ type CompactRow = [
   events: number,
   wins: number,
   losses: number,
+  ratedTrophies?: number,
+  ratedEvents?: number,
 ];
 
 type CompactTotal = [
@@ -102,10 +104,17 @@ const expandTotals = (
   totals: Record<string, CompactTotal>,
 ): Map<string, YearTotal> => {
   const expanded = new Map<string, YearTotal>();
-  for (const [slug, [trophies, events, wins, losses]] of Object.entries(
-    totals,
-  )) {
-    expanded.set(slug, { trophies, events, wins, losses });
+  for (const [slug, compact] of Object.entries(totals)) {
+    const [trophies, events, wins, losses, ratedTrophies, ratedEvents] =
+      compact;
+    expanded.set(slug, {
+      trophies,
+      events,
+      wins,
+      losses,
+      ratedTrophies: ratedTrophies ?? trophies,
+      ratedEvents: ratedEvents ?? events,
+    });
   }
   return expanded;
 };

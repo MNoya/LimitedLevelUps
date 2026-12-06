@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { SetGlyph } from "../Brand";
 import { Pips } from "../ManaPips";
 import { colorsOf } from "../../data/utils";
+import { eventRecordLabel } from "../../data/wrapped";
 import type { PlayerDraftEvent } from "../../types/leaderboard";
 import type { WrappedContext } from "./context";
 import { EventLink } from "./detail";
@@ -204,7 +205,7 @@ function RecordWithPips({ event, pipSize }: { event: PlayerDraftEvent; pipSize: 
   const pair = colorsOf(event.colors);
   return (
     <span className="inline-flex items-center gap-2">
-      {event.wins}-{event.losses}
+      {eventRecordLabel(event)}
       {pair && <Pips colors={pair} size={pipSize} />}
     </span>
   );

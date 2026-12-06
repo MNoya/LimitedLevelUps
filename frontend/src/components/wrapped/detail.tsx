@@ -3,7 +3,7 @@ import { ExternalLink, X } from "lucide-react";
 import { Trophy } from "../Brand";
 import { Pips } from "../ManaPips";
 import { colorsOf, prettyFormat, winPct } from "../../data/utils";
-import { formatBucketOf, localDay } from "../../data/wrapped";
+import { eventRecordLabel, formatBucketOf, localDay } from "../../data/wrapped";
 import type { PlayerDraftEvent } from "../../types/leaderboard";
 import { GLASS_BOX } from "./panels";
 import { STOP_TAP, SetLogo, dayLabel, setLogoSrc, useArmed, useWideFrame } from "./parts";
@@ -341,9 +341,7 @@ function EventRun({ event, markTrophy }: { event: PlayerDraftEvent; markTrophy: 
       <SetCode code={event.setCode} />
       <span className="flex-1 min-w-0 text-[14px] text-white truncate">{eventFormatLabel(event.format)}</span>
       {markTrophy && event.isTrophy && <Trophy size={15} color={GOLD} />}
-      <span className="font-display text-[18px] leading-none text-white pt-[2px]">
-        {event.wins}-{event.losses}
-      </span>
+      <span className="font-display text-[18px] leading-none text-white pt-[2px]">{eventRecordLabel(event)}</span>
       {colors && <Pips colors={colors} size={14} />}
       {event.externalUrl && <ExternalLink size={14} className="text-green shrink-0" />}
     </>
