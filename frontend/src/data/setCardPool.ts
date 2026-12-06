@@ -1,7 +1,6 @@
 const SCRYFALL_SEARCH = "https://api.scryfall.com/cards/search";
 const NO_MATCHES_STATUS = 404;
 const PAGE_DELAY_MS = 500;
-const SPECIAL_GUESTS_SET = "spg";
 const SEARCH_QUERY_MAX_LENGTH = 200;
 
 export interface SetCard {
@@ -11,12 +10,14 @@ export interface SetCard {
   rarity: string;
   colorIdentity: string[];
   manaCost: string | null;
+  land: boolean;
   image: string | null;
 }
 
 export interface SetCardPool {
   cards: SetCard[];
   specialGuests: SetCard[];
+  specialGuestsLabel: string;
   alchemy: SetCard[];
   bonusSheet: BonusSheet | null;
 }
@@ -49,22 +50,29 @@ export async function fetchSetCardPool(setCode: string): Promise<SetCardPool> {
     FRA: { setCode: "FRC", label: "Commander Sheet" },
   };
   const code = setCode.toLowerCase();
+  const guestSheets: Record<string, { setCode: string; label: string }> = {
+    TRK: { setCode: "SDS", label: "Stardates" },
+  };
   const bonus = bonusSheets[setCode];
   const bonusCode = bonus?.setCode.toLowerCase();
   const bonusClause = bonusCode ? ` or set:${bonusCode}` : "";
-  const guestClause = `(set:${SPECIAL_GUESTS_SET} date=${code})`;
+  const guestSheet = guestSheets[setCode];
+  const guestCode = guestSheet?.setCode.toLowerCase() ?? "spg";
+  const guestClause = guestSheet ? `set:${guestCode}` : `(set:${guestCode} date=${code})`;
+  const specialGuestsLabel = guestSheet?.label ?? "Special Guests";
   const alchemyCode = `y${code}`;
   const sets = `set:${code} or ${guestClause} or set:${alchemyCode}${bonusClause}`;
   const printings = await scryfallSearch(`game:arena (${sets})`);
   const setPrintings = printings.filter((printing) => printing.set === code);
   if (setPrintings.length === 0) {
-    return { cards: [], specialGuests: [], alchemy: [], bonusSheet: null };
+    return { cards: [], specialGuests: [], specialGuestsLabel, alchemy: [], bonusSheet: null };
   }
-  const guestPrintings = printings.filter((printing) => printing.set === SPECIAL_GUESTS_SET);
+  const guestPrintings = printings.filter((printing) => printing.set === guestCode);
   const bonusCards = firstPrintingPerName(printings.filter((printing) => printing.set === bonusCode));
   return {
     cards: firstPrintingPerName(draftable(setPrintings)),
     specialGuests: firstPrintingPerName(guestPrintings),
+    specialGuestsLabel,
     alchemy: firstPrintingPerName(printings.filter((printing) => printing.set === alchemyCode)),
     bonusSheet: bonus ? { setCode: bonus.setCode, label: bonus.label, cards: bonusCards } : null,
   };
@@ -83,8 +91,12 @@ function draftable(printings: ScryfallPrinting[]): ScryfallPrinting[] {
 }
 
 function isBasicLand(printing: ScryfallPrinting): boolean {
-  const supertypes = (printing.type_line ?? "").split("—")[0];
+  const supertypes = frontTypes(printing);
   return supertypes.includes("Basic") && supertypes.includes("Land");
+}
+
+function frontTypes(printing: ScryfallPrinting): string {
+  return (printing.type_line ?? "").split(" // ")[0].split("—")[0];
 }
 
 function firstPrintingPerName(printings: ScryfallPrinting[]): SetCard[] {
@@ -116,6 +128,7 @@ function toSetCard(printing: ScryfallPrinting): SetCard {
     rarity: printing.rarity,
     colorIdentity: printing.color_identity ?? [],
     manaCost: printing.mana_cost || frontFace?.mana_cost || null,
+    land: frontTypes(printing).includes("Land"),
     image: printing.image_uris?.grid ?? frontFace?.image_uris?.grid ?? null,
   };
 }

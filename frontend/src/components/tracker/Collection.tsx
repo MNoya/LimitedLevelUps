@@ -37,6 +37,7 @@ const SUBLABEL_CLS = "font-display text-[13px] tracking-[0.08em] text-muted";
 
 const COLOR_HEX: Record<string, string> = {
   W: "#f5efd6", U: "#4aa8ff", B: "#a98eff", R: "#ff5e5e", G: "#34a865", M: "#ffc63a", C: "#8a93a5",
+  L: "#c49a6c",
 };
 
 const RARITY_STYLE = {
@@ -243,7 +244,7 @@ export function Collection({
                   label={section.label}
                   background={COLOR_HEX[section.color] ?? COLOR_HEX.C}
                   cards={section.cards}
-                  identities={section.color === "M" ? lists.identities : undefined}
+                  identities={section.color === "M" || section.color === "L" ? lists.identities : undefined}
                   {...sectionProps}
                 />
               ))}
@@ -251,7 +252,7 @@ export function Collection({
             {key === "mythic" && lists.specialGuests.length > 0 && (
               <div className="mt-4">
                 <CardSection
-                  label="Special Guests"
+                  label={lists.specialGuestsLabel}
                   background={RARITY_STYLE.mythic.gradient}
                   cards={lists.specialGuests}
                   identities={lists.identities}
@@ -672,14 +673,14 @@ function useShrinkToFit(text: string, maxPx: number, minPx: number) {
 }
 
 interface ColorSection {
-  color: "W" | "U" | "B" | "R" | "G" | "M" | "C";
+  color: "W" | "U" | "B" | "R" | "G" | "M" | "C" | "L";
   label: string;
   cards: string[];
 }
 
-const SECTION_ORDER: Array<ColorSection["color"]> = ["W", "U", "B", "R", "G", "M", "C"];
+const SECTION_ORDER: Array<ColorSection["color"]> = ["W", "U", "B", "R", "G", "M", "C", "L"];
 const SECTION_LABELS: Record<ColorSection["color"], string> = {
-  W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", M: "Multicolor", C: "Colorless",
+  W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", M: "Multicolor", C: "Colorless", L: "Lands",
 };
 const WUBRG = "WUBRG";
 const ARENA_PAIR_ORDER = ["WU", "WB", "UB", "UR", "BR", "BG", "RG", "RW", "GW", "GU"];
@@ -700,6 +701,7 @@ function collectionLists(pool: SetCardPool) {
     rares: colorSections(cards.filter((card) => card.rarity === "rare")),
     mythics: colorSections(cards.filter((card) => card.rarity === "mythic")),
     specialGuests: arenaSorted(specialGuests),
+    specialGuestsLabel: pool.specialGuestsLabel ?? "Special Guests",
     alchemy: [
       {
         label: "Alchemy Rares",
@@ -721,7 +723,7 @@ function collectionLists(pool: SetCardPool) {
 function colorSections(cards: SetCard[]): ColorSection[] {
   const bySection = new Map<ColorSection["color"], SetCard[]>();
   for (const card of cards) {
-    const key = sectionColor(card.colorIdentity);
+    const key = card.land ? "L" : sectionColor(card.colorIdentity);
     if (!bySection.has(key)) {
       bySection.set(key, []);
     }

@@ -19,6 +19,19 @@ export interface PackYield {
 }
 
 const SET_PACK_RULES: Record<string, SetPackRules> = {
+  TRK: {
+    track: {
+      totalPacks: 40,
+      levelsCap: 36,
+      bonuses: [{ atLevel: 23, packs: 4 }],
+      mythicIcrs: [
+        { atLevel: 4, cards: 3 },
+        { atLevel: 21, cards: 3 },
+        { atLevel: 29, cards: 4 },
+      ],
+    },
+    mythicUpgrade: 7.4,
+  },
   FRA: {
     track: {
       totalPacks: 23,
