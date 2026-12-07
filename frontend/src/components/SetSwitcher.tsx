@@ -10,6 +10,9 @@ import { isMtgoFlashbackCode } from "../data/mtgoSets";
 import type { SetSummary } from "../types/leaderboard";
 
 const MTGO_SECTION = "MTGO FLASHBACKS";
+const ACTIVE_SECTION = "ACTIVE";
+const OTHER_SETS_SECTION = "OTHER SETS";
+const NO_ACTIVE_QUEUES = new Map<string, string>();
 
 const FUTURE_RELEASE_RANK = "9999-99-99";
 const NO_RELEASE_RANK = "";
@@ -27,8 +30,14 @@ function byDateDesc(a: SetSummary, b: SetSummary): number {
   return releaseRank(b).localeCompare(releaseRank(a));
 }
 
-function partitionSets(sets: SetSummary[], selectedCode: string, cap: number, pins: string[] | undefined) {
-  const { leadPins, history } = pins ? pinnedByCode(sets, pins) : pinnedByRelease(sets);
+function partitionSets(
+  sets: SetSummary[],
+  selectedCode: string,
+  cap: number,
+  pins: string[] | undefined,
+  activeQueues: Map<string, string>,
+) {
+  const { leadPins, history } = pins ? pinnedByCode(sets, pins) : pinnedByRelease(sets, activeQueues, cap);
 
   const windowSize = Math.max(0, cap - leadPins.length);
   if (history.length <= windowSize) {
@@ -47,14 +56,22 @@ function partitionSets(sets: SetSummary[], selectedCode: string, cap: number, pi
   return { visible: [...leadPins, ...window], overflow };
 }
 
-function pinnedByRelease(sets: SetSummary[]) {
+function pinnedByRelease(sets: SetSummary[], activeQueues: Map<string, string>, cap: number) {
   const leadPins: SetSummary[] = [];
   const live = sets.find((s) => s.isActive);
+  const runningRoom = Math.max(0, cap - (live ? 1 : 0));
+  const running = sets
+    .filter((s) => activeQueues.has(s.code) && s !== live)
+    .sort(byDateDesc)
+    .slice(0, runningRoom);
   const cube = sets.find((s) => s.code === CUBE_BASE);
-  const early = sets.filter((s) => s.early && s.code !== CUBE_BASE && !s.isActive).sort(byDateDesc);
-  leadPins.push(...early);
+  const early = sets
+    .filter((s) => s.early && s.code !== CUBE_BASE && !s.isActive && !running.includes(s))
+    .sort(byDateDesc);
   if (live) leadPins.push(live);
-  if (cube && cube.code !== live?.code) leadPins.push(cube);
+  leadPins.push(...running);
+  leadPins.push(...early);
+  if (cube && !leadPins.includes(cube)) leadPins.push(cube);
   const pinnedCodes = new Set(leadPins.map((s) => s.code));
   const history = sets.filter((s) => !pinnedCodes.has(s.code)).sort(byDateDesc);
   return { leadPins, history };
@@ -82,6 +99,7 @@ export function SetSwitcherDesktop({
   onPrefetch,
   extraHide = 0,
   pins,
+  activeQueues = NO_ACTIVE_QUEUES,
 }: {
   sets: SetSummary[];
   activeCode: string;
@@ -89,21 +107,25 @@ export function SetSwitcherDesktop({
   onPrefetch?: (code: string) => void;
   extraHide?: number;
   pins?: string[];
+  activeQueues?: Map<string, string>;
 }) {
   const cap = useSetVisibleCap(sets.length, extraHide);
-  const { visible, overflow } = partitionSets(sets, activeCode, cap, pins);
+  const { visible, overflow } = partitionSets(sets, activeCode, cap, pins, activeQueues);
   return (
     <div className="flex gap-1.5">
       {visible.map((s) => (
         <SetChip
           key={s.code}
           set={s}
+          queue={activeQueues.get(s.code)}
           active={s.code === activeCode}
           href={hrefFor(s.code)}
           onHover={onPrefetch ? () => onPrefetch(s.code) : undefined}
         />
       ))}
-      {overflow.length > 0 && <SetOverflow sets={overflow} activeCode={activeCode} hrefFor={hrefFor} />}
+      {overflow.length > 0 && (
+        <SetOverflow sets={overflow} activeCode={activeCode} activeQueues={activeQueues} hrefFor={hrefFor} />
+      )}
     </div>
   );
 }
@@ -121,16 +143,22 @@ function chipDateLabel(set: SetSummary): string {
 
 function SetChip({
   set,
+  queue,
   active,
   href,
   onHover,
 }: {
   set: SetSummary;
+  queue: string | undefined;
   active: boolean;
   href: To;
   onHover?: () => void;
 }) {
-  const caption = set.early ? (
+  const caption = queue ? (
+    <span className="absolute left-0 right-0 top-full mt-1 font-mono text-center text-[10px] leading-none tracking-[0.06em] text-green whitespace-nowrap">
+      {queue}
+    </span>
+  ) : set.early ? (
     <span className="absolute left-0 right-0 top-full mt-1 font-mono flex flex-col items-center text-[10px] leading-[1.15] tracking-[0.12em] text-green">
       <span>EARLY</span>
       <span>ACCESS</span>
@@ -202,17 +230,20 @@ export function SwitcherChip({
 function SetOverflow({
   sets,
   activeCode,
+  activeQueues,
   hrefFor,
 }: {
   sets: SetSummary[];
   activeCode: string;
+  activeQueues: Map<string, string>;
   hrefFor: (code: string) => To;
 }) {
-  const options: FilterOption[] = sets.map((s) => ({
+  const listed: FilterOption[] = sets.map((s) => ({
     value: s.code,
     label: s.name,
     section: isMtgoFlashbackCode(s.code) ? MTGO_SECTION : undefined,
   }));
+  const options = withActiveSection(listed, new Set(activeQueues.keys()));
   const renderOption = (option: FilterOption) => {
     const set = sets.find((s) => s.code === option.value);
     const named = isCubeCode(option.value);
@@ -257,6 +288,18 @@ function SetOverflow({
       )}
     />
   );
+}
+
+export function withActiveSection<T extends FilterOption>(options: T[], activeCodes: Set<string>): T[] {
+  const active = options.filter((o) => activeCodes.has(o.value));
+  if (active.length === 0) {
+    return options;
+  }
+  const rest = options.filter((o) => !activeCodes.has(o.value));
+  return [
+    ...active.map((o) => ({ ...o, section: ACTIVE_SECTION })),
+    ...rest.map((o) => ({ ...o, section: o.section ?? OTHER_SETS_SECTION })),
+  ];
 }
 
 export function SetSwitcherMobile({

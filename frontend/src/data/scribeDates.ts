@@ -1,5 +1,6 @@
 import calendar from "../../../event_calendar.json";
 import type { SetSummary } from "../types/leaderboard";
+import { cubeVariantForBoard } from "./cubeVariants";
 import { isRealSeasonSet } from "./utils";
 
 export interface ScribeDate {
@@ -15,7 +16,7 @@ export interface SetDates {
   dates: ScribeDate[];
 }
 
-interface RawScribeEvent {
+export interface RawScribeEvent {
   title: string;
   tags: { slug: string }[];
   utc_start_date: string;
@@ -52,6 +53,65 @@ export function setDates(set: SetSummary, sets: SetSummary[], now: number): SetD
   }
   dates.sort((a, b) => a.start - b.start || a.end - b.end);
   return { setEnd, dates };
+}
+
+export function activeSetQueues(
+  sets: SetSummary[],
+  now: number,
+  events: RawScribeEvent[] = calendar as RawScribeEvent[],
+): Map<string, string> {
+  const running = events.filter((event) => isRunningOnArena(event, now));
+  const queues = new Map<string, string>();
+  for (const set of sets) {
+    const names = [set.name, cubeVariantForBoard(set.code)?.name].filter((name): name is string => !!name);
+    const matching = running.filter((event) => names.some((name) => isEventFor(event, name)));
+    if (matching.length > 0) {
+      queues.set(set.code, queueLabel(matching));
+    }
+  }
+  return queues;
+}
+
+const QUEUE_LABELS: [string, string][] = [
+  ["flashback", "FLASHBACK"],
+  ["arena-powered-cube", "CUBE"],
+  ["arena-direct", "ARENA DIRECT"],
+  ["arena-limited-championship-qualifier", "QUALIFIER"],
+  ["qualifier", "QUALIFIER"],
+  ["arena-limited-championship", "CHAMPIONSHIP"],
+  ["omniscience", "OMNISCIENCE"],
+  ["midweek-magic", "MIDWEEK MAGIC"],
+  ["alchemy", "ALCHEMY"],
+  ["pick-2-draft", "PICK TWO"],
+  ["quick-draft", "QUICK DRAFT"],
+  ["contender-draft", "CONTENDER"],
+  ["traditional-sealed", "SEALED"],
+  ["sealed", "SEALED"],
+  ["traditional-draft", "TRAD DRAFT"],
+  ["premier-draft", "PREMIER DRAFT"],
+];
+const FALLBACK_QUEUE_LABEL = "ON ARENA";
+
+function queueLabel(events: RawScribeEvent[]): string {
+  const tags = new Set(events.flatMap((event) => event.tags.map((t) => t.slug)));
+  for (const [tag, label] of QUEUE_LABELS) {
+    if (tags.has(tag)) {
+      return label;
+    }
+  }
+  return FALLBACK_QUEUE_LABEL;
+}
+
+function isRunningOnArena(event: RawScribeEvent, now: number): boolean {
+  return isArenaLimited(event) && parseUtc(event.utc_start_date) <= now && now < parseUtc(event.utc_end_date);
+}
+
+function isEventFor(event: RawScribeEvent, name: string): boolean {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return event.tags.some((t) => t.slug === slug);
 }
 
 function isArenaLimited(event: RawScribeEvent): boolean {

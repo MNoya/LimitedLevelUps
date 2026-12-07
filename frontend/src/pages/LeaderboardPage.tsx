@@ -6,7 +6,7 @@ import { useIsMobile } from "../lib/use-is-mobile";
 import { SetGlyph, setGlyphCode, Trophy } from "../components/Brand";
 import { ArrowRight, BsAsterisk, BsPaletteFill, ExternalLink } from "../components/Icons";
 import { Pip, Pips } from "../components/ManaPips";
-import { SetSwitcherDesktop, SetSwitcherMobile } from "../components/SetSwitcher";
+import { SetSwitcherDesktop, SetSwitcherMobile, withActiveSection } from "../components/SetSwitcher";
 import { TrophyLeaderboard } from "../components/TrophyLeaderboard";
 import { MtgoSidebar } from "../components/MtgoSidebar";
 import { FilterDropdown } from "../components/FilterDropdown";
@@ -93,6 +93,7 @@ import {
 import { FMT_COLORS, FMT_DEFAULT_COLOR, renderFormatOption, shortFormat } from "../data/format-display";
 import { guildLogoTransform, guildSvgUrl } from "../data/guild-art";
 import { ACTIVE_SET_CODE } from "../data/constants";
+import { activeSetQueues } from "../data/scribeDates";
 import { cn } from "../lib/utils";
 import { useSearchParamHref } from "../lib/search-param-href";
 import type {
@@ -127,6 +128,15 @@ export function LeaderboardPage() {
     () => withMtgoSets(withCustomPodBoards(setsWithCubeBoards(sets, cubeSeasons), podSetCodes)),
     [sets, cubeSeasons, podSetCodes],
   );
+  const runningSetQueues = useMemo(() => {
+    const queues = activeSetQueues(dropdownSets ?? [], Date.now());
+    for (const set of dropdownSets ?? []) {
+      if (set.isActive) {
+        queues.delete(set.code);
+      }
+    }
+    return queues;
+  }, [dropdownSets]);
   const isMtgo = isMtgoFlashbackCode(activeSet);
   const trophyLb = useTrophyLeaderboard(isMtgo ? activeSet : undefined);
 
@@ -283,6 +293,7 @@ export function LeaderboardPage() {
     <Mobile
       activeSet={activeSet}
       sets={dropdownSets}
+      runningSetQueues={runningSetQueues}
       cubeSeasons={cubeSeasons}
       cubeEntryBoard={cubeEntryBoard}
       rows={rows}
@@ -302,6 +313,7 @@ export function LeaderboardPage() {
     <Desktop
       activeSet={activeSet}
       sets={dropdownSets}
+      runningSetQueues={runningSetQueues}
       setMeta={setMeta}
       cubeSeasons={cubeSeasons}
       cubeEntryBoard={cubeEntryBoard}
@@ -437,6 +449,7 @@ function MtgoBoard({
 function Desktop({
   activeSet,
   sets,
+  runningSetQueues,
   setMeta,
   cubeSeasons,
   cubeEntryBoard,
@@ -455,6 +468,7 @@ function Desktop({
 }: {
   activeSet: string;
   sets: SetSummary[] | undefined;
+  runningSetQueues: Map<string, string>;
   setMeta: SetSummary | undefined;
   cubeSeasons: CubeSeason[] | undefined;
   cubeEntryBoard: string | undefined;
@@ -480,6 +494,7 @@ function Desktop({
         activeSet={activeSet}
         setMeta={setMeta}
         sets={sets}
+        runningSetQueues={runningSetQueues}
         cubeSeasons={cubeSeasons}
         setHref={(c) => setBoardHref(c, sets, searchParams, cubeEntryBoard, cubeSeasons)}
         seasonHref={(c) => boardHref(c, searchParams)}
@@ -540,6 +555,7 @@ function SetHero({
   activeSet,
   setMeta,
   sets,
+  runningSetQueues,
   cubeSeasons,
   setHref,
   seasonHref,
@@ -550,6 +566,7 @@ function SetHero({
   activeSet: string;
   setMeta: SetSummary | undefined;
   sets: SetSummary[] | undefined;
+  runningSetQueues: Map<string, string>;
   cubeSeasons: CubeSeason[] | undefined;
   setHref: (code: string) => To;
   seasonHref: (code: string) => To;
@@ -625,6 +642,7 @@ function SetHero({
           hrefFor={setHref}
           onPrefetch={onPrefetchSet}
           extraHide={filterActive ? (tightHero ? 3 : 2) : 0}
+          activeQueues={runningSetQueues}
         />
       )}
     </div>
@@ -779,6 +797,7 @@ function FilterRow({
 function Mobile({
   activeSet,
   sets,
+  runningSetQueues,
   cubeSeasons,
   cubeEntryBoard,
   rows,
@@ -796,6 +815,7 @@ function Mobile({
 }: {
   activeSet: string;
   sets: SetSummary[] | undefined;
+  runningSetQueues: Map<string, string>;
   cubeSeasons: CubeSeason[] | undefined;
   cubeEntryBoard: string | undefined;
   rows: LeaderboardTableRow[] | undefined;
@@ -817,7 +837,14 @@ function Mobile({
   const setMeta = sets?.find((s) => s.code === baseSet);
   const updated = setMeta?.lastRefreshedAt ? lastUpdated(setMeta.lastRefreshedAt) : null;
   const isCube = baseSet === CUBE_BASE;
-  const setOptions = useMemo<SetFilterOption[]>(() => (sets ? setFilterOptionsFrom(sets) : []), [sets]);
+  const setOptions = useMemo<SetFilterOption[]>(() => {
+    if (!sets) {
+      return [];
+    }
+    const live = sets.filter((s) => s.isActive).map((s) => s.code);
+    const activeCodes = new Set([...live, ...runningSetQueues.keys()]);
+    return withActiveSection(withQueueBadges(setFilterOptionsFrom(sets), runningSetQueues), activeCodes);
+  }, [sets, runningSetQueues]);
 
   const chromeRef = useRef<HTMLDivElement>(null);
   const [chromeHeight, setChromeHeight] = useState(0);
@@ -934,6 +961,17 @@ function Mobile({
 // ─── Expanded rows ─────────────────────────────────────────────────────────
 
 const PANEL_MIN_HEIGHT = 88;
+
+function withQueueBadges(options: SetFilterOption[], queues: Map<string, string>): SetFilterOption[] {
+  return options.map((option) => {
+    const queue = queues.get(option.value);
+    if (!queue) {
+      return option;
+    }
+    const badge = <span className="font-mono text-[10px] tracking-[0.12em] text-green shrink-0">{queue}</span>;
+    return { ...option, meta: badge };
+  });
+}
 
 // Debug aid — bump above 0 (e.g. 3000) to keep skeleton visible after data lands
 const SKELETON_DEBUG_DELAY_MS: number = 0;
