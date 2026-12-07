@@ -158,6 +158,7 @@ design/var-D-bento.png
 
 # Database dumps (contain secrets — never commit)
 backups/
+screenshots/
 
 .DS_Store
 
