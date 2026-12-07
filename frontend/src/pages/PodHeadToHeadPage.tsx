@@ -6,9 +6,10 @@ import { Container } from "../components/Container";
 import { SectionHeading } from "../components/SectionHeading";
 import { AAvatar, SetGlyph, podEventGlyphCode } from "../components/Brand";
 import { Record } from "../components/Record";
-import { useAuth } from "../auth/useAuth";
+import { useOwnPlayerSlug } from "../auth/useOwnPlayerSlug";
+import { RowSkeletons } from "../components/RowSkeletons";
 import { POD_HEAD_TO_HEAD_PATH } from "../data/podPageMeta";
-import { usePlayerIdentity, usePlayerPodMatches, usePlayerSlugByDiscordId, usePodEventsByIds } from "../data/hooks";
+import { usePlayerIdentity, usePlayerPodMatches, usePodEventsByIds } from "../data/hooks";
 import { headToHead } from "../data/podHeadToHead";
 import { fmtShortDate, lifetimePlayerPath } from "../data/utils";
 import { cn } from "../lib/utils";
@@ -17,8 +18,7 @@ import { useIsMobile } from "../lib/use-is-mobile";
 export function PodHeadToHeadPage() {
   const { opponent = "" } = useParams<{ opponent: string }>();
   const isMobile = useIsMobile();
-  const { user } = useAuth();
-  const { data: mySlug } = usePlayerSlugByDiscordId(user?.discordId);
+  const { slug: mySlug, resolving } = useOwnPlayerSlug();
   const slug = mySlug ?? "";
   const ownView = !!mySlug;
   const { data: matches, error } = usePlayerPodMatches(ownView ? slug : undefined);
@@ -43,7 +43,7 @@ export function PodHeadToHeadPage() {
     <span className="h-12 w-24 bg-surface2 animate-pulse" />
   );
 
-  if (!ownView) {
+  if (!ownView && !resolving) {
     return (
       <PageShell subtitle="POD DRAFTS">
         <Container className="py-10 max-w-[1100px]">
@@ -82,8 +82,15 @@ export function PodHeadToHeadPage() {
             <p className="text-subtle text-[14px] p-4">Could not load pod matches</p>
           ) : record && record.matches.length === 0 ? (
             <p className="text-subtle text-[14px] p-4">No pod matches between these two players yet</p>
+          ) : !record ? (
+            <RowSkeletons
+              count={5}
+              cells={isMobile ? ["short", "text", "short"] : ["short", "text", "short", "short"]}
+              gridTemplateColumns={isMobile ? "62px minmax(0,1fr) 44px" : "90px minmax(0,1fr) 60px 80px"}
+              rowClassName="grid items-center gap-x-3 min-h-[48px] px-2 border-b border-border"
+            />
           ) : (
-            record?.matches.map((match) => {
+            record.matches.map((match) => {
               const event = eventsById.get(match.eventId);
               const won = match.winnerSlug === slug;
               return (

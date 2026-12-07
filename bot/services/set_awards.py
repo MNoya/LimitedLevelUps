@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from bot.discord_helpers import avatar_url
 from bot.models import DraftEvent, MagicSet, Player, PlayerStats, PodDraftEvent, PodDraftParticipant
 from bot.scoring import (
     ARENA_DIRECT_SEALED_FORMAT,
@@ -480,13 +481,6 @@ def mvp(ctxs: list[PlayerCtx]) -> list[AwardCandidate]:
     played = [c for c in ctxs if c.pod_drafts > 0]
     played.sort(key=lambda c: (c.pod_drafts, c.tiebreak), reverse=True)
     return [c.candidate(mvp_detail(c.pod_drafts), c.pod_drafts) for c in played]
-
-
-def avatar_url(discord_id: str | None, avatar_hash: str | None) -> str:
-    if discord_id and avatar_hash:
-        return f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar_hash}.png?size=128"
-    index = (int(discord_id) >> 22) % 6 if discord_id and discord_id.isdigit() else 0
-    return f"https://cdn.discordapp.com/embed/avatars/{index}.png"
 
 
 def _neg(tiebreak: tuple[float, float, float]) -> tuple[float, float, float]:

@@ -4,8 +4,9 @@ import { PageShell } from "../components/PageShell";
 import { Container } from "../components/Container";
 import { AAvatar } from "../components/Brand";
 import { Record } from "../components/Record";
-import { useAuth } from "../auth/useAuth";
-import { usePlayerIdentity, usePlayerPodMatches, usePlayerSlugByDiscordId } from "../data/hooks";
+import { useOwnPlayerSlug } from "../auth/useOwnPlayerSlug";
+import { RowSkeletons } from "../components/RowSkeletons";
+import { usePlayerIdentity, usePlayerPodMatches } from "../data/hooks";
 import { mostPlayedOpponents } from "../data/podHeadToHead";
 import { podHeadToHeadPath } from "../data/podPageMeta";
 import { lifetimePlayerPath, winPct } from "../data/utils";
@@ -14,15 +15,14 @@ import { useIsMobile } from "../lib/use-is-mobile";
 
 export function PodHeadToHeadListPage() {
   const isMobile = useIsMobile();
-  const { user } = useAuth();
-  const { data: mySlug } = usePlayerSlugByDiscordId(user?.discordId);
+  const { slug: mySlug, resolving } = useOwnPlayerSlug();
   const slug = mySlug ?? "";
   const ownView = !!mySlug;
   const { data: matches, error } = usePlayerPodMatches(ownView ? slug : undefined);
   const { data: player } = usePlayerIdentity(slug, ownView);
   const opponents = useMemo(() => (matches ? mostPlayedOpponents(matches, slug) : undefined), [matches, slug]);
 
-  if (!ownView) {
+  if (!ownView && !resolving) {
     return (
       <PageShell subtitle="POD DRAFTS">
         <Container className="py-10 max-w-[900px]">
@@ -45,18 +45,30 @@ export function PodHeadToHeadListPage() {
     <PageShell subtitle="POD DRAFTS">
       <Container className="py-5 md:py-7 max-w-[900px]">
         <section className="border border-border bg-surface flex items-center gap-4 p-4 md:p-6">
-          <Link to={lifetimePlayerPath(slug)} className="shrink-0">
-            <AAvatar displayName={name} avatarUrl={player?.avatarUrl ?? null} size={56} />
-          </Link>
+          {player ? (
+            <Link to={lifetimePlayerPath(slug)} className="shrink-0">
+              <AAvatar displayName={name} avatarUrl={player.avatarUrl ?? null} size={56} />
+            </Link>
+          ) : (
+            <span className="h-14 w-14 shrink-0 bg-surface2 animate-pulse" />
+          )}
           <div className="min-w-0 flex-1">
             <div className="font-display text-[13px] tracking-[0.2em] text-muted">HEAD TO HEAD</div>
-            <div className="font-display text-[clamp(22px,4vw,34px)] leading-none tracking-[0.04em] mt-1 truncate">
-              {name.toUpperCase()}
-            </div>
+            {player ? (
+              <div className="font-display text-[clamp(22px,4vw,34px)] leading-none tracking-[0.04em] mt-1 truncate">
+                {name.toUpperCase()}
+              </div>
+            ) : (
+              <div className="mt-1 h-[30px] w-48 max-w-full bg-surface2 animate-pulse" />
+            )}
           </div>
           <div className="flex flex-col items-end gap-1">
             <span className="font-display text-[12px] tracking-[0.2em] text-muted">POD RECORD</span>
-            <Record mono wins={wins} losses={losses} separatorMargin={4} className="font-display text-[28px]" />
+            {opponents ? (
+              <Record mono wins={wins} losses={losses} separatorMargin={4} className="font-display text-[28px] leading-none" />
+            ) : (
+              <span className="h-[28px] w-[62px] bg-surface2 animate-pulse" />
+            )}
           </div>
         </section>
 
@@ -68,7 +80,7 @@ export function PodHeadToHeadListPage() {
           ) : (
             <>
               <div
-                className="grid items-center gap-x-3 h-[38px] px-2 border-b border-border font-display text-[12px] tracking-[0.2em] text-muted"
+                className="grid items-center gap-x-3 h-[38px] px-2 border-b border-border font-display text-[13px] leading-[13px] tracking-[0.14em] text-muted"
                 style={{ gridTemplateColumns: grid }}
               >
                 <span>OPPONENT</span>
@@ -76,6 +88,14 @@ export function PodHeadToHeadListPage() {
                 <span className="text-center">RECORD</span>
                 <span className="text-center">WIN %</span>
               </div>
+              {!opponents && (
+                <RowSkeletons
+                  count={8}
+                  cells={isMobile ? ["avatarName", "short", "short"] : ["avatarName", "short", "short", "short"]}
+                  gridTemplateColumns={grid}
+                  rowClassName="grid items-center gap-x-3 min-h-[52px] px-2 border-b border-border"
+                />
+              )}
               {(opponents ?? []).map((opponent) => {
                 const body = (
                   <>

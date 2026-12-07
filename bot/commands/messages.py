@@ -202,11 +202,9 @@ MSG_POD_ODD_ROSTER = (
 )
 
 MSG_PLAYER_NOT_FOUND = "No active player found with display name `{name}`"
-MSG_HEAD_TO_HEAD_TITLE = "⚔️ {player} vs {opponent}"
-MSG_HEAD_TO_HEAD_RECORD = "**Record** {wins}-{losses} in pod matches"
-MSG_HEAD_TO_HEAD_NEVER_MET = "**Record** no pod matches yet"
+MSG_HEAD_TO_HEAD_NEVER_MET = "No pod matches yet"
 MSG_HEAD_TO_HEAD_SAME_PLAYER = "Pick a different player as the opponent"
-MSG_HEAD_TO_HEAD_LIST_TITLE = "⚔️ Head to Head for {player}"
+MSG_HEAD_TO_HEAD_LIST_TITLE = "{player} - Head to Head"
 MSG_HEAD_TO_HEAD_LIST_LINE = "`{wins}-{losses}` {opponent}"
-MSG_HEAD_TO_HEAD_SITE_LINK = "[**See all {count} opponents on the site**](<{url}>)"
+MSG_HEAD_TO_HEAD_SITE_BUTTON = "All Opponents"
 MSG_HEAD_TO_HEAD_NO_MATCHES = "You have no pod matches yet"

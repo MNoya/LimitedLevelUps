@@ -2,7 +2,7 @@
 
 LEADERBOARD = "Check standings, filter by format, color or set"
 STATS = "Check your stats or a player by name or set code"
-HEAD_TO_HEAD = "See your pod record against every opponent, or against one player"
+HEAD_TO_HEAD = "Check your pod standings against other players"
 JOIN = "Join the leaderboard with your 17lands profile"
 OPT_OUT = "Hide your rank, keep your profile and trophies"
 RETIRE = "Pause and hide everything until you come back"

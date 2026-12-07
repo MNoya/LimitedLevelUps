@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ChevronDown, LogOut, Swords, User } from "lucide-react";
-import { POD_HEAD_TO_HEAD_PATH } from "../data/podPageMeta";
+import { ChevronDown, LogOut, User } from "lucide-react";
 import { GiCardPick, GiRoundTable, Gift, Hammer, House, MdVideoLibrary, Rocket, TbListNumbers, Trophy } from "./Icons";
 import { DiscordIcon } from "./BrandIcons";
 import { ALogo, AWordmark, SetGlyph } from "./Brand";
@@ -14,7 +13,6 @@ import {
   useP0P1Picks,
   useP0P1Ratings,
   useMyProfilePath,
-  usePlayerSlugByDiscordId,
 } from "../data/hooks";
 import { slotsForSet } from "../data/p0p1Slots";
 import { p0p1DevEnabled, p0p1Now, useP0P1DevPreset } from "../data/p0p1DevState";
@@ -311,7 +309,6 @@ export function AppHeader({
 function DesktopAuth() {
   const { user, loading, signIn, signOut } = useAuth();
   const { path: myProfilePath } = useMyProfilePath(user?.discordId);
-  const { data: mySlug } = usePlayerSlugByDiscordId(user?.discordId);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -383,16 +380,6 @@ function DesktopAuth() {
               MY PROFILE
             </Link>
           )}
-          {mySlug && (
-            <Link
-              to={POD_HEAD_TO_HEAD_PATH}
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 px-3 py-2.5 font-display text-[15px] tracking-[0.14em] no-underline text-subtle hover:bg-surface2 hover:text-green transition-colors"
-            >
-              <Swords size={16} />
-              HEAD TO HEAD
-            </Link>
-          )}
           <button
             type="button"
             onClick={() => {
@@ -423,7 +410,6 @@ function MobileMenu({
 }) {
   const { user, loading, signIn, signOut } = useAuth();
   const { path: myProfilePath } = useMyProfilePath(user?.discordId);
-  const { data: mySlug } = usePlayerSlugByDiscordId(user?.discordId);
 
   const avatarEl =
     user &&
@@ -471,19 +457,6 @@ function MobileMenu({
               <span className="text-text text-sm truncate">{user.username}</span>
             </div>
           ))}
-        {includeAuth && !loading && user && mySlug && (
-          <Link
-            to={POD_HEAD_TO_HEAD_PATH}
-            onClick={onClose}
-            role="menuitem"
-            className={cn(MENU_ROW_CLASS, "no-underline text-text bg-transparent hover:bg-surface")}
-          >
-            <MenuIconSlot>
-              <Swords size={19} className="text-muted" />
-            </MenuIconSlot>
-            HEAD TO HEAD
-          </Link>
-        )}
         {items.map((n) => {
           const active = n.match(pathname);
           return (

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from bot import audit
 from bot.commands.messages import MSG_WRAPPED_SHARED, MSG_WRAPPED_SHARED_AS_PLAYER
+from bot.discord_helpers import avatar_url
 from bot.models import Player
 from bot.services.discord_rest import DiscordRest, FilePost
 
@@ -91,7 +92,7 @@ class WrappedShare:
         username = sharer.display_name[:80]
         if webhook is not None and _webhook_name_allowed(username):
             content = MSG_WRAPPED_SHARED_AS_PLAYER.format(year=year, url=self._wrapped_url)
-            avatar = _avatar_url(discord_id, sharer.avatar_hash)
+            avatar = avatar_url(discord_id, sharer.avatar_hash)
             post = self._rest.post_webhook_file(webhook, content, username, avatar, filename, image, image_type)
             if post.posted or not post.rejected:
                 return post
@@ -125,12 +126,6 @@ def _image_type(image: bytes) -> str | None:
     if image.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     return None
-
-
-def _avatar_url(discord_id: str, avatar_hash: str | None) -> str:
-    if avatar_hash:
-        return f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar_hash}.png?size=128"
-    return f"https://cdn.discordapp.com/embed/avatars/{(int(discord_id) >> 22) % 6}.png"
 
 
 def _webhook_name_allowed(username: str) -> bool:

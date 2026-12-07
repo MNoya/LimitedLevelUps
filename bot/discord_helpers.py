@@ -392,3 +392,10 @@ def _component_text(components) -> str:
         if children:
             parts.append(_component_text(children))
     return "\n".join(parts)
+
+
+def avatar_url(discord_id: str | None, avatar_hash: str | None) -> str:
+    if discord_id and avatar_hash:
+        return f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar_hash}.png?size=128"
+    index = (int(discord_id) >> 22) % 6 if discord_id and discord_id.isdigit() else 0
+    return f"https://cdn.discordapp.com/embed/avatars/{index}.png"
