@@ -50,10 +50,12 @@ jobs:
       - name: Dump the database
         run: python -m bot.scripts.backup_db --out-dir backups --keep 4 --monthly 2
 
+      - name: Push the dumps to R2
+        run: aws s3 sync backups "$R2_BUCKET/db" --endpoint-url "$R2_ENDPOINT" --only-show-errors --delete
+
       - name: Archive new trophy screenshots
         run: python -m bot.scripts.archive_screenshots --out-dir screenshots
 
-      - name: Push the backups to R2
-        run: |
-          aws s3 sync backups "$R2_BUCKET/db" --endpoint-url "$R2_ENDPOINT" --only-show-errors --delete
-          aws s3 sync screenshots "$R2_BUCKET/screenshots" --endpoint-url "$R2_ENDPOINT" --only-show-errors
+      - name: Push the screenshots to R2
+        if: ${{ !cancelled() }}
+        run: aws s3 sync screenshots "$R2_BUCKET/screenshots" --endpoint-url "$R2_ENDPOINT" --only-show-errors --exclude "*.partial"

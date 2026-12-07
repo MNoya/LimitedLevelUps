@@ -5,9 +5,9 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import logging
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
@@ -44,7 +44,7 @@ def main() -> None:
     for path, url in missing:
         try:
             save(refreshed.get(url, url), path)
-        except urllib.error.URLError as error:
+        except (OSError, http.client.HTTPException) as error:
             log.warning(f"could not download {path.name}: {error}")
             continue
         saved += 1
