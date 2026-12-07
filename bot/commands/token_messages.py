@@ -18,3 +18,8 @@ REJECTED = (
 )
 TOKEN_IN_USE = "That 17lands token is already linked to another Discord account"
 DMS_DISABLED = "⚠️ Your DMs are blocked. Enable DMs from server members, then try again"
+EVENT_LIST_PASTED = "That is your event list. Click the **event history** link and copy that address"
+
+
+def invalid_link_message(reply_text: str) -> str:
+    return EVENT_LIST_PASTED if "17lands.com/history" in reply_text.lower() else INVALID_FORMAT

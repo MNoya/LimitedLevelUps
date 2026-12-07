@@ -180,7 +180,7 @@ class Signup(commands.Cog):
         logger.info(f"join: {username} → {result.kind} {outcome_log_suffix(result.kind, reply_text)}")
 
         if result.kind == "invalid_format":
-            await dm.send(tmsg.INVALID_FORMAT)
+            await dm.send(tmsg.invalid_link_message(reply_text))
             return
         if result.kind == "rejected_by_17lands":
             await dm.send(tmsg.REJECTED)

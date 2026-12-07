@@ -1,10 +1,8 @@
 import { useState, type ButtonHTMLAttributes, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { Check, ClipboardPaste, Lock } from "lucide-react";
-import { ExternalLink } from "../Icons";
 import { DiscordIcon } from "../BrandIcons";
 import { CUT_CORNER_CHAMFER } from "../ChamferCta";
 import { seventeenLandsToken, submitJoin, type JoinResult, type JoinStatus } from "../../data/joinApi";
-import { ChamferFrame } from "./ShareCard";
 
 export type PullPhase = "none" | "pulling" | "failed" | "done";
 
@@ -98,12 +96,12 @@ const StepLabel = ({ children }: { children: ReactNode }) => (
 const LinkForm = ({ label, onJoined }: { label: string; onJoined: () => void }) => {
   const [value, setValue] = useState("");
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<JoinResult | null>(null);
+  const [error, setError] = useState<LinkError | null>(null);
   const canPaste = typeof navigator !== "undefined" && Boolean(navigator.clipboard?.readText) && window.isSecureContext;
 
   const submit = async (text: string) => {
     if (!seventeenLandsToken(text)) {
-      setError("invalid_format");
+      setError(isEventListAddress(text) ? "event_list" : "invalid_format");
       return;
     }
     setError(null);
@@ -144,30 +142,38 @@ const LinkForm = ({ label, onJoined }: { label: string; onJoined: () => void }) 
 
   return (
     <>
-      <StepLabel>{label}</StepLabel>
-      <div className="w-full flex items-center gap-3">
-        <a
-          href={SEVENTEEN_LANDS_HISTORY_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="relative shrink-0 inline-flex h-[42px] px-4 text-green font-mono font-bold text-[13px] tracking-[0.12em] no-underline hover:bg-green/10 transition-colors"
-        >
-          <ChamferFrame line="#2ee85c" thickness={1.5}>
-            OPEN 17LANDS
-            <ExternalLink size={15} />
-          </ChamferFrame>
-        </a>
-        <p className="text-[14px] leading-snug text-white/85">Click Event history and copy the address</p>
+      <div className="min-h-10 flex items-center">
+        <StepLabel>{label}</StepLabel>
       </div>
+      <ol className="-ml-14 w-[calc(100%+3.5rem)] flex flex-col gap-1.5 text-[15px] leading-snug text-white/90">
+        <WalkthroughStep number={1}>
+          Go to{" "}
+          <a
+            href={SEVENTEEN_LANDS_HISTORY_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[#5ea8e8] hover:underline"
+          >
+            17lands.com/history/events
+          </a>
+        </WalkthroughStep>
+        <WalkthroughStep number={2}>
+          Click the <strong>event history</strong> link
+        </WalkthroughStep>
+        <WalkthroughStep number={3}>Copy the URL. It looks like:</WalkthroughStep>
+      </ol>
       <div className="-ml-14 w-[calc(100%+3.5rem)] flex flex-col gap-3 lg:ml-0 lg:w-full">
         <AddressBarHint />
+        <ol start={4} className="lg:-ml-14 text-[15px] leading-snug text-white/90">
+          <WalkthroughStep number={4}>Paste it below</WalkthroughStep>
+        </ol>
         <form onSubmit={onSubmit} className="w-full flex flex-col gap-3">
           <div className="w-full flex items-center bg-black/40 border border-white/20 focus-within:border-green transition-colors">
             <input
               value={value}
               onChange={(event) => setValue(event.target.value)}
               onPaste={onPasteEvent}
-              placeholder="https://www.17lands.com/user_history/..."
+              placeholder="www.17lands.com/user_history/..."
               spellCheck={false}
               autoComplete="off"
               aria-label="Your 17lands link"
@@ -197,9 +203,25 @@ const LinkForm = ({ label, onJoined }: { label: string; onJoined: () => void }) 
   );
 };
 
+const WalkthroughStep = ({ number, children }: { number: number; children: ReactNode }) => (
+  <li className="list-none grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-1">
+    <span className="text-center">{number}.</span>
+    <span>{children}</span>
+  </li>
+);
+
 const SEVENTEEN_LANDS_HISTORY_URL = "https://www.17lands.com/history/events";
 
-const JOIN_ERRORS: Partial<Record<JoinResult, string>> = {
+type LinkError = JoinResult | "event_list";
+
+const isEventListAddress = (text: string) => text.toLowerCase().includes("17lands.com/history");
+
+const JOIN_ERRORS: Partial<Record<LinkError, ReactNode>> = {
+  event_list: (
+    <>
+      That is your event list. Click the <strong>event history</strong> link and copy that address
+    </>
+  ),
   invalid_format: "That is not a 17lands link. Copy the full address from your event history page",
   needs_link: "That is not a 17lands link. Copy the full address from your event history page",
   rejected_by_17lands: "17lands did not recognize that link. Copy the full address from your event history page",
@@ -216,7 +238,7 @@ const AddressBarHint = () => (
   >
     <Lock size={13} className="shrink-0 text-white/55" />
     <span className="min-w-0 truncate text-white/70">17lands.com/user_history/</span>
-    <span className="shrink-0 px-1.5 py-0.5 bg-green/20 text-green border-b-2 border-green">8f3a1c...</span>
+    <span className="shrink-0 px-1.5 py-0.5 bg-green/20 text-green border-b-2 border-green">8f3a1c9e...</span>
   </div>
 );
 

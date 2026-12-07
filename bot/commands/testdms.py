@@ -121,6 +121,7 @@ async def _send_account_dms(send) -> None:
         tmsg.CHECKING,
         tmsg.FETCHING_EVENTS,
         tmsg.INVALID_FORMAT,
+        tmsg.EVENT_LIST_PASTED,
         tmsg.REJECTED,
         tmsg.TOKEN_IN_USE,
         MSG_JOIN_TIMEOUT,

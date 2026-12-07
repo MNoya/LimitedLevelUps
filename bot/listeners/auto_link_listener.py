@@ -134,7 +134,7 @@ class AutoLinkListener(commands.Cog):
         elif result.kind == "rejected_by_17lands":
             await _safe_dm(message.author, tmsg.REJECTED)
         elif result.kind == "invalid_format":
-            await _safe_dm(message.author, tmsg.INVALID_FORMAT)
+            await _safe_dm(message.author, tmsg.invalid_link_message(message.content))
 
     async def _handle_relink(
         self,
