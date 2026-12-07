@@ -93,7 +93,7 @@ import {
 import { FMT_COLORS, FMT_DEFAULT_COLOR, renderFormatOption, shortFormat } from "../data/format-display";
 import { guildLogoTransform, guildSvgUrl } from "../data/guild-art";
 import { ACTIVE_SET_CODE } from "../data/constants";
-import { activeSetQueues } from "../data/scribeDates";
+import { queuesBesideLiveSet } from "../data/scribeDates";
 import { cn } from "../lib/utils";
 import { useSearchParamHref } from "../lib/search-param-href";
 import type {
@@ -128,15 +128,7 @@ export function LeaderboardPage() {
     () => withMtgoSets(withCustomPodBoards(setsWithCubeBoards(sets, cubeSeasons), podSetCodes)),
     [sets, cubeSeasons, podSetCodes],
   );
-  const runningSetQueues = useMemo(() => {
-    const queues = activeSetQueues(dropdownSets ?? [], Date.now());
-    for (const set of dropdownSets ?? []) {
-      if (set.isActive) {
-        queues.delete(set.code);
-      }
-    }
-    return queues;
-  }, [dropdownSets]);
+  const runningSetQueues = useMemo(() => queuesBesideLiveSet(dropdownSets ?? [], Date.now()), [dropdownSets]);
   const isMtgo = isMtgoFlashbackCode(activeSet);
   const trophyLb = useTrophyLeaderboard(isMtgo ? activeSet : undefined);
 

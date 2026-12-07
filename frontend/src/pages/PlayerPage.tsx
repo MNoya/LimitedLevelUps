@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams, type To } from "react-router-dom";
 
+import { NotFoundPage } from "./NotFoundPage";
 import { AppHeader } from "../components/AppHeader";
 import { useAuth } from "../auth/useAuth";
 import { isTrackerUser, type TrackerAccount } from "../data/trackerUsers";
@@ -138,8 +139,12 @@ export function PlayerPage() {
     window.scrollTo(0, 0);
   }, [slug, setCode, lifetime]);
 
+  const setListsLoaded = Boolean(sets && cubeSeasons && podSetCodes);
+  const unknownSet =
+    !lifetime && setListsLoaded && !isCubeCode(setCode) && !dropdownSets?.some((s) => s.code === setCode);
+
   useEffect(() => {
-    if (!params.setCode) return;
+    if (!params.setCode || !setListsLoaded || unknownSet) return;
     if (setCode !== params.setCode) {
       const search = new URLSearchParams(topSearchParams);
       search.delete("season");
@@ -148,7 +153,7 @@ export function PlayerPage() {
         { replace: true },
       );
     }
-  }, [params.setCode, setCode, slug, navigate, topSearchParams]);
+  }, [params.setCode, setCode, slug, navigate, topSearchParams, setListsLoaded, unknownSet]);
 
   const idx = leaderboardRows?.findIndex((r) => r.slug === slug) ?? -1;
   let prevSlug: string | null = null;
@@ -200,6 +205,10 @@ export function PlayerPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [prevSlug, nextSlug, setCode, navigate, topQs, deckModalOpen, lifetime]);
+
+  if (unknownSet) {
+    return <NotFoundPage />;
+  }
 
   if (lifetime) {
     return (

@@ -3,6 +3,7 @@ import type { To } from "react-router-dom";
 import { SetGlyph, setGlyphCode } from "./Brand";
 import { FilterDropdown, type FilterOption } from "./FilterDropdown";
 import { ChevronDown } from "./Icons";
+import { withActiveSection } from "./SetSwitcher";
 import { cn } from "../lib/utils";
 import type { SetSummary } from "../types/leaderboard";
 
@@ -20,6 +21,7 @@ export function SetGlyphDropdown({
   openOnHover = false,
   triggerClassName,
   labelRef,
+  activeQueues,
 }: {
   sets: SetSummary[];
   activeCode: string;
@@ -34,6 +36,7 @@ export function SetGlyphDropdown({
   openOnHover?: boolean;
   triggerClassName?: string;
   labelRef?: Ref<HTMLSpanElement>;
+  activeQueues?: Map<string, string>;
 }) {
   const glyphSize = { compact: 20, toolbar: 30, large: isMobile ? 26 : 38 }[size];
   const labelSize = {
@@ -59,7 +62,8 @@ export function SetGlyphDropdown({
 
   const hasOptions = sets.length > 1;
   const byCode = new Map(sets.map((s) => [s.code, s]));
-  const options: FilterOption[] = sets.map((s) => ({ value: s.code, label: s.name }));
+  const listed: FilterOption[] = sets.map((s) => ({ value: s.code, label: s.name }));
+  const options = activeQueues ? withActiveSection(listed, activeCodesOf(sets, activeQueues)) : listed;
   const menuOffset = align === "right" ? "top-[calc(100%+6px)]" : "top-full";
 
   return (
@@ -76,7 +80,13 @@ export function SetGlyphDropdown({
       className={cn("min-w-0", size === "toolbar" && "h-full")}
       menuClassName={cn("z-30 max-h-[min(60vh,400px)] max-w-[80vw] overflow-hidden shadow-xl", menuOffset)}
       optionClassName="gap-3"
-      renderOption={(option) => <SetOptionRow set={byCode.get(option.value)!} active={option.value === activeCode} />}
+      renderOption={(option) => (
+        <SetOptionRow
+          set={byCode.get(option.value)!}
+          active={option.value === activeCode}
+          queue={activeQueues?.get(option.value)}
+        />
+      )}
       renderTrigger={({ open, toggle }) => (
         <button
           type="button"
@@ -105,13 +115,20 @@ export function SetGlyphDropdown({
   );
 }
 
-const SetOptionRow = ({ set, active }: { set: SetSummary; active: boolean }) => {
+function activeCodesOf(sets: SetSummary[], queues: Map<string, string>): Set<string> {
+  const live = sets.filter((s) => s.isActive).map((s) => s.code);
+  return new Set([...live, ...queues.keys()]);
+}
+
+const SetOptionRow = ({ set, active, queue }: { set: SetSummary; active: boolean; queue: string | undefined }) => {
   const today = new Date().toISOString().slice(0, 10);
   return (
     <>
       <SetGlyph code={setGlyphCode(set)} size={24} />
       <span className="flex-1 truncate text-[17px] leading-none">{set.name.toUpperCase()}</span>
-      {set.isActive ? (
+      {queue ? (
+        <span className="text-[13px] tracking-[0.18em] text-green">{queue}</span>
+      ) : set.isActive ? (
         <span className={cn("text-[13px] tracking-[0.18em]", active ? "text-green" : "text-muted")}>LIVE</span>
       ) : (
         set.startDate > today && (

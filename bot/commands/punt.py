@@ -50,7 +50,7 @@ MSG_PUNT_LAST = (
     "**{elapsed}** without a punt. Last one was **#{number}** by **{punter}**",
 )
 MSG_PUNT_ADD_YOURS = "-# `!punt description / img` to add yours"
-MSG_PUNT_NONE = "No recorded punts... yet\n-# `!punt description / img` to save one"
+MSG_PUNT_NONE = "No punts recorded\n-# `!punt description / img` to save one"
 UNDER_A_MINUTE = "less than a minute"
 
 

@@ -72,6 +72,16 @@ export function activeSetQueues(
   return queues;
 }
 
+export function queuesBesideLiveSet(sets: SetSummary[], now: number): Map<string, string> {
+  const queues = activeSetQueues(sets, now);
+  for (const set of sets) {
+    if (set.isActive) {
+      queues.delete(set.code);
+    }
+  }
+  return queues;
+}
+
 const QUEUE_LABELS: [string, string][] = [
   ["flashback", "FLASHBACK"],
   ["arena-powered-cube", "CUBE"],

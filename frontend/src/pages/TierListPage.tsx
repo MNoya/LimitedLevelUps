@@ -8,6 +8,7 @@ import { TierGrid } from "../components/TierGrid";
 import { TierCardSearch } from "../components/TierCardSearch";
 import { GradeGuideIcon, GradeGuideProvider, GradeGuideTrigger } from "../components/TierGuide";
 import { SetGlyphDropdown } from "../components/SetGlyphDropdown";
+import { queuesBesideLiveSet } from "../data/scribeDates";
 import { Tooltip } from "../components/Tooltip";
 import { SkeletonsModal } from "../components/SkeletonsModal";
 import { skeletonsFor } from "../data/skeletons";
@@ -74,6 +75,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
 
   const liveSet = sets?.find((s) => s.isActive)?.code ?? ACTIVE_SET_CODE;
   const tierListSets = useMemo(() => buildTierListSets(sets), [sets]);
+  const tierListQueues = useMemo(() => queuesBesideLiveSet(tierListSets, Date.now()), [tierListSets]);
   const current = setCode?.toUpperCase() ?? tierListSets[0]?.code ?? liveSet;
   const setHref = (code: string) => `/tier-list/${code}`;
   const archetypesHref = `/tier-list/${current}/archetypes`;
@@ -141,6 +143,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
                       loading={!sets}
                       hrefFor={setHref}
                       triggerClassName="h-10 px-2.5"
+                      activeQueues={tierListQueues}
                     />
                   </h1>
 
@@ -246,6 +249,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
                         loading={!sets}
                         hrefFor={setHref}
                         labelRef={filterBarLayout.labelRef}
+                        activeQueues={tierListQueues}
                       />
                     </div>
                     {skeletons.length > 0 && (
