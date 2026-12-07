@@ -1,6 +1,7 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { rarityFill } from "../Brand";
+import { FORMAT_BUCKETS } from "../../data/format-buckets";
 import { lcqCashPrize } from "../../data/utils";
 import type { PlayerDraftEvent } from "../../types/leaderboard";
 import type { WrappedContext } from "./context";
@@ -80,16 +81,16 @@ function competitiveOf(context: WrappedContext): Competitive {
       name: "LCQ",
       reached: 0,
       stages: [
-        stage("lcq-1", "Draft 1", (event) => event.format === "LimitedChampionshipQualifier_Draft1"),
-        stage("lcq-2", "Draft 2", (event) => event.format === "LimitedChampionshipQualifier_Draft2"),
+        stage("lcq-1", "Draft 1", (event) => FORMAT_BUCKETS[event.format] === "LCQ Draft 1"),
+        stage("lcq-2", "Draft 2", (event) => FORMAT_BUCKETS[event.format] === "LCQ Draft 2"),
       ],
     },
     {
       name: "Arena Open",
       reached: 0,
       stages: [
-        stage("open-1", "Day 1", (event) => event.format.startsWith("Open") && event.format.includes("_D1")),
-        stage("open-2", "Day 2", (event) => event.format.startsWith("Open") && event.format.includes("_D2")),
+        stage("open-1", "Day 1", (event) => isArenaOpenDay(event, "_D1")),
+        stage("open-2", "Day 2", (event) => isArenaOpenDay(event, "_D2")),
       ],
     },
   ];
@@ -162,6 +163,11 @@ function Dollars({ amount }: { amount: number }) {
       <span className="text-[0.75em]">K</span>
     </>
   );
+}
+
+function isArenaOpenDay(event: PlayerDraftEvent, day: "_D1" | "_D2"): boolean {
+  const isLcq = FORMAT_BUCKETS[event.format]?.startsWith("LCQ") ?? false;
+  return !isLcq && event.format.startsWith("Open") && event.format.includes(day);
 }
 
 function prizeDollars(prize: string | null): number {

@@ -2,6 +2,7 @@
 // Anything stateless that previously got inlined or duplicated lives here.
 
 import type { LeaderboardRow, SetSummary } from "../types/leaderboard";
+import { FORMAT_BUCKETS } from "./format-buckets";
 import { POD_TROPHY_WINS } from "./scoring";
 import { SPECIAL_CHAMPIONSHIP_EVENT_IDS } from "./specialChampionships";
 
@@ -285,7 +286,7 @@ export function formatTag(format: string, expansion?: string | null): FormatTag 
 }
 
 export function lcqCashPrize(event: { format: string; wins: number; losses: number }): string | null {
-  if (event.format !== "LimitedChampionshipQualifier_Draft2") return null;
+  if (FORMAT_BUCKETS[event.format] !== "LCQ Draft 2") return null;
   if (event.wins >= 6) return "$2K";
   if (event.wins === 5 && event.losses === 2) return "$1K";
   return null;
