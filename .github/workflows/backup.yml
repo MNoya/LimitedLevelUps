@@ -1,0 +1,59 @@
+name: Weekly backup
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      R2_BUCKET: s3://llu-backups
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install pg_dump 17
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Pull the existing backups from R2
+        run: |
+          aws s3 sync "$R2_BUCKET/db" backups --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          aws s3 sync "$R2_BUCKET/screenshots" screenshots --endpoint-url "$R2_ENDPOINT" --only-show-errors
+
+      - name: Dump the database
+        run: python -m bot.scripts.backup_db --out-dir backups --keep 4 --monthly 2
+
+      - name: Archive new trophy screenshots
+        run: python -m bot.scripts.archive_screenshots --out-dir screenshots
+
+      - name: Push the backups to R2
+        run: |
+          aws s3 sync backups "$R2_BUCKET/db" --endpoint-url "$R2_ENDPOINT" --only-show-errors --delete
+          aws s3 sync screenshots "$R2_BUCKET/screenshots" --endpoint-url "$R2_ENDPOINT" --only-show-errors
