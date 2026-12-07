@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from datetime import date, datetime
 
 from bot.services.pod_format import format_display
+from bot.services.pod_practice import practice_for_pod
 from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.pod_signals import BONUS_BUCKET, PollBucket, is_bonus_time, poll_buckets_for
 
@@ -27,7 +28,7 @@ def pod_event_date(event_time: datetime) -> date:
 
 def pod_display_name(set_code: str, event_time: datetime) -> str:
     local = event_time.astimezone(SCHEDULE_TZ)
-    return f"{format_display(set_code)} {local:%b %-d} {pod_slot_label(event_time)}"
+    return f"{format_display(set_code)} {local:%b %-d} {pod_slot_label(event_time, set_code)}"
 
 
 def queue_display_name(set_code: str, event_time: datetime) -> str:
@@ -47,8 +48,12 @@ def next_collision_index(names: Iterable[str], index_re: re.Pattern[str] = COLLI
     return highest + 1
 
 
-def pod_slot_label(event_time: datetime) -> str:
-    return slot_bucket_for(event_time).name
+def pod_slot_label(event_time: datetime, set_code: str | None = None) -> str:
+    bucket = slot_bucket_for(event_time)
+    practice = practice_for_pod(set_code, event_time)
+    if practice is None:
+        return bucket.name
+    return f"{bucket.short_name} {practice.run.label}"
 
 
 def slot_bucket_for(event_time: datetime) -> PollBucket:

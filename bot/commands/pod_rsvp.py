@@ -101,7 +101,8 @@ from bot.services.pod_drafts import (
     record_ondemand_event,
 )
 from bot.services.pod_registration_embed import build_registered_embed, update_registered_embed
-from bot.services.pod_roles import find_role
+from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_roles import find_role, role_mention
 from bot.services.championship_roster_card import (
     ChampionshipRoster,
     add_championship_roster_fields,
@@ -136,6 +137,7 @@ POD_CAPACITY = 8
 CARD_INTRO = "{emoji} {note}"
 CARD_CUBE_LIST = "{emoji} {label}: {link}"
 CARD_RSVP_PROMPT = "Sign up for this draft ✅"
+CARD_PRACTICE_NOTE = "One table of 8 with priority for {role} players"
 ROOM_NOTICE = "still room for more 🔥"
 TABLE_GATHERING_NOTICE = "{ordinal} table gathering 🔥"
 TABLE_GATHERING_YES = 11
@@ -891,6 +893,7 @@ async def post_scheduled_card(
     preseed_names = [display for _, display in preseed_confirmed + preseed_yes + preseed_maybe]
     new_drafters = await asyncio.to_thread(new_drafters_in_roster_sync, preseed_names)
     guild = channel.guild
+    note = description or _practice_note(guild, set_code, event_time)
     name = await pod_launch.dedupe_pod_name(channel, name)
     starts_now = pod_is_numbered(name)
     championship_card_roster = championship_roster((), (), ()) if is_championship(name) else None
@@ -900,7 +903,7 @@ async def post_scheduled_card(
         message = await channel.send(
             content=content,
             embed=build_rsvp_embed(
-                name, event_time, rosters, description=description, set_code=set_code,
+                name, event_time, rosters, description=note, set_code=set_code,
                 team_draft=pairing_mode == "team", announcement=card_body,
                 championship_roster=championship_card_roster,
                 created_by=opener.display_name if opener is not None else None,
@@ -933,7 +936,7 @@ async def post_scheduled_card(
             channel, name, event_time, message.jump_url, native_body)
     event_id, created_at, pairing_mode, seating_mode = await asyncio.to_thread(
         _record_scheduled_event, set_code, event_time, name, str(thread.id), native_event_id,
-        pairing_mode, seating_mode, description,
+        pairing_mode, seating_mode, note,
     )
     await asyncio.to_thread(pod_launch.link_event_sync, signal_id, event_id)
 
@@ -961,6 +964,13 @@ async def post_scheduled_card(
     log.info(f"posted scheduled pod card for {name} as message {message.id} (event {event_id})")
     await _refresh_launcher(bot, event_time)
     return event_id
+
+
+def _practice_note(guild: discord.Guild | None, set_code: str, event_time: datetime) -> str | None:
+    practice = practice_for_pod(set_code, event_time)
+    if practice is None:
+        return None
+    return CARD_PRACTICE_NOTE.format(role=role_mention(guild, practice.run.role_name))
 
 
 async def post_pod_card(

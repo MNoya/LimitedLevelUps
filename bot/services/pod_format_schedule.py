@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from bot.models import PodDraftEvent, PodScheduleSlot
 from bot.services.championship_dates import PARALLEL_LEAD_DAYS, championship_date_for, plan_for
 from bot.services.pod_format import PEASANT_CODE, resolve_format_code
+from bot.services.pod_practice import practice_on
 from bot.services.pod_signals import SLOT_EARLY, SLOT_LATE, is_weekend
 from bot.sets import active_set_code, release_instant
 
@@ -236,6 +237,9 @@ def _resolved(day: date, slot_key: str | None, latest: str) -> tuple[str, ...]:
         entry = CLOSED
     if entry is None:
         entry = default_formats(day)
+    practice = practice_on(day)
+    if practice is not None:
+        entry = (practice.format_code,) + tuple(code for code in entry if code not in (LATEST, latest))
     resolved: list[str] = []
     for code in entry:
         format_code = latest if code == LATEST else code

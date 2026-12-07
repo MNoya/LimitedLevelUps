@@ -5,13 +5,14 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from bot.config import settings
-from bot.tasks.pod_underfill import _arm_underfill_beats, _nudge_ping_role, claim_slot_ping
+from bot.tasks.pod_underfill import _arm_underfill_beats, _nudge_ping_roles, claim_slot_ping
 
 
 ET = ZoneInfo("America/New_York")
 WEDNESDAY_LATE = datetime(2026, 6, 24, 21, 0, tzinfo=ET)
 WEDNESDAY_BONUS = datetime(2026, 6, 24, 17, 0, tzinfo=ET)
 WEDNESDAY_NEAR_LATE = datetime(2026, 6, 24, 20, 30, tzinfo=ET)
+PRACTICE_LATE = datetime(2026, 12, 8, 21, 0, tzinfo=ET)
 FLOOR = 6
 AIM = 8
 
@@ -38,9 +39,9 @@ def _channel(*role_names: str) -> _Channel:
 def test_nudge_ping_role_silent_when_check_hour_not_in_ping_set(monkeypatch):
     monkeypatch.setattr(settings, "pod_underfill_ping_hours", "1")
 
-    role = _nudge_ping_role(_channel("Late Pod"), WEDNESDAY_LATE, 7, FLOOR, AIM, hours_before=3)
+    roles = _nudge_ping_roles(_channel("Late Pod"), WEDNESDAY_LATE, "MSH", 7, FLOOR, AIM, hours_before=3)
 
-    assert role is None
+    assert roles == []
 
 
 @pytest.mark.parametrize("count, pings", [
@@ -56,9 +57,9 @@ def test_nudge_ping_role_pings_only_close_to_the_number_the_pod_is_chasing(monke
     monkeypatch.setattr(settings, "pod_underfill_ping_hours", "1")
     monkeypatch.setattr(settings, "pod_underfill_ping_close_gap", 2)
 
-    role = _nudge_ping_role(_channel("Late Pod"), WEDNESDAY_LATE, count, FLOOR, AIM, hours_before=1)
+    roles = _nudge_ping_roles(_channel("Late Pod"), WEDNESDAY_LATE, "MSH", count, FLOOR, AIM, hours_before=1)
 
-    assert (role is not None) is pings
+    assert bool(roles) is pings
 
 
 @pytest.mark.parametrize("event_time, role_name", [
@@ -69,9 +70,24 @@ def test_nudge_ping_role_pings_only_close_to_the_number_the_pod_is_chasing(monke
 def test_nudge_ping_role_resolves_the_role_owning_the_pod_time(monkeypatch, event_time, role_name):
     monkeypatch.setattr(settings, "pod_underfill_ping_hours", "1")
 
-    role = _nudge_ping_role(_channel("Late Pod", "Pod Draft Queue"), event_time, 7, FLOOR, AIM, hours_before=1)
+    channel = _channel("Late Pod", "Pod Draft Queue")
 
-    assert role.name == role_name
+    roles = _nudge_ping_roles(channel, event_time, "MSH", 7, FLOOR, AIM, hours_before=1)
+
+    assert [role.name for role in roles] == [role_name]
+
+
+@pytest.mark.parametrize("set_code, role_names", [
+    ("TRK", ["Late Pod", "ALC Practice"]),
+    ("DSK", ["Late Pod"]),
+])
+def test_nudge_for_a_practice_pod_also_pings_the_practice_role(monkeypatch, set_code, role_names):
+    monkeypatch.setattr(settings, "pod_underfill_ping_hours", "1")
+    channel = _channel("Late Pod", "ALC Practice")
+
+    roles = _nudge_ping_roles(channel, PRACTICE_LATE, set_code, 7, FLOOR, AIM, hours_before=1)
+
+    assert [role.name for role in roles] == role_names
 
 
 def test_claim_slot_ping_pings_a_shared_slot_once():

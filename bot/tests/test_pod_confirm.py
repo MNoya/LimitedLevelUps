@@ -553,6 +553,16 @@ def test_the_card_draws_what_the_release_deals(signed, confirmed):
     assert sum(len(group) for group in groups) + plan.waiting == confirmed
 
 
+@pytest.mark.parametrize("confirmed, seated, waiting", [(5, 5, 0), (8, 8, 0), (9, 8, 1), (12, 8, 4), (16, 8, 8)])
+def test_a_single_table_pod_seats_one_table_of_eight_and_the_rest_wait(confirmed, seated, waiting):
+    attendance = Attendance(confirmed=tuple(f"c{i}" for i in range(confirmed)), single_table=True)
+
+    plan = seating_plan(attendance)
+
+    assert [(table.seated, table.capacity) for table in plan.tables] == [(seated, 8)]
+    assert plan.waiting == waiting
+
+
 async def _record(sink: list, value) -> None:
     sink.append(value)
 

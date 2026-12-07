@@ -39,10 +39,12 @@ from bot.services import pod_signals
 from bot.services import pod_team
 from bot.services.pod_confirm import (
     CONFIRM_WINDOW_MINUTES,
+    POD_AIM,
     SESSION_SEATS,
     attendance_for_event_sync,
     ready_to_open_early,
 )
+from bot.services.pod_practice import practice_for_pod
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
     pod_base_name,
@@ -2182,6 +2184,8 @@ async def open_ondemand_lobby(
 
     expected = len(display_names) + len(riders)
     seatable = len(seated) + len(unconfirmed) + len(maybe_roster)
+    if practice_for_pod(set_code, event_time) is not None:
+        seatable = min(seatable, POD_AIM)
     await asyncio.to_thread(pod_event_settings.size_room_sync, event_id, seatable)
     manager = await start_manager(
         bot, event_id, session_id, thread_id, set_code, expected,

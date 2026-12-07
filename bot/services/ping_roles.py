@@ -62,6 +62,7 @@ from bot.services.daily_sealed_post import DAILY_SEALED_ROLE_NAME
 from bot.services.pod_replays import unlinked_first_finishers_sync
 from bot.services.pod_roles import find_role, grant_pod_drafters, grant_role, revoke_roles, role_mention
 from bot.services.pod_schedule import (
+    ALC_PRACTICE_ROLE_NAME,
     EARLY_POD_ROLE_NAME,
     LATE_POD_ROLE_NAME,
     MOCK_DRAFT_ROLE_NAME,
@@ -113,6 +114,7 @@ PING_ROLES: tuple[PingRole, ...] = (
         aliases=("Late Pods", "Late Pod Drafters"), slot_key=SLOT_LATE, auto_grant=True,
     ),
     PingRole("queue", POD_QUEUE_ROLE_NAME, "⚡", "Daily Draft Sign-Ups", color="#FFAC33"),
+    PingRole("alc", ALC_PRACTICE_ROLE_NAME, "🏆", "ALC Practice Pods", color="#FFFFFF"),
     PingRole(
         "mock", MOCK_DRAFT_ROLE_NAME, "🃏", "On-Demand Mock Drafts", color="#7FD1B9",
         auto_grant=True, grant_when="opening on demand",

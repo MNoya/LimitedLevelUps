@@ -38,6 +38,7 @@ import asyncio
 import contextlib
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -50,6 +51,7 @@ from bot.database import SessionLocal
 from bot.discord_helpers import resolve_pod_chat_channel
 from bot.models import PodDraftEvent, PodSignal, PodSignalMember
 from bot.services.pod_drafts import is_championship
+from bot.services.pod_practice import practice_role_name
 from bot.services.pod_roles import find_role
 from bot.services.pod_draft_manager import set_underfill_fired_hook
 from bot.services.pod_schedule import (
@@ -154,9 +156,9 @@ async def fire_underfill(bot: commands.Bot, event_id: str, hours_before: int, re
     if loaded is None:
         log.warning(f"fire_underfill: pod_draft_event {event_id} not found")
         return
-    name, event_time, status = loaded
-    if status != "pending":
-        log.info(f"fire_underfill: event {event_id} is {status}; skipping")
+    name, event_time = loaded.name, loaded.event_time
+    if loaded.status != "pending":
+        log.info(f"fire_underfill: event {event_id} is {loaded.status}; skipping")
         return
     if is_championship(name):
         log.info(f"fire_underfill: {event_id} is a championship, which recruits nobody; skipping")
@@ -191,7 +193,9 @@ async def fire_underfill(bot: commands.Bot, event_id: str, hours_before: int, re
         await _safe_edit(nudge, body)
     elif show:
         signal_id = await asyncio.to_thread(_scheduled_signal_id, event_id)
-        await _post_with_last_call(channel, body, signal_id, event_time, yes_count, floor, aim, hours_before)
+        await _post_with_last_call(
+            channel, body, signal_id, event_time, loaded.set_code, yes_count, floor, aim, hours_before,
+        )
     log.info(f"T-{hours_before}h underfill nudge for {event_id}: {yes_count}/{aim} Yes")
 
 
@@ -231,7 +235,7 @@ async def fire_slot_underfill(
         await _safe_edit(nudge, body)
     elif show:
         await _post_with_last_call(
-            channel, body, signal_id, slot.slot_time, slot.count, floor, aim, hours_before,
+            channel, body, signal_id, slot.slot_time, slot.set_code, slot.count, floor, aim, hours_before,
         )
     log.info(f"T-{hours_before}h slot underfill nudge for {signal_id}: {slot.count} signed up")
 
@@ -343,7 +347,7 @@ async def mark_underfill_fired(
     loaded = await asyncio.to_thread(_load_event_by_id_for_nudge, event_id)
     if loaded is None:
         return
-    name, _event_time, _status = loaded
+    name = loaded.name
     channel = resolve_pod_chat_channel(bot)
     if channel is None:
         return
@@ -405,12 +409,11 @@ async def _card_status_body(event_id: str) -> str | None:
     jump_url = await asyncio.to_thread(_card_jump_url, event_id)
     if loaded is None or jump_url is None:
         return None
-    name, event_time, _status = loaded
     rsvps = await event_rsvps(event_id)
     yes_count = len(rsvps[0])
     maybe_count = len(rsvps[1])
     return build_recruiting_message(
-        name, yes_count, settings.pod_draft_target_players, event_time, jump_url, maybe_count,
+        loaded.name, yes_count, settings.pod_draft_target_players, loaded.event_time, jump_url, maybe_count,
     )
 
 
@@ -435,11 +438,10 @@ async def clear_slot_nudge(bot: commands.Bot, signal_id: str) -> None:
 
 
 async def _sync_nudge(
-    bot: commands.Bot, loaded: tuple[str, datetime, str], jump_url: str, yes_count: int,
+    bot: commands.Bot, loaded: _EventNudgeContext, jump_url: str, yes_count: int,
     maybe_count: int = 0,
 ) -> None:
-    name, event_time, status = loaded
-    if status != "pending":
+    if loaded.status != "pending":
         return
 
     channel = resolve_pod_chat_channel(bot)
@@ -451,7 +453,7 @@ async def _sync_nudge(
         return
 
     body = build_recruiting_message(
-        name, yes_count, settings.pod_draft_target_players, event_time, jump_url, maybe_count,
+        loaded.name, yes_count, settings.pod_draft_target_players, loaded.event_time, jump_url, maybe_count,
     )
     await _safe_edit(nudge, body)
 
@@ -463,6 +465,7 @@ class _SlotNudgeContext:
     count: int
     jump_url: str
     name: str
+    set_code: str
 
 
 def _load_slot_for_nudge(signal_id: str) -> _SlotNudgeContext | None:
@@ -475,8 +478,9 @@ def _load_slot_for_nudge(signal_id: str) -> _SlotNudgeContext | None:
         jump_url = (
             f"https://discord.com/channels/{signal.guild_id}/{signal.channel_id}/{signal.message_id}"
         )
-        name = pod_display_name(signal.set_code or active_set_code(), signal.slot_time)
-        return _SlotNudgeContext(signal.status, signal.slot_time, len(signal.members), jump_url, name)
+        set_code = signal.set_code or active_set_code()
+        name = pod_display_name(set_code, signal.slot_time)
+        return _SlotNudgeContext(signal.status, signal.slot_time, len(signal.members), jump_url, name, set_code)
 
 
 def _name_marker(name: str) -> str:
@@ -485,12 +489,20 @@ def _name_marker(name: str) -> str:
     return f"**{short_event_name(name)}**"
 
 
-def _load_event_by_id_for_nudge(event_id: str) -> tuple[str, datetime, str] | None:
+@dataclass(frozen=True)
+class _EventNudgeContext:
+    name: str
+    event_time: datetime
+    status: str
+    set_code: str | None
+
+
+def _load_event_by_id_for_nudge(event_id: str) -> _EventNudgeContext | None:
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
         if event is None:
             return None
-        return event.name, event.event_time, event.socket_status
+        return _EventNudgeContext(event.name, event.event_time, event.socket_status, event.set_code)
 
 
 async def _find_nudge(
@@ -528,18 +540,20 @@ async def _find_rally(
 
 
 async def _post_with_last_call(
-    channel: discord.abc.Messageable, body: str, signal_id: str | None, event_time: datetime, yes_count: int,
-    floor: int, aim: int, hours_before: int,
+    channel: discord.abc.Messageable, body: str, signal_id: str | None, event_time: datetime,
+    set_code: str | None, yes_count: int, floor: int, aim: int, hours_before: int,
 ) -> None:
-    """Posts a fresh nudge, showing the last-call role when due and pinging it once per slot"""
-    role = _nudge_ping_role(channel, event_time, yes_count, floor, aim, hours_before)
-    if role is None:
+    """Posts a fresh nudge, showing the last-call roles when due and pinging each once per slot"""
+    roles = _nudge_ping_roles(channel, event_time, set_code, yes_count, floor, aim, hours_before)
+    if not roles:
         await _safe_post(channel, body)
         return
     if signal_id is not None and not await asyncio.to_thread(claim_last_call_ping_sync, signal_id):
         await _safe_post(channel, body)
         return
-    await _safe_post(channel, f"{body} {role.mention}", mention_role=claim_slot_ping(role.id, event_time))
+    mentions = " ".join(role.mention for role in roles)
+    pinged = [role for role in roles if claim_slot_ping(role.id, event_time)]
+    await _safe_post(channel, f"{body} {mentions}", mention_roles=pinged)
 
 
 def claim_slot_ping(role_id: int, event_time: datetime) -> bool:
@@ -554,19 +568,25 @@ def claim_slot_ping(role_id: int, event_time: datetime) -> bool:
     return True
 
 
-def _nudge_ping_role(
-    channel: discord.abc.Messageable, event_time: datetime, yes_count: int, floor: int, aim: int,
-    hours_before: int,
-) -> discord.Role | None:
-    """The role a fresh nudge pings at a ping hour when the pod is close to the floor or aim, else None"""
+def _nudge_ping_roles(
+    channel: discord.abc.Messageable, event_time: datetime, set_code: str | None, yes_count: int, floor: int,
+    aim: int, hours_before: int,
+) -> list[discord.Role]:
+    """The slot role and any practice role a fresh nudge pings when the pod is close to its floor or aim"""
     if hours_before not in settings.pod_underfill_ping_hours_set:
-        return None
+        return []
     chasing = floor if yes_count < floor else aim
     needed = chasing - yes_count
     if needed <= 0 or needed > settings.pod_underfill_ping_close_gap:
-        return None
+        return []
     guild = getattr(channel, "guild", None)
-    return find_role(guild, pod_ping_role_name(event_time))
+    role_names = (pod_ping_role_name(event_time), practice_role_name(set_code, event_time))
+    roles = []
+    for role_name in role_names:
+        role = find_role(guild, role_name) if role_name else None
+        if role is not None:
+            roles.append(role)
+    return roles
 
 
 def claim_last_call_ping_sync(signal_id: str) -> bool:
@@ -592,9 +612,9 @@ def _scheduled_signal_id(event_id: str) -> str | None:
 
 
 async def _safe_post(
-    channel: discord.abc.Messageable, body: str, *, mention_role: bool = False,
+    channel: discord.abc.Messageable, body: str, *, mention_roles: Sequence[discord.Role] = (),
 ) -> None:
-    allowed = discord.AllowedMentions(roles=True) if mention_role else discord.AllowedMentions.none()
+    allowed = discord.AllowedMentions(roles=list(mention_roles)) if mention_roles else discord.AllowedMentions.none()
     try:
         await channel.send(body, allowed_mentions=allowed)
     except discord.HTTPException:
@@ -605,13 +625,14 @@ _ROLE_MENTION = re.compile(r"<@&(\d+)>")
 
 
 async def _safe_edit(message: discord.Message, body: str) -> None:
-    match = _ROLE_MENTION.search(message.content)
-    if match is None:
+    role_ids = _ROLE_MENTION.findall(message.content)
+    if not role_ids:
         new_content = body
         allowed = discord.AllowedMentions.none()
     else:
-        new_content = f"{body} {match.group()}"
-        allowed = discord.AllowedMentions(roles=[discord.Object(int(match.group(1)))])
+        mentions = " ".join(f"<@&{role_id}>" for role_id in role_ids)
+        new_content = f"{body} {mentions}"
+        allowed = discord.AllowedMentions(roles=[discord.Object(int(role_id)) for role_id in role_ids])
     if new_content == message.content:
         return
     try:

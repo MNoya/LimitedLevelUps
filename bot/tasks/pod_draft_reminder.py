@@ -61,6 +61,7 @@ from bot.services.pod_confirm import (
 )
 from bot.services import pod_active, pod_event_settings
 from bot.services.pod_drafts import new_drafter_column
+from bot.services.pod_practice import practice_for_pod
 from bot.services.pod_roster_fields import add_roster_fields, add_table_plan_fields
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_NO, RSVP_YES
 
@@ -270,7 +271,8 @@ def reminder_embed(
     queue for eight seats rather than a roster to seat."""
     if championship_roster is not None:
         return build_roster_embed(event_name, event_time, rosters, roster_interests, championship_roster)
-    attendance = attendance_of(rosters, new_drafters, pinned)
+    single_table = practice_for_pod(set_code, event_time) is not None
+    attendance = attendance_of(rosters, new_drafters, pinned, single_table=single_table)
     plan, seat_pending = card_tables(attendance)
     return build_table_plan_embed(event_name, event_time, attendance, plan, seat_pending, set_code)
 
@@ -617,7 +619,9 @@ def _next_table_ask(attendance: Attendance, plan: TablePlan) -> str:
             if table.empty_seats:
                 return _fill_ask(attendance.confirmed + outstanding[:table.empty_seats], plan, table)
     for more in range(1, len(outstanding) + 1):
-        grown = seating_plan(Attendance(confirmed=attendance.confirmed + outstanding[:more]))
+        grown = seating_plan(Attendance(
+            confirmed=attendance.confirmed + outstanding[:more], single_table=attendance.single_table,
+        ))
         if len([table for table in grown.tables if table.seated >= MIN_TABLE]) > len(seated):
             template = MSG_CONFIRM_MORE_TO_SPLIT if len(seated) == 1 else MSG_CONFIRM_MORE_TO_ADD
             return template.format(count=more)

@@ -115,6 +115,7 @@ from bot.services.pod_launcher_copy import (
     SAVE_BUTTON_LABEL,
 )
 from bot.services.pod_reminder_copy import SLOT_FIRE_PING
+from bot.services.pod_practice import practice_on, practice_role_name
 from bot.services.pod_roles import find_role, role_mention
 from bot.services.pod_signals import (
     SLOT_BONUS,
@@ -325,7 +326,7 @@ async def post_launcher(
         log.info(f"no pods offered on {signal_date}, skipping the launcher post")
         return None
     message = await channel.send(
-        content=poll_ping_line(guild) if ping else None, embed=build_poll_embed(slots, guild),
+        content=poll_ping_line(guild, signal_date) if ping else None, embed=build_poll_embed(slots, guild),
         view=PodPollView(slots, guild), allowed_mentions=discord.AllowedMentions(roles=ping),
     )
     await bind_board_slots(bot, guild_id, str(channel.id), str(message.id), signal_date)
@@ -346,8 +347,14 @@ async def _graduate_held_slots(bot: commands.Bot, message_id: str, signal_date: 
         await _launch_slot(bot, state, message_id)
 
 
-def poll_ping_line(guild: discord.Guild | None) -> str | None:
-    return queue_role_mention(guild)
+def poll_ping_line(guild: discord.Guild | None, signal_date: date) -> str | None:
+    mentions = [queue_role_mention(guild)]
+    practice = practice_on(signal_date)
+    if practice is not None:
+        practice_role = find_role(guild, practice.run.role_name)
+        mentions.append(practice_role.mention if practice_role else None)
+    line = " ".join(mention for mention in mentions if mention)
+    return line or None
 
 
 def build_poll_embed(
@@ -1228,7 +1235,7 @@ register_reminder_view_builder(build_reminder_view)
 
 def _slot_short_name(bucket_key: str) -> str:
     bucket = bucket_by_key(bucket_key)
-    return bucket.name.replace(" Pod", "") if bucket else bucket_key
+    return bucket.short_name if bucket else bucket_key
 
 
 class InterestPromptView(discord.ui.LayoutView):
@@ -1815,11 +1822,7 @@ def _gathering_pod_name(bucket_key: str, slot_time: datetime | None) -> str:
 def _fire_announcement(
     guild: discord.Guild | None, slot_time: datetime, set_code: str,
 ) -> str | None:
-    """The creation announcement carried on a fired slot's card, or None to post the card silently. Pings the
-    slot's own role and the role for the format it drafts, so a player who follows only cubes or only the
-    latest set hears about the pods they would actually join. Numberless, so it never goes stale as players
-    join — the card's roster carries the count. Gated to a fire close to the draft time: an earlier fire posts
-    silently and the underfill checks recruit the last seats near game time."""
+    """The slot, format and practice role ping on a fired slot's card when it fires close to draft time, else None"""
     window = timedelta(hours=max(settings.pod_underfill_check_hours_tuple))
     if slot_time - datetime.now(timezone.utc) > window:
         return None
@@ -1827,9 +1830,11 @@ def _fire_announcement(
     if slot_role is None:
         return None
     format_role = find_role(guild, _format_role_name(set_code))
+    practice_role = find_role(guild, practice_role_name(set_code, slot_time) or "")
     mentions = [slot_role.mention]
-    if format_role is not None:
-        mentions.append(format_role.mention)
+    for role in (format_role, practice_role):
+        if role is not None:
+            mentions.append(role.mention)
     return SLOT_FIRE_PING.format(unix=int(slot_time.timestamp()), mention=" ".join(mentions))
 
 
@@ -2257,7 +2262,7 @@ async def _rerender_poll(
     try:
         message = await channel.fetch_message(int(message_id))
         await message.edit(
-            content=poll_ping_line(guild), embed=build_poll_embed(slots, guild),
+            content=poll_ping_line(guild, signal_date), embed=build_poll_embed(slots, guild),
             view=PodPollView(slots, guild), allowed_mentions=discord.AllowedMentions(roles=True),
         )
     except discord.HTTPException:

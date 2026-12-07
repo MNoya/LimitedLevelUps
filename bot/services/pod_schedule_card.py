@@ -30,6 +30,7 @@ from bot.services.pod_format_schedule import (
     scheduled_formats,
     weeks_until_next_rotation,
 )
+from bot.services.pod_practice import practice_on
 from bot.services.pod_roles import role_mention
 from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.pod_schedule_image import render_calendar_png
@@ -44,6 +45,7 @@ MSG_DAILY_SET = "{symbol} {role} **every day**"
 MSG_FLASHBACK_SEASON = "{flashback} {role} season is on! Two formats each day"
 MSG_VOTE_PROMPT = "🗳️ **Vote Formats** to put yours on the calendar"
 MSG_CHAMPIONSHIP = "👑 {role} <t:{unix}:R>"
+MSG_PRACTICE = "{role} Pods in green"
 MSG_ARRIVAL = "{symbol}**{name}** <t:{unix}:R>"
 MSG_NO_VOTES = "No votes yet"
 RESULTS_PER_ROW = 4
@@ -136,6 +138,9 @@ def build_schedule_embed(guild: discord.Guild | None, now: datetime, weeks: int)
     if arrival and not flashback_live:
         formats = f"{formats}{EM_SPACE}{arrival}"
     lines = [slot_line(guild, now), formats]
+    practice = practice_line(guild, days, now)
+    if practice:
+        lines.append(practice)
     if championship:
         lines.append(championship)
     if arrival and flashback_live:
@@ -216,6 +221,14 @@ def arrival_line(guild: discord.Guild | None, days: list[date], now: datetime) -
         symbol=fi.format_emoji(incoming), name=set_name_for(incoming),
         unix=int(release_instant(arrival).timestamp()),
     )
+
+
+def practice_line(guild: discord.Guild | None, days: list[date], now: datetime) -> str:
+    for day in days:
+        practice = practice_on(day)
+        if practice is not None and day >= now.date():
+            return MSG_PRACTICE.format(role=role_mention(guild, practice.run.role_name))
+    return ""
 
 
 def championship_line(guild: discord.Guild | None, days: list[date], now: datetime) -> str:

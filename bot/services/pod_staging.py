@@ -92,14 +92,17 @@ def family_state_sync(event_id: str) -> FamilyState:
     confirmed: list[str] = []
     yes: list[str] = []
     maybe: list[str] = []
+    single_table = False
     for pod in pods:
         attendance = attendance_for_event_sync(pod.event_id)
         confirmed += list(attendance.confirmed)
         yes += list(attendance.yes)
         maybe += list(attendance.maybe)
-    return FamilyState(
-        pods, Attendance(confirmed=tuple(confirmed), yes=tuple(yes), maybe=tuple(maybe)),
+        single_table = single_table or attendance.single_table
+    family_attendance = Attendance(
+        confirmed=tuple(confirmed), yes=tuple(yes), maybe=tuple(maybe), single_table=single_table,
     )
+    return FamilyState(pods, family_attendance)
 
 
 def pod_base_name(name: str) -> str:

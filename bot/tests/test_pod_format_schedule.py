@@ -39,11 +39,22 @@ def test_a_day_off_the_schedule_offers_only_the_latest_set():
 
 
 def test_a_slot_can_drop_the_latest_set_entirely(session):
-    day = date(2027, 1, 5)
+    day = date(2027, 1, 18)
     _add_slots(session, {(day, SLOT_EARLY): ("PEASANT",)})
 
     with schedule.schedule_overlay(session, day, day):
         assert schedule.formats_for(day, SLOT_EARLY) == ("PEASANT",)
+
+
+def test_a_practice_day_swaps_the_latest_set_for_its_practice_format_and_keeps_the_flashback(session):
+    day = date(2026, 12, 10)
+    _add_slots(session, {(day, SLOT_EARLY): (schedule.LATEST, "NEO"), (day, SLOT_LATE): (schedule.LATEST,)})
+
+    with schedule.schedule_overlay(session, day, day):
+        early = schedule.formats_for(day, SLOT_EARLY)
+        late = schedule.formats_for(day, SLOT_LATE)
+
+    assert (early, late) == (("FRA", "NEO"), ("FRA",))
 
 
 def test_naming_the_active_set_beside_latest_opens_one_pod_not_two(session):
@@ -130,7 +141,7 @@ def test_set_slot_replaces_the_row_and_can_close_the_slot(session):
 
 
 def test_a_closed_slot_offers_nothing_while_the_day_still_offers_the_set(session):
-    day = date(2027, 1, 7)
+    day = date(2027, 1, 19)
     _add_slots(session, {(day, SLOT_EARLY): schedule.CLOSED})
 
     with schedule.schedule_overlay(session, day, day):

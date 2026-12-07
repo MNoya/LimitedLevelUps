@@ -56,6 +56,10 @@ class PollBucket:
     role_name: str
     slot_key: str
 
+    @property
+    def short_name(self) -> str:
+        return self.name.removesuffix(" Pod")
+
 
 WEEKEND_EARLY_BUCKET = PollBucket(
     "AFTERNOON", "Early Pod", "💫", time(14, 0), EARLY_POD_ROLE_NAME, SLOT_EARLY)
