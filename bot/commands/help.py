@@ -97,6 +97,7 @@ PREFIX_HELP_GROUPS: list[list[tuple[str, str]]] = [
         ("!mema", "Middle-Earth Masters on CubeCobra"),
         ("!craft", "Decklists for Bulk Crafting the current set"),
         ("!nephew", "What is a Nephew?"),
+        ("!punt", "Track your last misplay"),
     ],
 ]
 

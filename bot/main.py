@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 
 from bot.commands.advertise import setup as setup_advertise
 from bot.commands.craft import setup as setup_craft
+from bot.commands.punt import setup as setup_punt
 from bot.commands.delete_account import setup as setup_delete_account
 from bot.commands.event_scribe import setup as setup_event_scribe
 from bot.commands.guide import setup as setup_guide
@@ -73,6 +74,7 @@ from bot.commands.testdailysealed import setup as setup_testdailysealed
 from bot.commands.testchampionship import setup as setup_testchampionship
 from bot.commands.testcomponent import setup as setup_testcomponent
 from bot.commands.testcraft import setup as setup_testcraft
+from bot.commands.testpunt import setup as setup_testpunt
 from bot.commands.testdms import setup as setup_testdms
 from bot.commands.testlobby import setup as setup_testlobby
 from bot.commands.testmockcard import setup as setup_testmockcard
@@ -302,6 +304,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         await setup_help(bot)
         await setup_event_scribe(bot)
         await setup_craft(bot)
+        await setup_punt(bot)
         await setup_link_17lands(bot)
         await setup_leaderboard_visibility(bot)
         await setup_pod_draft(bot)
@@ -344,6 +347,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         await setup_testpolls(bot)
         await setup_testscribe(bot)
         await setup_testcraft(bot)
+        await setup_testpunt(bot)
         await setup_testdms(bot)
         await setup_testformatschedule(bot)
         await setup_testwatchparty(bot)

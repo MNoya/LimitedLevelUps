@@ -33,7 +33,7 @@ PRODUCTION_SAFE_TESTS = frozenset({
     "craftrelease",
     "firenudge", "formatschedule", "peasanttrophy",
     "lifecycle", "lockroster", "mockcard", "myset", "named", "overflow", "p0p1midway", "p0p1podium",
-    "pollnudge", "queueclosed",
+    "pollnudge", "punt", "queueclosed",
     "p2vote", "proplay", "rally", "reminder", "reminders", "replayprompt", "rolegrant", "rolling", "scribe", "sendoff",
     "setawards", "tables", "teamcard",
     "thread-intro", "tiebreakers", "underfill", "watchparty", "welcome", "welcomes",

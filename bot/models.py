@@ -854,6 +854,20 @@ class SelfReportedEvent(Base):
     )
 
 
+class Punt(Base):
+    __tablename__ = "punts"
+
+    id                = Column(String, primary_key=True, default=lambda: str(uuid4()))
+    player_id         = Column(String, ForeignKey("players.id", ondelete="CASCADE"), nullable=False, index=True)
+    description       = Column(Text, nullable=True)
+    image_url         = Column(String, nullable=True)
+    source_channel_id = Column(String, nullable=False)
+    source_message_id = Column(String, nullable=False, unique=True)
+    created_at        = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    player = relationship("Player")
+
+
 class Episode(Base):
     """One row per published piece of content — a podcast episode, a YouTube video, or both
     when a video matches its episode.
