@@ -56,6 +56,18 @@ def store_draft_log(event: PodDraftEvent, compact: dict) -> None:
     event.draft_log_gz = gzip.compress(json.dumps(compact, separators=(",", ":")).encode(), compresslevel=9)
 
 
+def keep_newer_site_corrections(stored: object, fresh: dict, draftmancer_edits: list[datetime | None]) -> None:
+    if not isinstance(stored, dict) or stored.get("sid") != fresh.get("sid") or stored.get("seats") != fresh["seats"]:
+        return
+    for seat, deck in enumerate(stored.get("decks") or []):
+        correction = deck.get("correction")
+        if not correction or seat >= len(fresh["decks"]):
+            continue
+        draftmancer_edit = draftmancer_edits[seat] if seat < len(draftmancer_edits) else None
+        if draftmancer_edit is None or datetime.fromisoformat(correction["at"]) > draftmancer_edit:
+            fresh["decks"][seat] = deck
+
+
 def can_edit_deck(session: Session, event_id: str, seat: int, discord_id: str, staff: bool) -> bool:
     return staff or seat in owned_seats(session, event_id, discord_id)
 

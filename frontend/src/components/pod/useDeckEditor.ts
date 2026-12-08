@@ -59,9 +59,9 @@ export function useDeckEditor(
   }
 
   const track = (mainPositions: number[]) => {
+    const inMain = new Set(mainPositions);
     const main = mainPositions.map((position) => deck.ids[position]);
-    const inMain = new Set(main);
-    const split = { main, side: deck.ids.filter((id) => !inMain.has(id)) };
+    const split = { main, side: deck.ids.filter((_, position) => !inMain.has(position)) };
     const diff = mainChanges(artifact, stored.main, split.main);
     if (diff.added.length === 0 && diff.removed.length === 0) {
       setPending(null);
@@ -102,9 +102,24 @@ const NO_CHANGES: DeckChanges = { added: [], removed: [] };
 
 const mainChanges = (artifact: PodDraftArtifact, before: number[], after: number[]): DeckChanges => {
   const nameOf = (id: number) => artifact.cards[id]?.n ?? "";
-  const was = new Set(before);
-  const is = new Set(after);
-  const added = after.filter((id) => !was.has(id)).map(nameOf);
-  const removed = before.filter((id) => !is.has(id)).map(nameOf);
+  const added = copiesBeyond(after, before).map(nameOf);
+  const removed = copiesBeyond(before, after).map(nameOf);
   return { added: added.sort(), removed: removed.sort() };
+};
+
+const copiesBeyond = (cards: number[], baseline: number[]): number[] => {
+  const unmatched = new Map<number, number>();
+  for (const id of baseline) {
+    unmatched.set(id, (unmatched.get(id) ?? 0) + 1);
+  }
+  const extra: number[] = [];
+  for (const id of cards) {
+    const left = unmatched.get(id) ?? 0;
+    if (left > 0) {
+      unmatched.set(id, left - 1);
+    } else {
+      extra.push(id);
+    }
+  }
+  return extra;
 };

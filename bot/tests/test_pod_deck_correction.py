@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from bot.commands.test_group import HALL_OF_FAME
 from bot.models import Player, PodDraftEvent, PodDraftParticipant
-from bot.services.pod_deck_correction import save_deck_edit
+from bot.services.pod_deck_correction import keep_newer_site_corrections, save_deck_edit
 
 
 def test_organizer_edit_persists_and_keeps_the_original_split(session):
@@ -38,6 +38,19 @@ def test_a_player_edits_only_their_own_seat(session):
 
     assert own == swap
     assert other == ("forbidden", 403)
+
+
+def test_a_round_save_keeps_a_site_edit_unless_draftmancer_changed_the_deck_after_it():
+    corrected = {"main": [0, 1, 3], "side": [2], "correction": {"source": "player", "at": "2026-12-08T02:40:00+00:00"}}
+    stored = {"sid": "s1", "seats": ["Finkel", "LSV"], "decks": [corrected, dict(corrected)]}
+    fresh = {"sid": "s1", "seats": ["Finkel", "LSV"], "decks": [{"main": [0, 1, 2], "side": [3]}] * 2}
+    before_site_edit = datetime(2026, 12, 8, 2, 30, tzinfo=timezone.utc)
+    after_site_edit = datetime(2026, 12, 8, 2, 50, tzinfo=timezone.utc)
+
+    keep_newer_site_corrections(stored, fresh, [before_site_edit, after_site_edit])
+
+    assert fresh["decks"][0]["main"] == [0, 1, 3]
+    assert fresh["decks"][1] == {"main": [0, 1, 2], "side": [3]}
 
 
 def _seat_player(session, event_id: str, seat: int, discord_id: str) -> None:

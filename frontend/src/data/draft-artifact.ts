@@ -105,11 +105,14 @@ export function resolveDeckSplit(artifact: PodDraftArtifact, split: DeckSplit): 
 
 export function deckPool(artifact: PodDraftArtifact, split: DeckSplit): { pool: DeckPool; ids: number[] } {
   const deckSet = dominantSet(artifact, split.main);
-  const ids = [...split.main, ...split.side].sort((a, b) => a - b);
-  const inMain = new Set(split.main);
+  const copies = [
+    ...split.main.map((id) => ({ id, inMain: true })),
+    ...split.side.map((id) => ({ id, inMain: false })),
+  ].sort((a, b) => a.id - b.id);
+  const ids = copies.map((copy) => copy.id);
   const main: number[] = [];
-  for (const [position, id] of ids.entries()) {
-    if (inMain.has(id)) {
+  for (const [position, copy] of copies.entries()) {
+    if (copy.inMain) {
       main.push(position);
     }
   }

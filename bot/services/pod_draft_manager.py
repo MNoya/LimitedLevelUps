@@ -48,6 +48,7 @@ from bot.discord_helpers import NBSP, extract_avatar_hash, run_detached
 from bot.models import PodDraftEvent, PodDraftParticipant
 from bot.scripts.draftmancer_log import build_compact
 from bot.services.pod_card_extract import tracks_card_data, rebuild_pod_card_facts
+from bot.services.pod_deck_correction import keep_newer_site_corrections
 from bot.services import bot_log as bot_log_mod
 from bot.services import championship
 from bot.services.lobby_embed import (
@@ -415,6 +416,7 @@ class PodDraftManager:
         self.ready_check_overdue = False
         self.initiated_by: str | None = None
         self.draft_logs: dict[str, dict] = {}
+        self.decklist_edited_at: dict[str, datetime] = {}
         self.current_round = 0
         self.finalized = False
         self.tournament_roster: list[str] = []  # draftmancer userNames, set on endDraft
@@ -2188,6 +2190,7 @@ class PodDraftManager:
             log.info(f"[DECK] share_decklist.unmatched event={self.event_id} user={user_id} known_seats={known}")
             return
         seat["decklist"] = decklist
+        self.decklist_edited_at[user_id] = datetime.now(timezone.utc)
         main = decklist.get("main") or []
         side = decklist.get("side") or []
         log.info(
@@ -2211,7 +2214,6 @@ class PodDraftManager:
     def _persist_draft_log_gz(self, log_payload: dict) -> None:
         try:
             compact = build_compact(log_payload)
-            blob = gzip.compress(json.dumps(compact, separators=(",", ":")).encode("utf-8"))
         except Exception:
             log.warning(f"[DRAFT] persist.compact_error event={self.event_id}", exc_info=True)
             asyncio.run_coroutine_threadsafe(
@@ -2231,6 +2233,8 @@ class PodDraftManager:
                 if event is None:
                     log.warning(f"[DRAFT] persist.event_missing event={self.event_id}")
                     return
+                keep_newer_site_corrections(event.draft_log, compact, self._decklist_edit_times(log_payload))
+                blob = gzip.compress(json.dumps(compact, separators=(",", ":")).encode("utf-8"))
                 event.draft_log_gz = blob
                 event.draft_log = compact
                 apply_seat_indexes(session, self.event_id, compact.get("seats") or [])
@@ -2248,6 +2252,9 @@ class PodDraftManager:
                 ),
                 self.bot.loop,
             )
+
+    def _decklist_edit_times(self, log_payload: dict) -> list[datetime | None]:
+        return [self.decklist_edited_at.get(user_id) for user_id in log_payload["users"]]
 
     async def _fetch_thread(self):
         try:
@@ -2645,6 +2652,7 @@ class PodDraftManager:
             return "Could not stop the draft, see logs"
         await asyncio.sleep(_RESTART_SETTLE_S)
         self.draft_logs = {}
+        self.decklist_edited_at = {}
         self._arm_idle_timer()
         await self._mark_socket_status("connected")
         notify_card_phase(self.bot, self.event_id)
