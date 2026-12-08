@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
@@ -49,6 +50,7 @@ from bot.sets import (
     cube_variant,
     cube_variant_for_board,
     is_cube_board_code,
+    is_known_set,
     is_mtgo_flashback_code,
     seasoned_cube_variant,
     set_name_for,
@@ -1518,13 +1520,6 @@ async def _send_personal_followup(
 
 
 class LeaderboardView(discord.ui.View):
-    """Persistent view for leaderboard messages — buttons keep working across bot restarts.
-
-    The Join button calls back into the Signup cog so it behaves identically to the
-    /join slash command (DM-flow signup, reactivation, already-signed-up handling).
-    The Stats button is a URL link handled client-side by Discord.
-    """
-
     def __init__(
         self,
         filter_type: str | None = None,
@@ -1533,6 +1528,7 @@ class LeaderboardView(discord.ui.View):
         include_filter: bool = True,
     ) -> None:
         super().__init__(timeout=None)
+        self.add_item(LeaderboardJoinButton(set_code))
         if include_filter:
             self.add_item(_FilterButton())
         stats_url = board_site_url(set_code, filter_type, filter_value)
@@ -1543,10 +1539,23 @@ class LeaderboardView(discord.ui.View):
             emoji=emojis.get_emoji("llu"),
         ))
 
-    @discord.ui.button(label="Join", style=discord.ButtonStyle.success, custom_id="leaderboard:join")
-    async def join_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        # Already signed-up users clicking Join are usually misclicks or curious
-        # — show their personal stats instead of starting the signup flow
+
+class LeaderboardJoinButton(
+    discord.ui.DynamicItem[discord.ui.Button], template=r"leaderboard:join(?::(?P<set_code>[A-Z0-9]+))?",
+):
+    def __init__(self, set_code: str | None = None) -> None:
+        stats_set_code = set_code.upper() if set_code and is_known_set(set_code) else None
+        custom_id = f"leaderboard:join:{stats_set_code}" if stats_set_code else "leaderboard:join"
+        super().__init__(discord.ui.Button(label="Join", style=discord.ButtonStyle.success, custom_id=custom_id))
+        self.stats_set_code = stats_set_code
+
+    @classmethod
+    async def from_custom_id(
+        cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match,
+    ) -> LeaderboardJoinButton:
+        return cls(match["set_code"])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
         user_id = str(interaction.user.id)
         with SessionLocal() as session:
             existing = session.execute(
@@ -1558,7 +1567,7 @@ class LeaderboardView(discord.ui.View):
         if existing is not None:
             stats_cog = interaction.client.get_cog("Stats")
             if stats_cog is not None:
-                await stats_cog.stats.callback(stats_cog, interaction)
+                await stats_cog.stats.callback(stats_cog, interaction, set=self.stats_set_code)
                 return
 
         signup_cog = interaction.client.get_cog("Signup")

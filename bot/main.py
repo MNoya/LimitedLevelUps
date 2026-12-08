@@ -30,6 +30,7 @@ from bot.commands.link_17lands import setup as setup_link_17lands
 from bot.commands.messages import MSG_TOKEN_INVALIDATED
 from bot.commands.leaderboard_visibility import setup as setup_leaderboard_visibility
 from bot.commands.leaderboard import (
+    LeaderboardJoinButton,
     LeaderboardView,
     setup as setup_leaderboard,
 )
@@ -388,9 +389,8 @@ def build_bot(guild_id: int) -> commands.Bot:
         _log_startup_summary()
         bot.tree.copy_global_to(guild=guild)
 
-        # Register the persistent leaderboard view so Join buttons on previously-posted
-        # messages keep dispatching after a bot restart
         bot.add_view(LeaderboardView())
+        bot.add_dynamic_items(LeaderboardJoinButton)
         bot.add_view(LobbyReadyButtonView(show_force_start=True))
         bot.add_view(ReadyCheckAnswerView())
         bot.add_view(RolesView())
