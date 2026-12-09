@@ -135,6 +135,9 @@ const resolvePageTitle = (
     if (rest[0] === "about") {
       return "About";
     }
+    if (rest[0] === "scoring-lab") {
+      return "Scoring Lab";
+    }
     if (rest[0] === "player" && rest[1]) {
       return playerName ?? titleCaseSlug(rest[1], setCodes);
     }

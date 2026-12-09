@@ -63,6 +63,7 @@ import type { PodCardDeckRow, PodDeckCardRow } from "./podCardDecks";
 import { leaderboardSosFixture } from "./fixtures/leaderboard-sos";
 import { selfReportedTrophiesSosFixture } from "./fixtures/self-reported-sos";
 import { mergeSelfReportedTrophies } from "./selfReported";
+import type { ScoringLabPlayer } from "./scoringLab";
 import { MTGO_TROPHY_FIXTURE } from "./fixtures/mtgo-trophies";
 import { archetypeSosWrFixture } from "./fixtures/archetype-sos-wr";
 import { chonceDraftEvents, chonceFormatBreakdown } from "./fixtures/player-chonce";
@@ -185,6 +186,26 @@ export const fetchColorsSummary = (setCode: string): Promise<ColorsSummary[]> =>
 // Fixtures only have full per-format breakdowns for the 5 players we curated.
 // For everyone else we approximate using synthBreakdown so the table still
 // has 30+ rows to render in dev. Real prod uses the actual breakdown view.
+export const fetchScoringLabPlayers = (setCode: string): Promise<ScoringLabPlayer[]> => {
+  if (setCode !== "SOS") return wait([]);
+  return wait(
+    leaderboardSosFixture.map((player) => ({
+      slug: player.slug,
+      displayName: player.displayName,
+      avatarUrl: player.avatarUrl,
+      groups: (REAL_BREAKDOWNS[player.slug] ?? synthBreakdown(player)).map((f) => ({
+        label: f.formatLabel,
+        events: f.events,
+        wins: f.wins,
+        losses: f.losses,
+        trophies: f.trophies,
+        weightedTrophies: f.weightedTrophies,
+      })),
+      podPoints: 0,
+    })),
+  );
+};
+
 export const fetchFormatLeaderboard = (setCode: string, format: string): Promise<LeaderboardRow[]> => {
   if (setCode !== "SOS") return wait([]);
 

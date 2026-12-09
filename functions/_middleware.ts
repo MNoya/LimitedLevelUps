@@ -461,6 +461,7 @@ const matchesAppRoute = (segments: string[]): boolean => {
     "/community",
     "/leaderboard",
     "/leaderboard/about",
+    "/leaderboard/scoring-lab",
     "/leaderboard/:setCode",
     "/player/:slug",
     "/player/:slug/:setCode",
@@ -521,12 +522,18 @@ const playerRoute = async (rawSlug: string, rawSetCode: string | undefined): Pro
   return resolved(playerMeta(name, slug), canonicalPath, player.status === "missing");
 };
 
+const LEADERBOARD_SUBPAGES: Record<string, RouteMeta> = {
+  about: page("About", "Learn how the community leaderboard works"),
+  "scoring-lab": page("Scoring Lab", "Compare proposed Leaderboard scoring changes on live data"),
+};
+
 const leaderboardRoute = async (rawCode: string | undefined): Promise<RouteResolution> => {
   if (rawCode === undefined) {
     return resolved(page("Leaderboard", LEADERBOARD_DESCRIPTION), "/leaderboard");
   }
-  if (rawCode.toLowerCase() === "about") {
-    return resolved(page("About", "Learn how the community leaderboard works"), "/leaderboard/about");
+  const subpage = LEADERBOARD_SUBPAGES[rawCode.toLowerCase()];
+  if (subpage) {
+    return resolved(subpage, `/leaderboard/${rawCode.toLowerCase()}`);
   }
   const setCode = rawCode.toUpperCase();
   const sets = await fetchSets();

@@ -1,6 +1,7 @@
 import type { LeaderboardRow } from "../types/leaderboard";
 import { podPoints, scoreFromGroups, type GroupTotals } from "./scoring";
 import { mergeSelfReportedTrophies, type SelfReportedTrophyTally } from "./selfReported";
+import type { ScoringLabPlayer } from "./scoringLab";
 
 type ViewRow = Record<string, unknown>;
 
@@ -37,22 +38,7 @@ export const BOARD_SOURCES: Record<keyof BoardSources, BoardSource> = {
 };
 
 export function buildLeaderboard(setCode: string, sources: BoardSources): LeaderboardRow[] {
-  // 17lands score: group every breakdown row per slug, then aggregate (confidence is aggregate)
-  const groupsBySlug = new Map<string, GroupTotals[]>();
-  for (const raw of sources.breakdown) {
-    const r = raw as Record<string, unknown>;
-    const slug = r.slug as string;
-    const list = groupsBySlug.get(slug) ?? [];
-    list.push({
-      label: r.format_label as string,
-      events: (r.events as number) ?? 0,
-      wins: (r.wins as number) ?? 0,
-      losses: (r.losses as number) ?? 0,
-      trophies: (r.trophies as number) ?? 0,
-      weightedTrophies: r.weighted_trophies as number | undefined,
-    });
-    groupsBySlug.set(slug, list);
-  }
+  const groupsBySlug = groupBreakdownBySlug(sources.breakdown);
 
   const bySlug = new Map<string, LeaderboardRow>();
   for (const raw of sources.leaderboard) {
@@ -130,3 +116,61 @@ export function buildLeaderboard(setCode: string, sources: BoardSources): Leader
 
   return mergeSelfReportedTrophies([...bySlug.values()], [...tallyBySlug.values()], setCode);
 }
+
+export const buildScoringLabPlayers = (sources: Omit<BoardSources, "selfReported">): ScoringLabPlayer[] => {
+  const groupsBySlug = groupBreakdownBySlug(sources.breakdown);
+  const bySlug = new Map<string, ScoringLabPlayer>();
+  for (const raw of sources.leaderboard) {
+    const r = raw as Record<string, unknown>;
+    const slug = r.slug as string;
+    bySlug.set(slug, {
+      slug,
+      displayName: r.display_name as string,
+      avatarUrl: (r.avatar_url ?? null) as string | null,
+      groups: groupsBySlug.get(slug) ?? [],
+      podPoints: 0,
+    });
+  }
+  for (const raw of sources.pod) {
+    const r = raw as Record<string, unknown>;
+    if (r.leaderboard_opt_in === false) continue;
+    const bonus = podPoints(
+      (r.trophies as number) ?? 0,
+      (r.two_win_finishes as number) ?? 0,
+      (r.one_win_finishes as number) ?? 0,
+    );
+    const slug = r.slug as string;
+    const existing = bySlug.get(slug);
+    if (existing) {
+      existing.podPoints = bonus;
+    } else if (bonus > 0) {
+      bySlug.set(slug, {
+        slug,
+        displayName: (r.display_name as string) ?? slug,
+        avatarUrl: (r.avatar_url ?? null) as string | null,
+        groups: [],
+        podPoints: bonus,
+      });
+    }
+  }
+  return [...bySlug.values()];
+};
+
+const groupBreakdownBySlug = (breakdown: ViewRow[]): Map<string, GroupTotals[]> => {
+  const groupsBySlug = new Map<string, GroupTotals[]>();
+  for (const raw of breakdown) {
+    const r = raw as Record<string, unknown>;
+    const slug = r.slug as string;
+    const list = groupsBySlug.get(slug) ?? [];
+    list.push({
+      label: r.format_label as string,
+      events: (r.events as number) ?? 0,
+      wins: (r.wins as number) ?? 0,
+      losses: (r.losses as number) ?? 0,
+      trophies: (r.trophies as number) ?? 0,
+      weightedTrophies: r.weighted_trophies as number | undefined,
+    });
+    groupsBySlug.set(slug, list);
+  }
+  return groupsBySlug;
+};

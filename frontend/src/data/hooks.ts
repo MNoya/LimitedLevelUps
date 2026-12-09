@@ -33,6 +33,7 @@ import {
   fetchFormatLeaderboard,
   fetchFormatRecentTrophies,
   fetchLeaderboard,
+  fetchScoringLabPlayers,
   fetchWrappedStandings,
   fetchTrophyLeaderboard,
   fetchOtherColorsLeaderboard,
@@ -315,6 +316,14 @@ export function useLeaderboard(setCode: string | undefined) {
     staleTime: THIRTY_MINUTES,
   });
 }
+
+export const useScoringLabPlayers = (setCode: string | undefined) =>
+  useQuery({
+    queryKey: ["scoring-lab", setCode],
+    queryFn: () => fetchScoringLabPlayers(setCode!),
+    enabled: !!setCode,
+    staleTime: THIRTY_MINUTES,
+  });
 
 export function useWrappedStandings(slug: string, year: number, setCodes: string[], enabled: boolean) {
   return useQuery({

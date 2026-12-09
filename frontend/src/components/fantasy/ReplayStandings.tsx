@@ -1,7 +1,7 @@
 import { useMemo, type MouseEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { RankMovement } from "../RankMovement";
 import { CountryFlag, PlayerPortrait, formatRecord, fullName, slotFor, type FieldPlayer, type SlotKey } from "./fantasyField";
 import { standingsAfter, standingsRound, type StandingsRow, type StandingsSource } from "./fantasyReplay";
 
@@ -200,7 +200,7 @@ function StandingsLine({
   const content = (
     <>
       <span className="text-right font-num font-semibold text-text">{rank}</span>
-      <Movement movement={movement} />
+      <RankMovement movement={movement} />
       <span className="flex items-center gap-2.5 min-w-0">
         <span className="w-7 h-7 shrink-0 overflow-hidden bg-surface2">
           <PlayerPortrait player={player} initialsSize={11} />
@@ -263,19 +263,6 @@ function TeamTag({ team }: { team: TeamSlot }) {
 
 function teamRowStyle(accent: string) {
   return { boxShadow: `inset 3px 0 0 ${accent}`, backgroundColor: `${accent}14` };
-}
-
-function Movement({ movement }: { movement: number | null }) {
-  if (!movement) {
-    return <span />;
-  }
-  const up = movement > 0;
-  return (
-    <span className={cn("flex items-center gap-0.5 font-num text-[12px]", up ? "text-green" : "text-red")}>
-      {up ? <ArrowUp size={12} /> : <ArrowDown size={12} />}
-      {Math.abs(movement)}
-    </span>
-  );
 }
 
 function roundHref(searchParams: URLSearchParams, round: number): string {

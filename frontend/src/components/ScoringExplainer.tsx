@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { FormulaBox, FormulaOp, FormulaSum, FormulaTerm } from "./ScoringFormula";
 
 // The leaderboard scoring breakdown — formula, per-queue weights, and pod
 // points. Shared by the scoring modal (opened from the POINTS header) and the
@@ -17,28 +18,18 @@ export function ScoringExplainer() {
 function Scoring() {
   return (
     <div className="flex flex-col gap-5 md:gap-6">
-      <div className="bg-surface border border-border2 px-2.5 py-4 md:px-6 md:py-5 font-mono tracking-tight">
-        <div
-          className="flex flex-nowrap items-center justify-center md:justify-start whitespace-nowrap"
-          style={{ fontSize: "clamp(9px, 2.8vw, 17px)" }}
-        >
-          <span className="relative inline-block mr-[0.4em] align-middle">
-            <span className="relative -top-[0.1em] text-text text-[2em] leading-none">Σ</span>
-            <span className="absolute left-1/2 -translate-x-1/2 top-full -mt-[0.1em] text-green text-[0.6em] tracking-normal leading-none">
-              queues
-            </span>
-          </span>
-          <span className="text-text">Trophies</span>
-          <span className="text-green mx-[0.35em]">×</span>
-          <span className="text-text">Weight</span>
-          <span className="text-green mx-[0.35em]">×</span>
-          <span className="text-text">Trophy Rate</span>
-          <span className="text-green mx-[0.35em]">×</span>
-          <span className="text-text">Confidence</span>
-          <span className="text-green mx-[0.35em] text-[1.3em] align-middle">+</span>
-          <span className="text-text">Pod</span>
-        </div>
-      </div>
+      <FormulaBox>
+        <FormulaSum over="queues" />
+        <FormulaTerm>Trophies</FormulaTerm>
+        <FormulaOp>×</FormulaOp>
+        <FormulaTerm>Weight</FormulaTerm>
+        <FormulaOp>×</FormulaOp>
+        <FormulaTerm>Trophy Rate</FormulaTerm>
+        <FormulaOp>×</FormulaOp>
+        <FormulaTerm>Confidence</FormulaTerm>
+        <FormulaOp large>+</FormulaOp>
+        <FormulaTerm>Pod</FormulaTerm>
+      </FormulaBox>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12">
         <div className="flex flex-col gap-2 text-[13px] md:text-[14px] text-muted leading-[1.6]">

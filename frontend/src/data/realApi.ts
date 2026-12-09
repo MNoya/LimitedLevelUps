@@ -32,7 +32,8 @@ import {
   type GroupTotals,
   type ScoringStatRow,
 } from "./scoring";
-import { buildLeaderboard, BOARD_SOURCES, type BoardSource } from "./leaderboardBuild";
+import { buildLeaderboard, buildScoringLabPlayers, BOARD_SOURCES, type BoardSource } from "./leaderboardBuild";
+import type { ScoringLabPlayer } from "./scoringLab";
 import { boardTotals, standingsOf, type WrappedStandings } from "./wrapped";
 import { aggregatePodStandings } from "./podSeasons";
 import { podBoardWindowFor, type PodBoardWindow } from "./podFormats";
@@ -396,25 +397,35 @@ export async function fetchLeaderboard(setCode: string): Promise<LeaderboardRow[
   if (isCubeSeasonCode(setCode)) return fetchCubeSeasonLeaderboard(setCode);
   const podWindow = podBoardWindowFor(setCode);
   if (podWindow) return fetchPodBoardLeaderboard(setCode, podWindow);
-  const boardRows = ({ view, columns, order }: BoardSource) =>
-    pagedRows<Record<string, unknown>>((from, to) => {
-      let query = client().from(view).select(columns).eq("set_code", setCode);
-      for (const column of order) {
-        query = query.order(column);
-      }
-      return query.range(from, to) as unknown as PromiseLike<{
-        data: Record<string, unknown>[] | null;
-        error: unknown;
-      }>;
-    });
   const [leaderboard, breakdown, pod, selfReported] = await Promise.all([
-    boardRows(BOARD_SOURCES.leaderboard),
-    boardRows(BOARD_SOURCES.breakdown),
-    boardRows(BOARD_SOURCES.pod),
-    boardRows(BOARD_SOURCES.selfReported),
+    boardSourceRows(setCode, BOARD_SOURCES.leaderboard),
+    boardSourceRows(setCode, BOARD_SOURCES.breakdown),
+    boardSourceRows(setCode, BOARD_SOURCES.pod),
+    boardSourceRows(setCode, BOARD_SOURCES.selfReported),
   ]);
   return buildLeaderboard(setCode, { leaderboard, breakdown, pod, selfReported });
 }
+
+export const fetchScoringLabPlayers = async (setCode: string): Promise<ScoringLabPlayer[]> => {
+  const [leaderboard, breakdown, pod] = await Promise.all([
+    boardSourceRows(setCode, BOARD_SOURCES.leaderboard),
+    boardSourceRows(setCode, BOARD_SOURCES.breakdown),
+    boardSourceRows(setCode, BOARD_SOURCES.pod),
+  ]);
+  return buildScoringLabPlayers({ leaderboard, breakdown, pod });
+};
+
+const boardSourceRows = (setCode: string, { view, columns, order }: BoardSource) =>
+  pagedRows<Record<string, unknown>>((from, to) => {
+    let query = client().from(view).select(columns).eq("set_code", setCode);
+    for (const column of order) {
+      query = query.order(column);
+    }
+    return query.range(from, to) as unknown as PromiseLike<{
+      data: Record<string, unknown>[] | null;
+      error: unknown;
+    }>;
+  });
 
 // MTGO flashback board: self-reported results aggregated per player. These sets have no scored
 // data, so the standing is the trophy tally; non-trophy decks are carried but don't lift the rank.

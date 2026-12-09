@@ -26,6 +26,7 @@ export const fetchLeaderboard = impl.fetchLeaderboard;
 export const fetchWrappedStandings = impl.fetchWrappedStandings;
 export const fetchTrophyLeaderboard = impl.fetchTrophyLeaderboard;
 export const fetchFormatLeaderboard = impl.fetchFormatLeaderboard;
+export const fetchScoringLabPlayers = impl.fetchScoringLabPlayers;
 export const fetchColorsLeaderboard = impl.fetchColorsLeaderboard;
 export const fetchOtherColorsLeaderboard = impl.fetchOtherColorsLeaderboard;
 export const fetchColorsSummary = impl.fetchColorsSummary;
