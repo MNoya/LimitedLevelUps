@@ -128,28 +128,19 @@ const scoreOverall = (
     }
     return combinedScore(player.groups, (g) => winrateTerm(g, variant), "shared");
   };
-  let todayTotal = 0;
-  let proposedTotal = 0;
-  const raw = players.map((player) => {
-    const today17lands = aggregate(player.groups).total;
-    const proposed17lands = proposedOf(player);
-    todayTotal += today17lands;
-    proposedTotal += proposed17lands;
-    return { player, today17lands, proposed17lands };
-  });
-  const scale = proposedTotal > 0 ? todayTotal / proposedTotal : 1;
   const scored: ScoredPlayer[] = [];
-  for (const { player, today17lands, proposed17lands } of raw) {
+  for (const player of players) {
     const today = roundCents(scoreFromGroups(player.groups) + player.podPoints);
     if (today <= 0) {
       continue;
     }
+    const proposed17lands = proposedOf(player);
     scored.push({
       player,
       today,
-      proposed: proposal === "today" ? today : scale * proposed17lands + player.podPoints,
-      today17lands,
-      proposed17lands: scale * proposed17lands,
+      proposed: proposal === "today" ? today : proposed17lands + player.podPoints,
+      today17lands: aggregate(player.groups).total,
+      proposed17lands,
     });
   }
   return scored;
@@ -175,14 +166,7 @@ const scoreFormat = (
         : weightedTrophies(group) * def.points * winrateTerm(group, variant) * confidenceFactor(group.trophies);
     scored.push({ player, today, proposed, today17lands: today, proposed17lands: proposed });
   }
-  let todayTotal = 0;
-  let proposedTotal = 0;
-  for (const s of scored) {
-    todayTotal += s.today;
-    proposedTotal += s.proposed;
-  }
-  const scale = proposal === "today" || proposedTotal === 0 ? 1 : todayTotal / proposedTotal;
-  return scored.map((s) => ({ ...s, proposed: s.proposed * scale, proposed17lands: s.proposed * scale }));
+  return scored;
 };
 
 const combinedScore = (

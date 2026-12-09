@@ -207,8 +207,7 @@ interface ProposalCopy {
 const INTRO =
   "Proposed scoring changes for the Leaderboard, scored on the same live data. Each one shows who would move against today's board.";
 
-const METHOD_NOTE =
-  "Each proposal is scaled so the board's total 17lands points match today's, and Pod points stay as they are.";
+const METHOD_NOTE = "Points are shown as each proposal would score them, and Pod points stay as they are.";
 
 const PROPOSAL_COPY: Record<ScoringLabProposal, ProposalCopy> = {
   today: {
