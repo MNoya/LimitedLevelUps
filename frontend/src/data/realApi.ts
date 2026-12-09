@@ -593,12 +593,8 @@ export async function fetchFormatLeaderboard(setCode: string, format: string): P
   if (format === "Direct") return fetchDirectLeaderboard(setCode);
   if (isCubeSeasonCode(setCode)) return fetchCubeSeasonFormatLeaderboard(setCode, format);
   const labels = FORMAT_LABEL_GROUPS[format] ?? [format];
-  const labelSet = new Set(labels);
-  // Fetch the whole breakdown (not just the filtered labels): a format's points must carry the
-  // player-wide confidence factor over all their trophies, matching the profile and the overall
-  // board. Scoring only the filtered groups would shrink confidence to that format alone.
   const [breakdown, leaderboard] = await Promise.all([
-    client().from("public_player_format_breakdown").select("*").eq("set_code", setCode),
+    client().from("public_player_format_breakdown").select("*").eq("set_code", setCode).in("format_label", labels),
     client()
       .from("public_leaderboard")
       .select("slug, display_name, avatar_url, last_calculated_at")
@@ -634,7 +630,6 @@ export async function fetchFormatLeaderboard(setCode: string, format: string): P
     });
     groupsBySlug.set(slug, list);
 
-    if (!labelSet.has(label)) continue;
     const t = totalsBySlug.get(slug) ?? { trophies: 0, events: 0, wins: 0, losses: 0 };
     t.trophies += trophies;
     t.events += events;
@@ -646,18 +641,13 @@ export async function fetchFormatLeaderboard(setCode: string, format: string): P
   const rows: LeaderboardRow[] = [];
   for (const [slug, t] of totalsBySlug) {
     const inf = info.get(slug)!;
-    const contributions = aggregate(groupsBySlug.get(slug) ?? []).contributionByLabel;
-    let score = 0;
-    for (const label of labels) {
-      score += contributions.get(label) ?? 0;
-    }
     rows.push({
       setCode,
       slug,
       displayName: inf.display_name as string,
       avatarUrl: (inf.avatar_url ?? null) as string | null,
       rank: 0,
-      score: Math.round(score * 100) / 100,
+      score: scoreFromGroups(groupsBySlug.get(slug) ?? []),
       trophies: t.trophies,
       events: t.events,
       wins: t.wins,
