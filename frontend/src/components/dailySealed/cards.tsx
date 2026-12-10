@@ -18,7 +18,7 @@ export const stackReveal = (width: number, rated: boolean) =>
   Math.round(width * (REVEAL_RATIO + (rated ? RATING_ROW_RATIO : 0)));
 const LONG_PRESS_MS = 450;
 
-type RatingFor = (card: PoolCard) => number | null;
+type RatingFor = (entry: PoolEntry) => number | null;
 
 export interface CardActions {
   onPick: (entry: PoolEntry) => void;
@@ -26,9 +26,9 @@ export interface CardActions {
   onAddBasic?: (entry: PoolEntry) => void;
   onPreview: (entry: PoolEntry) => void;
   ratingFor?: RatingFor;
-  ratingText?: (card: PoolCard) => string;
-  dimmed?: (card: PoolCard) => boolean;
-  marked?: (card: PoolCard) => boolean;
+  ratingText?: (entry: PoolEntry) => string;
+  dimmed?: (entry: PoolEntry) => boolean;
+  marked?: (entry: PoolEntry) => boolean;
 }
 
 export const NO_CARD_ACTIONS: CardActions = { onPick: () => undefined, onPreview: () => undefined };
@@ -74,7 +74,7 @@ const ColumnHeader = ({ group, setCode }: { group: CardGroup; setCode: string })
 
 export const CardStack = ({ entries, width, actions }: { entries: PoolEntry[]; width: number; actions: CardActions }) => {
   const cardHeight = Math.round(width * CARD_RATIO);
-  const strips = entries.map((entry) => stackReveal(width, (actions.ratingFor?.(entry.card) ?? null) !== null));
+  const strips = entries.map((entry) => stackReveal(width, (actions.ratingFor?.(entry) ?? null) !== null));
   const tops = strips.map((_, i) => strips.slice(0, i).reduce((total, strip) => total + strip, 0));
   const height = entries.length === 0 ? stackReveal(width, false) * 2 : tops[tops.length - 1] + cardHeight;
   return (
@@ -109,7 +109,7 @@ const StackedCard = ({
   height: number;
   actions: CardActions;
 }) => {
-  const rating = actions.ratingFor?.(entry.card) ?? null;
+  const rating = actions.ratingFor?.(entry) ?? null;
   return (
     <div
       className="group absolute left-0 cursor-pointer hover:z-30"
@@ -122,9 +122,9 @@ const StackedCard = ({
     >
       <CardFace card={entry.card} style={{ height }} className={stackedCardShadow(width)} />
       {entry.copies !== undefined && <CopiesBadge copies={entry.copies} cardWidth={width} />}
-      {rating !== null && <RatingBadge value={rating} cardWidth={width} text={actions.ratingText?.(entry.card)} />}
-      {actions.dimmed?.(entry.card) && <DimmedVeil />}
-      {actions.marked?.(entry.card) && <MarkedFrame />}
+      {rating !== null && <RatingBadge value={rating} cardWidth={width} text={actions.ratingText?.(entry)} />}
+      {actions.dimmed?.(entry) && <DimmedVeil />}
+      {actions.marked?.(entry) && <MarkedFrame />}
       {actions.onHide && (
         <button
           type="button"
@@ -200,7 +200,7 @@ export const MarkedFrame = () => <span className={cn("pointer-events-none absolu
 export const CardGrid = ({ entries, actions }: { entries: PoolEntry[]; actions: CardActions }) => (
   <div className="grid grid-cols-3 gap-1.5">
     {entries.map((entry) => {
-      const rating = actions.ratingFor?.(entry.card) ?? null;
+      const rating = actions.ratingFor?.(entry) ?? null;
       return (
         <button
           key={entry.index}
@@ -213,9 +213,9 @@ export const CardGrid = ({ entries, actions }: { entries: PoolEntry[]; actions: 
           }}
         >
           <CardFace card={entry.card} className="aspect-[488/680]" />
-          {actions.dimmed?.(entry.card) && <DimmedVeil />}
-          {actions.marked?.(entry.card) && <MarkedFrame />}
-          {rating !== null && <RatingBadge value={rating} text={actions.ratingText?.(entry.card)} />}
+          {actions.dimmed?.(entry) && <DimmedVeil />}
+          {actions.marked?.(entry) && <MarkedFrame />}
+          {rating !== null && <RatingBadge value={rating} text={actions.ratingText?.(entry)} />}
         </button>
       );
     })}
@@ -233,7 +233,7 @@ export const StripList = ({ entries, actions }: { entries: PoolEntry[]; actions:
 const StripButton = ({ entry, actions }: { entry: PoolEntry; actions: CardActions }) => {
   const pressTimer = useRef<number | null>(null);
   const pressed = useRef(false);
-  const rating = actions.ratingFor?.(entry.card) ?? null;
+  const rating = actions.ratingFor?.(entry) ?? null;
   const cancel = () => {
     if (pressTimer.current !== null) {
       window.clearTimeout(pressTimer.current);
@@ -243,7 +243,7 @@ const StripButton = ({ entry, actions }: { entry: PoolEntry; actions: CardAction
   return (
     <button
       type="button"
-      className={cn("relative block select-none [-webkit-touch-callout:none]", actions.dimmed?.(entry.card) && "opacity-40")}
+      className={cn("relative block select-none [-webkit-touch-callout:none]", actions.dimmed?.(entry) && "opacity-40")}
       onPointerDown={() => {
         pressed.current = false;
         pressTimer.current = window.setTimeout(() => {
@@ -262,10 +262,10 @@ const StripButton = ({ entry, actions }: { entry: PoolEntry; actions: CardAction
       }}
     >
       <TitleStrip card={entry.card} />
-      {actions.marked?.(entry.card) && <span className="pointer-events-none absolute inset-0 rounded-[3.8%/40%] border-2 border-green" />}
+      {actions.marked?.(entry) && <span className="pointer-events-none absolute inset-0 rounded-[3.8%/40%] border-2 border-green" />}
       {rating !== null && (
         <span className="absolute right-[15%] top-1/2 -translate-y-1/2 rounded bg-bg/90 px-1.5 font-num text-[14px] leading-[20px] text-text">
-          {actions.ratingText?.(entry.card) ?? (rating * 100).toFixed(1)}
+          {actions.ratingText?.(entry) ?? (rating * 100).toFixed(1)}
         </span>
       )}
     </button>

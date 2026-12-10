@@ -24,6 +24,8 @@ import {
   cardRates,
   colorSplashRows,
   comparisonWithPeers,
+  copiesRun,
+  copyRanks,
   EVENT_NAMES,
   isSplit,
   mostContested,
@@ -90,7 +92,7 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
   const { tab, tabs, setTab } = useBreakdownTab(state);
   const cardsTab = tab === "oncolor" || tab === "overall";
   const sort = tab === "overall" && chosenSort === "rate" ? "color" : chosenSort;
-  const cardRows = useMemo(() => state.rowsFor(state.uniqueIndexes, sort), [state, sort]);
+  const cardRows = useMemo(() => state.rowsFor(state.poolIndexes, sort), [state, sort]);
   const boardRef = useRef<HTMLDivElement>(null);
   const boardWidth = useWidth(boardRef);
   const deck = state.deck;
@@ -179,7 +181,7 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
             cardsTab ? (
               <span className="flex items-center gap-3">
                 <SortChips sort={sort} withRate={tab === "oncolor"} onSort={setSort} />
-                {state.yourNames && state.markYours && <MarkLegend />}
+                {state.hasYourBuild && state.markYours && <MarkLegend />}
               </span>
             ) : (
               tab === "decks" && <DeckPicker state={state} />
@@ -196,7 +198,7 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
                   tooltip="Show noncreatures in a second row"
                 />
               )}
-              {state.yourNames && (
+              {state.hasYourBuild && (
                 <SwitchToggle
                   label="OUTLINE BUILD"
                   on={state.markYours}
@@ -325,7 +327,7 @@ export const PhoneBreakdown = ({ view, stickyTop }: { view: BuilderView; stickyT
           )}
         </div>
       )}
-      {!overview && (tab === "oncolor" || tab === "overall" || tab === "close") && state.yourNames && state.markYours && (
+      {!overview && (tab === "oncolor" || tab === "overall" || tab === "close") && state.hasYourBuild && state.markYours && (
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center">
           <span className="rounded bg-bg/90 shadow-lg backdrop-blur-sm">
             <MarkLegend />
@@ -633,40 +635,42 @@ const useBreakdown = (view: BuilderView) => {
   );
   const splashes = useMemo(() => splashCounts(pool, counted), [pool, counted]);
   const splashedBuilds = counted.filter((build) => build.colors !== build.colors.toUpperCase()).length;
-  const uniqueIndexes = useMemo(() => firstIndexPerName(pool), [pool]);
+  const poolIndexes = useMemo(() => pool.cards.map((_, index) => index), [pool]);
+  const ranks = useMemo(() => copyRanks(pool), [pool]);
   const yourBuild = view.yourBuild;
   const comparison = useMemo(
     () => (yourBuild ? comparisonWithPeers(pool, builds, { buildKey: "you", ...yourBuild }) : null),
     [pool, builds, yourBuild],
   );
-  const yourNames = useMemo(
-    () => (yourBuild ? new Set(yourBuild.main.map((index) => pool.cards[index]?.name)) : null),
-    [yourBuild, pool.cards],
-  );
-  const rateOf = (card: PoolCard) => shownRates.get(card.name) ?? NO_RATE;
+  const yourCopies = useMemo(() => (yourBuild ? copiesRun(pool, yourBuild.main) : null), [yourBuild, pool]);
+  const rateOf = (index: number) => shownRates.get(index) ?? NO_RATE;
+  const entryAt = (index: number): PoolEntry => ({ index, card: pool.cards[index] });
   const byRate = (a: number, b: number) => {
-    const left = rateOf(pool.cards[a]);
-    const right = rateOf(pool.cards[b]);
+    const left = rateOf(a);
+    const right = rateOf(b);
     return orderShare(right) - orderShare(left) || right.played - left.played || pool.cards[a].cmc - pool.cards[b].cmc;
   };
   const yourPair = yourBuild ? mainColors(yourBuild.colors) : null;
-  const marked = markYours && yourNames ? (card: PoolCard) => yourNames.has(card.name) : undefined;
+  const marked =
+    markYours && yourCopies
+      ? (entry: PoolEntry) => (yourCopies.get(entry.card.name) ?? 0) >= ranks[entry.index]
+      : undefined;
   const plainActions: CardActions = {
     onPick: view.openCard,
     onPreview: view.openCard,
-    dimmed: (card) => rateOf(card).played === 0,
+    dimmed: (entry) => rateOf(entry.index).played === 0,
     marked,
   };
   const runActions = (rows: Row[]): CardActions => {
-    const labeled = new Set<string>();
+    const labeled = new Set<number>();
     for (const row of rows) {
       for (const pile of row) {
         let previous: string | null = null;
         for (const index of pile.cards) {
-          const rate = rateOf(pool.cards[index]);
+          const rate = rateOf(index);
           const text = rate.decks === 0 ? null : rateText(rate);
           if (text !== null && text !== previous) {
-            labeled.add(pool.cards[index].name);
+            labeled.add(index);
           }
           previous = text;
         }
@@ -674,24 +678,24 @@ const useBreakdown = (view: BuilderView) => {
     }
     return {
       ...plainActions,
-      ratingFor: (card) => (labeled.has(card.name) ? rateShare(rateOf(card)) : null),
-      ratingText: (card) => rateText(rateOf(card)),
+      ratingFor: (entry) => (labeled.has(entry.index) ? rateShare(rateOf(entry.index)) : null),
+      ratingText: (entry) => rateText(rateOf(entry.index)),
     };
   };
-  const rateActions = (source: Map<string, CardRate>): CardActions => ({
+  const rateActions = (source: Map<number, CardRate>): CardActions => ({
     onPick: view.openCard,
     onPreview: view.openCard,
-    ratingFor: (card) => rateShare(source.get(card.name) ?? NO_RATE),
-    ratingText: (card) => rateText(source.get(card.name) ?? NO_RATE),
+    ratingFor: (entry) => rateShare(source.get(entry.index) ?? NO_RATE),
+    ratingText: (entry) => rateText(source.get(entry.index) ?? NO_RATE),
   });
   const splashActions: CardActions = {
     onPick: view.openCard,
     onPreview: view.openCard,
     ratingFor: () => 1,
-    ratingText: (card) => `${splashes.get(card.name) ?? 0}/${splashedBuilds}`,
+    ratingText: (entry) => `${splashes.get(entry.card.name) ?? 0}/${splashedBuilds}`,
   };
   const indexOfName = (name: string) => pool.cards.findIndex((card) => card.name === name);
-  const contestedName = mostContested(onColorRates);
+  const contested = mostContested(onColorRates);
   let splashedName: string | null = null;
   for (const [name, count] of splashes) {
     if (splashedName === null || count > (splashes.get(splashedName) ?? 0)) {
@@ -699,12 +703,12 @@ const useBreakdown = (view: BuilderView) => {
     }
   }
   const topBuild = topGihBuild(pool, counted, view.gihWrOf);
-  const closeCalls = uniqueIndexes.filter((index) => isSplit(onColorRates.get(pool.cards[index].name) ?? NO_RATE));
+  const closeCalls = poolIndexes.filter((index) => isSplit(onColorRates.get(index) ?? NO_RATE));
   const splashIndexes = [...splashes.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => indexOfName(name));
   const bandRow = (indexes: number[]): Row => {
     const piles: Pile[] = RATE_BANDS.map((band) => ({ key: band.key, label: band.label, cards: [] }));
     for (const index of [...indexes].sort(byRate)) {
-      piles.find((pile) => pile.key === bandOf(rateOf(pool.cards[index])))?.cards.push(index);
+      piles.find((pile) => pile.key === bandOf(rateOf(index)))?.cards.push(index);
     }
     return piles.filter((pile) => pile.cards.length > 0);
   };
@@ -718,8 +722,8 @@ const useBreakdown = (view: BuilderView) => {
       row.map((pile) => ({
         ...pile,
         cards: [
-          ...pile.cards.filter((index) => marked(pool.cards[index])),
-          ...pile.cards.filter((index) => !marked(pool.cards[index])),
+          ...pile.cards.filter((index) => marked(entryAt(index))),
+          ...pile.cards.filter((index) => !marked(entryAt(index))),
         ],
       })),
     );
@@ -753,22 +757,22 @@ const useBreakdown = (view: BuilderView) => {
     ) : null;
   const phoneGroups = () => {
     if (basis === "oncolor") {
-      return rowsFor(uniqueIndexes, "rate", false)[0].map((pile) => ({
+      return rowsFor(poolIndexes, "rate", false)[0].map((pile) => ({
         key: pile.key,
         header: pileHeader(pile, true),
         entries: pile.cards.map((index) => ({ index, card: pool.cards[index] })),
       }));
     }
-    return groupByColor(uniqueIndexes.map((index) => ({ index, card: pool.cards[index] }))).map((group) => ({
+    return groupByColor(poolIndexes.map(entryAt)).map((group) => ({
       key: group.key,
       header: <PileSymbol pileKey={group.key} setCode={pool.setCode} />,
       entries: [...group.entries].sort(
-        (a, b) => Number(!!marked?.(b.card)) - Number(!!marked?.(a.card)) || byRate(a.index, b.index),
+        (a, b) => Number(!!marked?.(b)) - Number(!!marked?.(a)) || byRate(a.index, b.index),
       ),
     }));
   };
   const entriesByValue = (indexes: number[]) =>
-    [...indexes].sort((a, b) => pool.cards[a].cmc - pool.cards[b].cmc).map((index) => ({ index, card: pool.cards[index] }));
+    [...indexes].sort((a, b) => pool.cards[a].cmc - pool.cards[b].cmc).map(entryAt);
   const original: DeckChoice | null =
     pool.originalMain.length > 0
       ? { key: "original", colors: pool.colors, main: pool.originalMain, basics: pool.originalBasics }
@@ -799,8 +803,8 @@ const useBreakdown = (view: BuilderView) => {
     pairs,
     basis,
     setBasis,
-    uniqueIndexes,
-    yourNames,
+    poolIndexes,
+    hasYourBuild: yourCopies !== null,
     markYours,
     setMarkYours,
     split,
@@ -822,7 +826,7 @@ const useBreakdown = (view: BuilderView) => {
     },
     closeCalls,
     closeActions: { ...rateActions(onColorRates), marked },
-    closeEntries: entriesByValue(closeCalls).sort((a, b) => Number(!!marked?.(b.card)) - Number(!!marked?.(a.card))),
+    closeEntries: entriesByValue(closeCalls).sort((a, b) => Number(!!marked?.(b)) - Number(!!marked?.(a))),
     yoursFirst,
     extraTabs: [
       ...(closeCalls.length > 0 ? (["close"] as const) : []),
@@ -832,8 +836,8 @@ const useBreakdown = (view: BuilderView) => {
     splashIndexes,
     splashedBuilds,
     comparison,
-    youPicks: comparison ? comparison.yourPicks.map(indexOfName) : [],
-    theirPicks: comparison ? comparison.theirPicks.map(indexOfName) : [],
+    youPicks: comparison ? comparison.yourPicks : [],
+    theirPicks: comparison ? comparison.theirPicks : [],
     original,
     yours,
     build,
@@ -841,10 +845,10 @@ const useBreakdown = (view: BuilderView) => {
     deck,
     deckKey: deck?.key ?? null,
     setDeckKey,
-    contested: contestedName === null ? null : indexOfName(contestedName),
+    contested,
     mostSplashed: splashedName === null ? null : indexOfName(splashedName),
     topBuild: topBuild ? { ...topBuild, position: counted.indexOf(topBuild.build) } : null,
-    rateLabel: (index: number) => rateText(onColorRates.get(pool.cards[index].name) ?? NO_RATE),
+    rateLabel: (index: number) => rateText(onColorRates.get(index) ?? NO_RATE),
     splashLabel: (index: number) => `${splashes.get(pool.cards[index].name) ?? 0}/${splashedBuilds}`,
     showBuild: (position: number) => {
       setDeckKey("build");
@@ -882,18 +886,6 @@ const alignRows = (rows: Row[], order: string[], kept: string | null = null): Ro
   return filled.map((row) =>
     keys.map((key) => row.find((pile) => pile.key === key) ?? { key, label: null, cards: [] }),
   );
-};
-
-const firstIndexPerName = (pool: DailySealedPool) => {
-  const seen = new Set<string>();
-  const indexes: number[] = [];
-  for (const [index, card] of pool.cards.entries()) {
-    if (!seen.has(card.name)) {
-      seen.add(card.name);
-      indexes.push(index);
-    }
-  }
-  return indexes;
 };
 
 const orderShare = (rate: CardRate) => (rate.decks === 0 ? -1 : rate.played / rate.decks);

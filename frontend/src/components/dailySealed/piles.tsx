@@ -161,7 +161,7 @@ const PileColumn = ({
   const cardsRef = useRef<HTMLDivElement>(null);
   useGlide(cardsRef, dragging !== null);
   const reveal = stackReveal(width, false);
-  const stripOf = (index: number) => stackReveal(width, (actions.ratingFor?.(cards[index]) ?? null) !== null);
+  const stripOf = (index: number) => stackReveal(width, (actions.ratingFor?.({ index, card: cards[index] }) ?? null) !== null);
   const cardHeight = Math.round(width * CARD_RATIO);
   const heightAt = (position: number) =>
     position === shown.length + basics.length - 1 ? cardHeight : stripOf(shown[position]);
@@ -207,7 +207,7 @@ const PileColumn = ({
           />
         ))}
         {actions.marked &&
-          markedRuns(shown, (index) => actions.marked?.(cards[index]) ?? false, heightAt).map((run) => (
+          markedRuns(shown, (index) => actions.marked?.({ index, card: cards[index] }) ?? false, heightAt).map((run) => (
             <span
               key={run.top}
               className={cn("pointer-events-none absolute z-20", MARK_BLOCK_CLASS)}
@@ -342,7 +342,7 @@ const PiledCard = ({
   faded: boolean;
 }) => {
   const drag = useDraggable({ id: `drag|${entry.index}`, data: { indexes: [entry.index] }, disabled: !draggable });
-  const rating = actions.ratingFor?.(entry.card) ?? null;
+  const rating = actions.ratingFor?.(entry) ?? null;
   return (
     <div
       ref={drag.setNodeRef}
@@ -364,9 +364,9 @@ const PiledCard = ({
           className={stackedCardShadow(cardHeight / CARD_RATIO)}
         />
         {rating !== null && (
-          <RatingBadge value={rating} cardWidth={cardHeight / CARD_RATIO} text={actions.ratingText?.(entry.card)} />
+          <RatingBadge value={rating} cardWidth={cardHeight / CARD_RATIO} text={actions.ratingText?.(entry)} />
         )}
-        {actions.dimmed?.(entry.card) && <DimmedVeil />}
+        {actions.dimmed?.(entry) && <DimmedVeil />}
       </div>
     </div>
   );
@@ -440,7 +440,7 @@ export const ListPanel = ({
   const cardsRef = useRef<HTMLDivElement>(null);
   useGlide(cardsRef, dragging !== null);
   const reveal = stackReveal(pileWidth, false);
-  const stripOf = (index: number) => stackReveal(pileWidth, (actions.ratingFor?.(cards[index]) ?? null) !== null);
+  const stripOf = (index: number) => stackReveal(pileWidth, (actions.ratingFor?.({ index, card: cards[index] }) ?? null) !== null);
   const cardHeight = Math.round(pileWidth * CARD_RATIO);
   return (
     <div

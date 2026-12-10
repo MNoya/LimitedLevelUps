@@ -29,27 +29,42 @@ export const cardRates = (
   pool: DailySealedPool,
   builds: DailySealedBuild[],
   basis: RateBasis = "oncolor",
-): Map<string, CardRate> => {
-  const indexesByName = new Map<string, Set<number>>();
+): Map<number, CardRate> => {
+  const ranks = copyRanks(pool);
+  const copiesByBuild = builds.map((build) => copiesRun(pool, build.main));
+  const rates = new Map<number, CardRate>();
   for (const [index, card] of pool.cards.entries()) {
-    const indexes = indexesByName.get(card.name) ?? new Set<number>();
-    indexes.add(index);
-    indexesByName.set(card.name, indexes);
-  }
-  const rates = new Map<string, CardRate>();
-  for (const [name, indexes] of indexesByName) {
-    const card = pool.cards[[...indexes][0]];
     const rate: CardRate = { played: 0, decks: 0 };
-    for (const build of builds) {
-      const runs = build.main.some((index) => indexes.has(index));
+    for (const [position, build] of builds.entries()) {
+      const runs = (copiesByBuild[position].get(card.name) ?? 0) >= ranks[index];
       if (runs || basis === "overall" || fitsColors(card, mainColors(build.colors))) {
         rate.decks += 1;
         rate.played += runs ? 1 : 0;
       }
     }
-    rates.set(name, rate);
+    rates.set(index, rate);
   }
   return rates;
+};
+
+export const copyRanks = (pool: DailySealedPool): number[] => {
+  const seen = new Map<string, number>();
+  return pool.cards.map((card) => {
+    const rank = (seen.get(card.name) ?? 0) + 1;
+    seen.set(card.name, rank);
+    return rank;
+  });
+};
+
+export const copiesRun = (pool: DailySealedPool, main: number[]): Map<string, number> => {
+  const copies = new Map<string, number>();
+  for (const index of main) {
+    const card = pool.cards[index];
+    if (card) {
+      copies.set(card.name, (copies.get(card.name) ?? 0) + 1);
+    }
+  }
+  return copies;
 };
 
 export const rateText = (rate: CardRate) =>
@@ -128,34 +143,36 @@ export const comparisonWithPeers = (pool: DailySealedPool, builds: DailySealedBu
     (build) => mainColors(build.colors) === pair && [...build.main].sort((a, b) => a - b).join(",") !== yourKey,
   );
   const rates = cardRates(pool, peers);
-  const yourNames = new Set(yours.main.map((index) => pool.cards[index]?.name));
-  const yourPicks: string[] = [];
-  const theirPicks: string[] = [];
-  for (const [name, rate] of rates) {
-    const card = pool.cards.find((candidate) => candidate.name === name);
-    if (!card || isLand(card) || !fitsColors(card, pair) || rate.decks === 0) {
+  const ranks = copyRanks(pool);
+  const yourCopies = copiesRun(pool, yours.main);
+  const yourPicks: number[] = [];
+  const theirPicks: number[] = [];
+  for (const [index, rate] of rates) {
+    const card = pool.cards[index];
+    if (isLand(card) || !fitsColors(card, pair) || rate.decks === 0) {
       continue;
     }
-    if (yourNames.has(name) && rateShare(rate) < 0.5) {
-      yourPicks.push(name);
-    } else if (!yourNames.has(name) && rateShare(rate) >= 0.5) {
-      theirPicks.push(name);
+    const yoursRuns = (yourCopies.get(card.name) ?? 0) >= ranks[index];
+    if (yoursRuns && rateShare(rate) < 0.5) {
+      yourPicks.push(index);
+    } else if (!yoursRuns && rateShare(rate) >= 0.5) {
+      theirPicks.push(index);
     }
   }
   return { pair, peers: peers.length, rates, yourPicks, theirPicks };
 };
 
-export const mostContested = (rates: Map<string, CardRate>): string | null => {
-  let best: string | null = null;
+export const mostContested = (rates: Map<number, CardRate>): number | null => {
+  let best: number | null = null;
   let bestRate: CardRate | null = null;
-  for (const [name, rate] of rates) {
+  for (const [index, rate] of rates) {
     if (!isSplit(rate)) {
       continue;
     }
     const distance = Math.abs(rateShare(rate) - 0.5);
     const bestDistance = bestRate ? Math.abs(rateShare(bestRate) - 0.5) : Infinity;
     if (distance < bestDistance || (distance === bestDistance && bestRate && rate.decks > bestRate.decks)) {
-      best = name;
+      best = index;
       bestRate = rate;
     }
   }

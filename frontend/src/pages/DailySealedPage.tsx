@@ -221,7 +221,7 @@ const useBuilderView = (
     return builder.side.map((card) => card.index).filter((index) => shown.has(index));
   };
   const openPreview = (entry: PoolEntry) => preview.open(entry, previewOrder(entry));
-  const ratingFor = ratings && stats ? (card: { name: string }) => stats.statsFor(card.name)?.gihWr ?? null : undefined;
+  const ratingFor = ratings && stats ? (entry: PoolEntry) => stats.statsFor(entry.card.name)?.gihWr ?? null : undefined;
   const sideActions: CardActions = {
     onPick: (entry) => builder.move([entry.index], showHidden ? "side" : "deck"),
     onHide: showHidden ? undefined : (entry) => builder.move([entry.index], "hidden"),
