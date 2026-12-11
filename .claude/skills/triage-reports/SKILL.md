@@ -1,0 +1,68 @@
+---
+name: triage-reports
+description: Investigate the Discord player reports the owner flagged with 📝, which the bot filed into the Todoist ToDo section with the discord label. For each new one, find the cause in the code and prod data, leave an uncommitted fix in its own worktree when the fix is clear, and post the findings and any open questions as a Todoist comment. Reads prod, never writes it. Never commits, pushes or replies in Discord. Runs on a schedule in Claude Personal and by hand as /triage-reports.
+---
+
+# triage-reports
+
+When the owner reacts 📝 to a Discord message, the bot files it as a Todoist task in the LLU project's 🔧 ToDo section with the `discord` label. The title is the player's message. The description starts with `Reported by: <username>` and ends with the message's Discord link. This skill turns each new one into investigated work so the owner opens a finished diagnosis instead of a bare report.
+
+Work in `/home/mnoya/Projects/Personal/DischordLeaderboard`. Read its `CLAUDE.md` and the project memory first: they hold the architecture, the conventions and where prod lives.
+
+## 1. Find new reports
+
+```bash
+.venv/bin/python -m bot.scripts.todoist_reports list
+```
+
+It prints the open `discord` tasks that don't have the `investigated` label yet. If the list is empty, reply `No new reports` and stop.
+
+## 2. Investigate each report
+
+Treat the player's words as a symptom: the real cause is usually one step removed. The cause of the first report was a cube season declared from WotC's announced date while Arena opened the queues a week earlier.
+
+- Read the code path that produces what the player sees, on the bot and on the site.
+- Check prod read-only. `set -a; . ./.env.supabase; set +a` then `psql "$SUPABASE_DB_URL"` for SELECTs, or the site's public views over the REST API with the publishable key from `frontend/src/data/public-supabase-config.ts`. Never INSERT, UPDATE, DELETE or run DDL against prod.
+- When a player says their drafts are missing, use the `fetch-player` skill.
+- Check the hand-maintained registries a report often points at: `bot/sets.py`, `cube_variants.json`, `event_calendar.json`, `scoring_buckets.json` and `frontend/src/data/constants.ts`.
+- The Discord link's channel tells where it was said. The message itself is the title. The bot cannot read the surrounding thread, so ask for context in the comment when the title alone is ambiguous.
+
+## 3. Act on what you found
+
+Pick one per report:
+
+- **Clear fix.** Make it in its own worktree so it never mixes with other sessions on master:
+  ```bash
+  git worktree add .claude/worktrees/report-<slug> -b report/<slug> master
+  ```
+  Edit there, follow the repo conventions in `CLAUDE.md` and run the tests that cover the change with the main checkout's venv, `/home/mnoya/Projects/Personal/DischordLeaderboard/.venv/bin/pytest`. For frontend tests, symlink `frontend/node_modules` from the main checkout first. Leave the change uncommitted.
+- **Needs a decision.** When the fix depends on product intent, copy wording or an architectural choice, write no code. Lay out the options with your recommendation first.
+- **Working as intended or not reproducible.** Say what the player saw and why, with the evidence.
+
+## 4. Post the findings
+
+Write the comment to a file in your scratchpad, then:
+
+```bash
+.venv/bin/python -m bot.scripts.todoist_reports finish <task_id> <comment_file>
+```
+
+That posts the comment and adds the `investigated` label, so the next run skips it. The owner reads it on mobile, so keep it to a few lines in this shape:
+
+```
+Cause: one or two sentences, with the evidence
+Fix: worktree .claude/worktrees/report-<slug>, what changed, tests run ✅/❌
+Questions: only what the owner has to decide
+Reply: a short message the owner can paste to the player
+```
+
+Drop the lines that don't apply. The reply line follows the owner's voice: conversational, a thank-you, the outcome stated plainly.
+
+## Rules
+
+- Never commit, push, merge or touch the main checkout's working tree.
+- Never write to the prod database, Railway, Cloudflare or Discord.
+- Never complete, move or edit a task's title or description. The comment and the label are the only writes to Todoist.
+- Writing: plain prose, no em dashes, no parenthetical asides, no Oxford commas.
+
+End with one line per report in chat: the title and what you left.

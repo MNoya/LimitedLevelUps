@@ -1,4 +1,5 @@
-"""Owner reacts 📝 on a message → the bot files it as a task in the Todoist Reports section"""
+"""Owner reacts 📝 on a message → the bot files it as a task in the Todoist ToDo section"""
+
 from __future__ import annotations
 
 import logging
@@ -13,6 +14,7 @@ from bot.services import todoist
 log = logging.getLogger(__name__)
 
 PENCIL_EMOJI = "📝"
+REPORT_LABEL = "discord"
 TITLE_MAX_CHARS = 500
 
 
@@ -38,7 +40,8 @@ class TodoReactionListener(commands.Cog):
                 task_title(message.content, len(message.attachments)),
                 f"Reported by: {message.author.name}\n\n{message.jump_url}",
                 settings.todoist_project_id,
-                settings.todoist_reports_section_id,
+                settings.todoist_section_id,
+                [REPORT_LABEL],
             )
         except aiohttp.ClientError:
             log.warning(f"[TODO] could not file msg={message.id} to Todoist", exc_info=True)
