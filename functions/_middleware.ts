@@ -33,7 +33,7 @@ import {
 } from "../frontend/src/data/p0p1Slots";
 import { categoryFromSlug, episodeSlugBase } from "../frontend/src/data/episodes";
 import { cubeForBoard, cubeVariantForBoard } from "../frontend/src/data/cubeVariants";
-import { CUBE_LIFETIME, isCubeSeasonCode, stripDiscriminator } from "../frontend/src/data/utils";
+import { CUBE_LIFETIME, isCubeSeasonCode, podDiscordName, stripDiscriminator } from "../frontend/src/data/utils";
 import { POD_SEASON_PARAM, podSeasons } from "../frontend/src/data/podSeasons";
 import {
   POD_DRAFTS_DESCRIPTION,
@@ -643,7 +643,7 @@ const podsRoute = async (
     const path = second ? podHeadToHeadPath(second.toLowerCase()) : POD_HEAD_TO_HEAD_PATH;
     return resolved(podCrawlMeta(POD_HEAD_TO_HEAD_TITLE, POD_HEAD_TO_HEAD_DESCRIPTION), path);
   }
-  return podSlugRoute(first, rest.slice(1));
+  return podSlugRoute(first, rest.slice(1), searchParams.get("deck"));
 };
 
 const podCrawlMeta = (title: string, description: string): RouteMeta => ({
@@ -719,12 +719,13 @@ const scryfallImageUrl = async (name: string, set: string | null): Promise<strin
   }
 };
 
-const podSlugRoute = async (rawSlug: string, tail: string[]): Promise<RouteResolution> => {
+const podSlugRoute = async (rawSlug: string, tail: string[], deckOwner: string | null): Promise<RouteResolution> => {
   const code = rawSlug.toUpperCase();
   const split = rawSlug.lastIndexOf("-");
   const boardQuery = (setCode: string) =>
     `public_pod_draft_events?select=set_code,format_label&set_code=ilike.${queryValue(setCode)}`;
   const eventFields = [
+    "event_id",
     "slug",
     "name",
     "set_code",
@@ -749,6 +750,10 @@ const podSlugRoute = async (rawSlug: string, tail: string[]): Promise<RouteResol
   if (tail.length > 0) {
     return resolved(meta, `/pods/${event?.slug ?? rawSlug}/${tail.join("/")}`, events !== null && !event);
   }
+  if (event && deckOwner) {
+    const deckQuery = new URLSearchParams({ player: deckOwner, deck: deckOwner, view: "pool" });
+    return resolved(await podDeckMeta(event, deckOwner), `/pods/${event.slug}?${deckQuery}`);
+  }
 
   const seasons = podSeasons((sets ?? []).map(toSetSummary));
   const season = seasons.find((s) => s.code === code);
@@ -770,6 +775,7 @@ const podSlugRoute = async (rawSlug: string, tail: string[]): Promise<RouteResol
 };
 
 type PodEventRow = {
+  event_id: string;
   slug: string;
   name: string;
   set_code: string;
@@ -783,6 +789,32 @@ type PodEventRow = {
   champion_display_name: string | null;
   champion_record: string | null;
 };
+
+type PodDeckOwnerRow = { display_name: string; player_display_name: string | null; player_slug: string | null };
+
+const podDeckMeta = async (event: PodEventRow, deckOwner: string): Promise<RouteMeta> => {
+  const rows = await viewRows<PodDeckOwnerRow>(
+    `public_pod_draft_event_participants?select=display_name,player_display_name,player_slug` +
+      `&event_id=eq.${queryValue(event.event_id)}`,
+  );
+  const owner = findDeckOwner(rows ?? [], deckOwner);
+  const name = owner ? seatDiscordName(owner) : deckOwner;
+  const avatar: ImageIntent = owner?.player_slug ? { kind: "avatarProxy", slug: owner.player_slug } : null;
+  return page(`${name}'s Deck`, event.name, avatar);
+};
+
+const findDeckOwner = (rows: PodDeckOwnerRow[], deckOwner: string): PodDeckOwnerRow | undefined => {
+  const wanted = deckOwner.toLowerCase();
+  for (const row of rows) {
+    if (seatDiscordName(row).toLowerCase() === wanted || row.display_name.toLowerCase() === wanted) {
+      return row;
+    }
+  }
+  return undefined;
+};
+
+const seatDiscordName = (row: PodDeckOwnerRow): string =>
+  podDiscordName({ playerDisplayName: row.player_display_name, displayName: row.display_name });
 
 const podEventSummary = (event: PodEventRow, sets: SetRow[] | null): PodEventSummary => {
   const setName = sets?.find((set) => set.code === event.set_code)?.name;

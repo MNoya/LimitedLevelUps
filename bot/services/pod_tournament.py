@@ -552,7 +552,6 @@ def build_pairing_dm_embed(
     updated: bool = False,
     match_state: dict | None = None,
     viewer_is_a: bool | None = None,
-    opponent_deck_url: str | None = None,
 ) -> discord.Embed:
     """Round-start, re-pair and result DMs, the opponent's Arena ID alone in the body so Copy Text takes only the ID"""
     result_line = _dm_result_line(match_state, viewer_is_a)
@@ -567,8 +566,7 @@ def build_pairing_dm_embed(
     embed = discord.Embed(color=color)
     embed.set_author(name=f"{short} - {round_label}" if short else round_label)
 
-    no_opponent = bool(match_state) and BYE_NAME in (match_state.get("a_name"), match_state.get("b_name"))
-    if not no_opponent:
+    if not _is_bye(match_state):
         embed.title = f"{MATCH_EMOJI} Opponent: {opponent_name}"
         embed.description = opponent_arena
         mtga = emojis.get_emoji("mtga")
@@ -576,14 +574,12 @@ def build_pairing_dm_embed(
             embed.set_thumbnail(url=mtga.url)
 
     blank = "\u200b"
-    link_prefix = emojis.get("manat") or "↳"
-    link_lines = []
-    if opponent_deck_url and not no_opponent:
-        link_lines.append(f"{link_prefix} [**View Opponent Deck**]({opponent_deck_url})")
+    pairings_line = None
     if pairings_url:
-        link_lines.append(f"{link_prefix} [**View Pairings**]({pairings_url})")
-    if result_line or link_lines:
-        embed.add_field(name=result_line or blank, value="\n".join(link_lines) or blank, inline=False)
+        link_prefix = emojis.get("manat") or "↳"
+        pairings_line = f"{link_prefix} [**View Pairings**]({pairings_url})"
+    if result_line or pairings_line:
+        embed.add_field(name=result_line or blank, value=pairings_line or blank, inline=False)
     return embed
 
 
@@ -644,7 +640,6 @@ async def _send_pairing_dm(
         updated=updated,
         match_state=match_state,
         viewer_is_a=viewer_is_a,
-        opponent_deck_url=opponent_deck_url(practice_pod_url, opp_name),
     )
     view = RoundResultsView([match_state]) if match_state else None
     msg = None
@@ -662,7 +657,6 @@ async def _send_pairing_dm(
     except discord.HTTPException:
         log.warning("pairing DM failed", exc_info=True)
         return
-
     if event_id and match_state and msg is not None:
         await asyncio.to_thread(
             _persist_dm_message_sync,
@@ -674,6 +668,26 @@ async def _send_pairing_dm(
             dm_channel_id=str(msg.channel.id),
             dm_message_id=str(msg.id),
         )
+    if not _is_bye(match_state):
+        await _send_opponent_deck_link(bot_client, recipient.discord_id, practice_pod_url, opp_name)
+
+
+def _is_bye(match_state: dict | None) -> bool:
+    return bool(match_state) and BYE_NAME in (match_state.get("a_name"), match_state.get("b_name"))
+
+
+async def _send_opponent_deck_link(
+    bot_client, discord_id: str, practice_pod_url: str | None, opponent_name: str,
+) -> None:
+    deck_url = opponent_deck_url(practice_pod_url, opponent_name)
+    if deck_url is None:
+        return
+    try:
+        user = await fetch_dm_user(bot_client, discord_id)
+        if user is not None:
+            await user.send(deck_url)
+    except discord.HTTPException:
+        log.info(f"opponent deck link DM failed for user {discord_id}", exc_info=True)
 
 
 async def _edit_pairing_dm(bot_client, ref: tuple[str, str], embed, view) -> discord.Message | None:
@@ -2366,10 +2380,8 @@ async def _handle_result_submission(interaction: discord.Interaction, value: str
                 if is_dm and match_state is not None:
                     dm_info = await asyncio.to_thread(load_dm_info_sync, event_id)
                     pairings_url = _resolve_pairings_url(event_id, round_num)
-                    practice_pod_url = await asyncio.to_thread(load_practice_pod_url_sync, event_id)
                     dm_embed, dm_view = _build_dm_match_view(
                         dm_info, str(interaction.user.id), match_state, round_num, pairings_url, event_name,
-                        practice_pod_url,
                     )
                     if dm_embed is not None:
                         await interaction.edit_original_response(embed=dm_embed, view=dm_view)
@@ -2407,10 +2419,8 @@ async def _handle_result_submission(interaction: discord.Interaction, value: str
             if is_dm and match_state is not None:
                 dm_info = await asyncio.to_thread(load_dm_info_sync, event_id)
                 pairings_url = _resolve_pairings_url(event_id, round_num)
-                practice_pod_url = await asyncio.to_thread(load_practice_pod_url_sync, event_id)
                 dm_embed, dm_view = _build_dm_match_view(
                     dm_info, str(interaction.user.id), match_state, round_num, pairings_url, event_name,
-                    practice_pod_url,
                 )
                 if dm_embed is not None:
                     await interaction.edit_original_response(embed=dm_embed, view=dm_view)
@@ -2475,7 +2485,6 @@ def _build_dm_match_view(
     round_num: int,
     pairings_url: str | None,
     event_name: str | None,
-    practice_pod_url: str | None,
 ) -> tuple[discord.Embed | None, "RoundResultsView | None"]:
     """Render the per-recipient DM body + Select view for one match. Returns (None, None) when the
     viewer isn't a participant we can resolve from dm_info."""
@@ -2496,7 +2505,6 @@ def _build_dm_match_view(
         event_name=event_name,
         match_state=match_state,
         viewer_is_a=viewer_is_a,
-        opponent_deck_url=opponent_deck_url(practice_pod_url, opp_name),
     )
     return embed, RoundResultsView([match_state])
 
@@ -2653,7 +2661,6 @@ async def _propagate_match_to_other_surfaces(
     event_name = await asyncio.to_thread(load_event_name_sync, event_id)
     dm_info = await asyncio.to_thread(load_dm_info_sync, event_id)
     pairings_url = _resolve_pairings_url(event_id, round_num)
-    practice_pod_url = await asyncio.to_thread(load_practice_pod_url_sync, event_id)
 
     dm_rows = await asyncio.to_thread(_dm_rows_for_match_sync, match_id)
     for row in dm_rows:
@@ -2666,7 +2673,7 @@ async def _propagate_match_to_other_surfaces(
         if viewer_discord_id is None:
             continue
         dm_embed, dm_view = _build_dm_match_view(
-            dm_info, viewer_discord_id, match_state, round_num, pairings_url, event_name, practice_pod_url,
+            dm_info, viewer_discord_id, match_state, round_num, pairings_url, event_name,
         )
         if dm_embed is None:
             continue
@@ -4045,7 +4052,6 @@ async def _dm_changed_opponents(
             pairings_url=pairings_url,
             event_name=event_name,
             updated=True,
-            opponent_deck_url=opponent_deck_url(practice_pod_url, opp_name),
         )
         try:
             user = await fetch_dm_user(bot_client, info.discord_id)
@@ -4054,8 +4060,12 @@ async def _dm_changed_opponents(
             await user.send(embed=embed)
         except discord.Forbidden:
             log.info(f"re-pair DM blocked for {info.discord_id}")
+            continue
         except discord.HTTPException:
             log.warning("re-pair DM failed", exc_info=True)
+            continue
+        if new_opp != BYE_NAME:
+            await _send_opponent_deck_link(bot_client, info.discord_id, practice_pod_url, opp_name)
 
 
 async def _resolve_announcement_target(manager):

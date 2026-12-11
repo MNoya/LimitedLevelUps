@@ -35,6 +35,7 @@ from bot.commands.messages import (
     MSG_MOCK_CLOSED_IDLE,
     MSG_MOCK_COMPLETE,
     MSG_MOCK_COMPLETE_CHANNEL,
+    MSG_OPEN_DECKLISTS,
     MSG_POD_CLOSED_IDLE,
     MSG_POD_ODD_ROSTER,
     MSG_POD_RESTARTED,
@@ -146,6 +147,7 @@ from bot.services.pod_drafts import (
 from bot.services.pod_signals import inactivity_window_text
 from bot.services.pod_team_flow import assign_teams_at_draft_start, load_teams_sync
 from bot.services.pod_tournament import (
+    load_practice_pod_url_sync,
     persist_pairing_mode,
     persist_seating_mode,
     refresh_round_pairing_messages,
@@ -1773,6 +1775,7 @@ class PodDraftManager:
         can't delay what players are waiting on."""
         await self.post_voice_offer()
         await start_tournament(self)
+        await self.post_open_decklists_link()
         notify_card_phase(self.bot, self.event_id)
 
     async def _finalize_mock(self) -> None:
@@ -3156,6 +3159,18 @@ class PodDraftManager:
         except discord.HTTPException:
             self._voice_link_posted = False
             log.warning(f"[LOBBY] voice_link_send_failed event={self.event_id}", exc_info=True)
+
+    async def post_open_decklists_link(self) -> None:
+        pod_url = await asyncio.to_thread(load_practice_pod_url_sync, self.event_id)
+        if pod_url is None:
+            return
+        thread = await self._fetch_thread()
+        if thread is None:
+            return
+        try:
+            await thread.send(MSG_OPEN_DECKLISTS.format(url=pod_url))
+        except discord.HTTPException:
+            log.warning(f"[LOBBY] open_decklists_send_failed event={self.event_id}", exc_info=True)
 
     def offers_team_draft(self) -> bool:
         """Whether the ready check asks the initiator to make this pod a Team Draft: six players in the

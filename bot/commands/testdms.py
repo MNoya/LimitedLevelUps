@@ -83,11 +83,9 @@ async def _send_pod_dms(send, link_url: str) -> None:
     first_embed = _pairing_embed(pod_name, link_url, first_pairing, first_match)
     await send(embed=first_embed, view=RoundResultsView([first_match]))
     practice_name = f"{code} {date.today():%b} {date.today().day} Early ALC Practice"
-    practice_embed = _pairing_embed(
-        practice_name, link_url, first_pairing, first_match,
-        deck_url=opponent_deck_url(pod_page_url(practice_name), opponent),
-    )
+    practice_embed = _pairing_embed(practice_name, link_url, first_pairing, first_match)
     await send(embed=practice_embed, view=RoundResultsView([first_match]))
+    await send(opponent_deck_url(pod_page_url(practice_name), opponent))
     await send(embed=_pairing_embed(pod_name, link_url, new_pairing, None, updated=True))
     match = _match_state(viewer, new_opponent)
     reported_states = [
@@ -112,18 +110,13 @@ def _match_state(viewer: str, opponent: str) -> dict:
 
 
 def _pairing_embed(
-    pod_name: str,
-    pairings_url: str,
-    pairing: tuple[str, str],
-    match_state: dict | None,
-    updated: bool = False,
-    deck_url: str | None = None,
+    pod_name: str, pairings_url: str, pairing: tuple[str, str], match_state: dict | None, updated: bool = False,
 ) -> discord.Embed:
     opponent, opponent_arena = pairing
     return build_pairing_dm_embed(
         round_num=2, opponent_name=opponent, opponent_arena=opponent_arena,
         pairings_url=pairings_url, event_name=pod_name, updated=updated,
-        match_state=match_state, viewer_is_a=True if match_state else None, opponent_deck_url=deck_url,
+        match_state=match_state, viewer_is_a=True if match_state else None,
     )
 
 

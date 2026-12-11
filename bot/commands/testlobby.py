@@ -40,7 +40,7 @@ from bot.services.lobby_embed import (
     stopped_reason,
 )
 from bot.commands.messages import (
-    MSG_DM_PREF_OFF_TITLE, MSG_DM_PREF_ON_TITLE, MSG_POD_RESTARTING,
+    MSG_DM_PREF_OFF_TITLE, MSG_DM_PREF_ON_TITLE, MSG_OPEN_DECKLISTS, MSG_POD_RESTARTING,
 )
 from bot.services import pod_disconnect
 from bot.services import pod_self_destruct
@@ -2129,6 +2129,7 @@ async def setup(bot: commands.Bot) -> None:
                 await ctx.send(f"(no '{settings.pod_draft_voice_channel_name}' voice channel in this server)")
                 return
             await ctx.send(await build_voice_offer_message(channel))
+            await ctx.send(MSG_OPEN_DECKLISTS.format(url=pod_page_url(_pod_preview_name())))
             return
 
         if state == "review":

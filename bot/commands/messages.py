@@ -33,6 +33,7 @@ MSG_MOCK_NONE_RUNNING = "No mock draft is open right now. Start one with `/mock-
 MSG_MOCK_REPOST_FAILED = "Could not repost the mock draft card. Check that the bot can post in this channel"
 MSG_MOCK_COMPLETE = "✅ **{event_name} complete!** [**Draft Recap here**](<{url}>) {manat}"
 MSG_MOCK_COMPLETE_CHANNEL = "✅ **{event_name} complete!**"
+MSG_OPEN_DECKLISTS = "👀 Open Decklists: {url}"
 MSG_MOCK_CLOSED_IDLE = (
     "🕒 **Lobby closed** after {window} of inactivity. Start a new one with `/mock-draft`"
 )
