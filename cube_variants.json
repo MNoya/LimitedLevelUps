@@ -17,7 +17,7 @@
         { "code": "SOS", "start_date": "2026-06-02", "end_date": "2026-06-23" },
         { "code": "HOB", "start_date": "2026-09-08", "end_date": "2026-09-29" },
         { "code": "FRA", "start_date": "2026-10-20", "end_date": "2026-11-10" },
-        { "code": "TRK", "start_date": "2026-12-15", "end_date": "2027-01-12" }
+        { "code": "TRK", "start_date": "2026-12-08", "end_date": "2027-01-12" }
       ]
     },
     {
