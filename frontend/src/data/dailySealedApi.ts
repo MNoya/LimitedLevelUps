@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { DEV_AUTH_USER } from "./devAuth";
 import { supabase } from "./supabase";
@@ -37,6 +37,7 @@ interface PoolRow {
   wins: number;
   losses: number;
   build_count: number;
+  vote_count: number;
 }
 
 interface BuildRow {
@@ -102,10 +103,41 @@ export const useOwnVote = (day: string | undefined, enabled: boolean) =>
 
 export const useCastVote = (day: string | undefined) => {
   const queryClient = useQueryClient();
+  const ownVoteKey = ["daily-sealed-own-vote", day];
+  const mutationKey = ["daily-sealed-vote", day];
   return useMutation({
+    mutationKey,
     mutationFn: (buildKey: string) => castVote(day!, buildKey),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["daily-sealed-own-vote", day] }),
+    scope: { id: `daily-sealed-vote:${day}` },
+    onMutate: async (buildKey: string) => {
+      await queryClient.cancelQueries({ queryKey: ownVoteKey });
+      const previous = queryClient.getQueryData<string | null>(ownVoteKey) ?? null;
+      queryClient.setQueryData(ownVoteKey, buildKey);
+      if (previous === null) {
+        shiftPoolVoteCount(queryClient, day, 1);
+      }
+      return { previous };
+    },
+    onError: (_error, _buildKey, context) => {
+      if (context?.previous === null) {
+        shiftPoolVoteCount(queryClient, day, -1);
+      }
+      queryClient.setQueryData(ownVoteKey, context?.previous ?? null);
+    },
+    onSettled: () => {
+      const lastInQueue = queryClient.isMutating({ mutationKey }) === 1;
+      if (lastInQueue) {
+        queryClient.invalidateQueries({ queryKey: ownVoteKey });
+        queryClient.invalidateQueries({ queryKey: ["daily-sealed-pool"] });
+      }
+    },
   });
+};
+
+const shiftPoolVoteCount = (queryClient: QueryClient, day: string | undefined, delta: number) => {
+  queryClient.setQueriesData<DailySealedPool | null>({ queryKey: ["daily-sealed-pool"] }, (pool) =>
+    pool && pool.day === day ? { ...pool, voteCount: Math.max(0, pool.voteCount + delta) } : pool,
+  );
 };
 
 const fetchPool = async (day: string | undefined): Promise<DailySealedPool | null> => {
@@ -236,6 +268,7 @@ const toPool = (row: PoolRow): DailySealedPool => ({
   wins: row.wins,
   losses: row.losses,
   buildCount: row.build_count,
+  voteCount: row.vote_count ?? 0,
 });
 
 const mockPool = (): DailySealedPool => ({
@@ -250,6 +283,7 @@ const mockPool = (): DailySealedPool => ({
   wins: 2,
   losses: 3,
   buildCount: mockBuilds.length,
+  voteCount: mockVote ? 1 : 0,
 });
 
 let mockOwnBuild: OwnBuildInput | null = null;

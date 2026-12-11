@@ -1,6 +1,6 @@
 import { PILE_GAP } from "./piles";
 
-const MIN_CARD_WIDTH = 118;
+export const MIN_CARD_WIDTH = 118;
 const MAX_CARD_WIDTH = 220;
 const COLUMNS_TO_FIT = 7;
 const PANE_PADDING = 18;

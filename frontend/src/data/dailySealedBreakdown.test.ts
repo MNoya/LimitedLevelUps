@@ -51,6 +51,7 @@ const poolOf = (cards: PoolCard[]): DailySealedPool => ({
   wins: 0,
   losses: 0,
   buildCount: 0,
+  voteCount: 0,
 });
 
 const spell = (name: string): PoolCard => ({

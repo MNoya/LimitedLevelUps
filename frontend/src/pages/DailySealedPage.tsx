@@ -378,7 +378,7 @@ const useBuilderView = (
       phase,
       best: best ?? null,
       ownVote: ownVote ?? null,
-      pending: vote.isPending,
+      count: pool.voteCount,
       cast: castVote,
       turnoverTime: localTurnoverTime(),
     },

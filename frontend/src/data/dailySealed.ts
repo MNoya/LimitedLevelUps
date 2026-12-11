@@ -30,6 +30,7 @@ export interface DailySealedPool {
   wins: number;
   losses: number;
   buildCount: number;
+  voteCount: number;
 }
 
 export interface DailySealedBuild {
