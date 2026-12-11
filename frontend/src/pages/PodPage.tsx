@@ -57,11 +57,7 @@ import {
   type ChampionshipView,
 } from "../data/setChampionship";
 import { TabButton } from "../components/TabButton";
-import type {
-  PodEventParticipantRow,
-  PodEventSummary,
-  PodSeat,
-} from "../types/leaderboard";
+import type { PodEventParticipantRow, PodEventSummary, PodSeat } from "../types/leaderboard";
 
 const TABLE_MAX_WIDE = 720;
 const TABLE_MAX_SHRUNK = 700;
@@ -166,11 +162,7 @@ export function PodPage({
   const isChampionship = event ? isChampionshipEvent(event) : false;
   const { data: setEvents } = usePodEvents(event && !isChampionship ? event.setCode : undefined);
   const championshipPod = event ? championshipPodNumber(event) : null;
-  const championship = useChampionship(
-    isChampionship && event ? event : undefined,
-    live,
-    championshipView === "top8",
-  );
+  const championship = useChampionship(isChampionship && event ? event : undefined, live, championshipView === "top8");
   const { data: championshipEvents } = useChampionshipEvents(isChampionship);
   const { data: championshipLinks } = useChampionshipLinks(isChampionship);
   const vodUrl = championshipLinks?.find((row) => row.eventId === eventId)?.vodUrl;
@@ -224,9 +216,7 @@ export function PodPage({
   const { prevEvent, nextEvent } = useMemo(() => {
     if (!siblingEvents || !event) return { prevEvent: null, nextEvent: null };
     const nowMs = Date.now();
-    const started = siblingEvents.filter(
-      (e) => e.championDisplayName || new Date(e.eventTime).getTime() <= nowMs,
-    );
+    const started = siblingEvents.filter((e) => e.championDisplayName || new Date(e.eventTime).getTime() <= nowMs);
     const isCurrent = (e: PodEventSummary) =>
       isChampionship ? e.setCode === event.setCode : e.eventId === event.eventId;
     const idx = started.findIndex(isCurrent);
@@ -334,7 +324,12 @@ export function PodPage({
                 day={event.eventDate}
                 media={media}
               />
-              <ChampionshipTabs tabs={championshipTabs} view={championshipView} onChange={switchView} className="w-full" />
+              <ChampionshipTabs
+                tabs={championshipTabs}
+                view={championshipView}
+                onChange={switchView}
+                className="w-full"
+              />
             </>
           ) : null}
           <MobileSeatStackSkeleton
@@ -364,17 +359,22 @@ export function PodPage({
                   </span>
                 ) : null}
               </span>
-              {isChampionship ? <ChampionshipTabs tabs={championshipTabs} view={championshipView} onChange={switchView} /> : <span />}
+              {isChampionship ? (
+                <ChampionshipTabs tabs={championshipTabs} view={championshipView} onChange={switchView} />
+              ) : (
+                <span />
+              )}
             </div>
           )}
           {!showingTable ? (
             <div className="flex-1" />
           ) : railOpensOnLoad ? (
             <div className={`flex-1 flex items-stretch min-h-0 ${contentRowPad}`}>
-              <div className={`flex items-center min-w-0 shrink-0 justify-end ${tableColumnPad}`} style={{ width: "55%" }}>
-                <PodTableSkeleton
-                  maxWidth={`min(${TABLE_MAX_SHRUNK}px, calc(100vh - ${chromeOffset}px))`}
-                />
+              <div
+                className={`flex items-center min-w-0 shrink-0 justify-end ${tableColumnPad}`}
+                style={{ width: "55%" }}
+              >
+                <PodTableSkeleton maxWidth={`min(${TABLE_MAX_SHRUNK}px, calc(100vh - ${chromeOffset}px))`} />
               </div>
               <div className="min-w-0 shrink-0 self-start max-h-full" style={{ width: "45%" }}>
                 <PodPanelSkeleton
@@ -386,9 +386,7 @@ export function PodPage({
             </div>
           ) : (
             <div className={`flex-1 flex items-center justify-center min-h-0 ${contentRowPad}`}>
-              <PodTableSkeleton
-                maxWidth={`min(${TABLE_MAX_WIDE}px, calc(100vh - ${chromeOffset}px))`}
-              />
+              <PodTableSkeleton maxWidth={`min(${TABLE_MAX_WIDE}px, calc(100vh - ${chromeOffset}px))`} />
             </div>
           )}
         </main>
@@ -485,7 +483,12 @@ export function PodPage({
         {isChampionship ? (
           <>
             <ChampionshipMobileTitle setCode={event.setCode} label={eventLabel} day={event.eventDate} media={media} />
-            <ChampionshipTabs tabs={championshipTabs} view={championshipView} onChange={switchView} className="w-full" />
+            <ChampionshipTabs
+              tabs={championshipTabs}
+              view={championshipView}
+              onChange={switchView}
+              className="w-full"
+            />
           </>
         ) : null}
         {isChampionship && championshipView === "bracket" ? (
@@ -542,14 +545,13 @@ export function PodPage({
                 </span>
               ) : null}
             </span>
-            {isChampionship ? <ChampionshipTabs tabs={championshipTabs} view={championshipView} onChange={switchView} /> : <span />}
+            {isChampionship ? (
+              <ChampionshipTabs tabs={championshipTabs} view={championshipView} onChange={switchView} />
+            ) : (
+              <span />
+            )}
             <span className="justify-self-end">
-              <PrevNextNav
-                prevTo={prevTo}
-                nextTo={nextTo}
-                prevAriaLabel="Previous pod"
-                nextAriaLabel="Next pod"
-              />
+              <PrevNextNav prevTo={prevTo} nextTo={nextTo} prevAriaLabel="Previous pod" nextAriaLabel="Next pod" />
             </span>
           </div>
         )}
@@ -610,7 +612,11 @@ export function PodPage({
             <div className="pod-panel-shell bg-surface border border-border flex flex-col min-h-0 flex-1 overflow-hidden">
               <div className="relative flex flex-col min-h-0 flex-1" style={{ minWidth: panelMinWidth }}>
                 {standingsAvailable && (
-                  <RailLayer shown={!detailOpen} hiddenShift="-translate-x-4" className="overflow-y-auto themed-scrollbar">
+                  <RailLayer
+                    shown={!detailOpen}
+                    hiddenShift="-translate-x-4"
+                    className="overflow-y-auto themed-scrollbar"
+                  >
                     <PodStandings
                       seats={seats}
                       teamDraft={event.isTeamDraft ?? false}
@@ -646,9 +652,7 @@ export function PodPage({
                     />
                   )}
                   {displayParticipant && auxLoading && (
-                    <div className="px-5 py-2 text-muted text-[12px] font-body">
-                      Loading matches & replays…
-                    </div>
+                    <div className="px-5 py-2 text-muted text-[12px] font-body">Loading matches & replays…</div>
                   )}
                 </RailLayer>
               </div>
@@ -661,7 +665,7 @@ export function PodPage({
   );
 }
 
-const readDeckParams =(params: URLSearchParams, seatParam: string | null) => {
+const readDeckParams = (params: URLSearchParams, seatParam: string | null) => {
   const deck = params.get("deck");
   const poolView = params.get("view") === "pool";
   const legacyTab = deck === "screenshot" || deck === "decklist";
@@ -690,10 +694,7 @@ export function PodDraftLogRoute() {
   const { data: artifact, isLoading: artifactLoading } = usePodDraftArtifact(eventId);
   const decklistAccess = usePodDecklistAccess(event, participantRows);
 
-  const seats = useMemo(
-    () => (participantRows ? assignSeats(participantRows) : []),
-    [participantRows],
-  );
+  const seats = useMemo(() => (participantRows ? assignSeats(participantRows) : []), [participantRows]);
 
   if (eventLoading || (event && (participantsLoading || artifactLoading))) {
     return <div className="fixed inset-0 z-50 bg-bg" />;
@@ -819,7 +820,10 @@ function PodPanelSkeleton({
           </div>
         </div>
         {Array.from({ length: 3 }, (_, i) => (
-          <div key={i} className="border-b border-border last:border-b-0 px-4 md:px-5 xl:px-8 py-3 flex items-center gap-3">
+          <div
+            key={i}
+            className="border-b border-border last:border-b-0 px-4 md:px-5 xl:px-8 py-3 flex items-center gap-3"
+          >
             <div className="h-[52px] w-[72px] bg-surface2 animate-pulse" />
             <div className="h-5 w-8 bg-surface2 animate-pulse" />
             <div className="h-5 flex-1 bg-surface2 animate-pulse" />
@@ -830,4 +834,3 @@ function PodPanelSkeleton({
     </div>
   );
 }
-
