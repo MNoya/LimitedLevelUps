@@ -14,6 +14,7 @@ from bot.commands.test_group import fake_arena_id, random_hall_of_famers, test_g
 from bot.listeners.auto_link_listener import MSG_ALREADY_LINKED, updated_message
 from bot.services.active_set import active_set_code
 from bot.services.dm_flows import send_token_instructions
+from bot.services.pod_drafts import pod_page_url
 from bot.services.pod_link_dm import build_link_dm, thread_link
 from bot.services.pod_tournament import (
     BYE_NAME,
@@ -23,6 +24,7 @@ from bot.services.pod_tournament import (
     build_live_deck_color_select_view,
     build_pairing_dm_embed,
     build_submit_deck_dm_embed,
+    opponent_deck_url,
 )
 from bot.services.token_link_flow import INSTRUCTIONS as LINK_17LANDS_INSTRUCTIONS
 from bot.services.token_link_flow import MSG_TIMEOUT as MSG_LINK_TIMEOUT
@@ -80,6 +82,12 @@ async def _send_pod_dms(send, link_url: str) -> None:
     first_match = _match_state(viewer, opponent)
     first_embed = _pairing_embed(pod_name, link_url, first_pairing, first_match)
     await send(embed=first_embed, view=RoundResultsView([first_match]))
+    practice_name = f"{code} {date.today():%b} {date.today().day} Early ALC Practice"
+    practice_embed = _pairing_embed(
+        practice_name, link_url, first_pairing, first_match,
+        deck_url=opponent_deck_url(pod_page_url(practice_name), opponent),
+    )
+    await send(embed=practice_embed, view=RoundResultsView([first_match]))
     await send(embed=_pairing_embed(pod_name, link_url, new_pairing, None, updated=True))
     match = _match_state(viewer, new_opponent)
     reported_states = [
@@ -104,13 +112,18 @@ def _match_state(viewer: str, opponent: str) -> dict:
 
 
 def _pairing_embed(
-    pod_name: str, pairings_url: str, pairing: tuple[str, str], match_state: dict | None, updated: bool = False,
+    pod_name: str,
+    pairings_url: str,
+    pairing: tuple[str, str],
+    match_state: dict | None,
+    updated: bool = False,
+    deck_url: str | None = None,
 ) -> discord.Embed:
     opponent, opponent_arena = pairing
     return build_pairing_dm_embed(
         round_num=2, opponent_name=opponent, opponent_arena=opponent_arena,
         pairings_url=pairings_url, event_name=pod_name, updated=updated,
-        match_state=match_state, viewer_is_a=True if match_state else None,
+        match_state=match_state, viewer_is_a=True if match_state else None, opponent_deck_url=deck_url,
     )
 
 

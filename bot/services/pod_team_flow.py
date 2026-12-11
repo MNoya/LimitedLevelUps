@@ -53,6 +53,7 @@ from bot.services.pod_tournament import (
     insert_pending_matches,
     italicize_lines,
     load_event_deck_data_sync,
+    save_final_decks_and_card_stats,
     load_matches,
     load_participant_displays,
     load_seat_indexes,
@@ -305,7 +306,7 @@ async def finalize_team_tournament(manager: "PodDraftManager") -> None:
     log.info(f"[TEAM] finalize.start event={manager.event_id}")
     manager.finalized = True
     event_id = manager.event_id
-    await asyncio.to_thread(manager.persist_decklists_from_log)
+    await save_final_decks_and_card_stats(manager)
     prior = await asyncio.to_thread(load_matches, event_id)
     standings = pod_swiss.compute_standings(manager.tournament_players, prior)
 

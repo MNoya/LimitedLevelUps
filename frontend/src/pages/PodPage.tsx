@@ -149,7 +149,7 @@ export function PodPage({
   const eventId = event?.eventId;
   const live = isLiveChampionship(event);
   const { data: participantRows, isLoading: participantsLoading } = usePodEventParticipants(eventId, live);
-  const { data: draftArtifact } = usePodDraftArtifact(eventId);
+  const { data: draftArtifact } = usePodDraftArtifact(eventId, event?.isFinalized === false);
   // Warm the card-image map for the whole draft so the review's first pick paints instantly on entry.
   const warmImageItems = useMemo(
     () => (draftArtifact ? draftArtifact.cards.map((c) => ({ name: c.n, set: c.s ?? draftArtifact.set })) : []),
@@ -691,7 +691,7 @@ export function PodDraftLogRoute() {
   const { data: event, isLoading: eventLoading } = usePodEventBySlug(slug);
   const eventId = event?.eventId;
   const { data: participantRows, isLoading: participantsLoading } = usePodEventParticipants(eventId);
-  const { data: artifact, isLoading: artifactLoading } = usePodDraftArtifact(eventId);
+  const { data: artifact, isLoading: artifactLoading } = usePodDraftArtifact(eventId, event?.isFinalized === false);
   const decklistAccess = usePodDecklistAccess(event, participantRows);
 
   const seats = useMemo(() => (participantRows ? assignSeats(participantRows) : []), [participantRows]);

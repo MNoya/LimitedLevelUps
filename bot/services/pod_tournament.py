@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Awaitable, Callable, NamedTuple, Sequence
+from urllib.parse import urlencode
 
 import discord
 from discord import ui
@@ -68,7 +69,9 @@ from bot.services.ping_roles import (
     swap_set_champion_role,
 )
 from bot.services.pod_roles import find_role
+from bot.services.pod_card_extract import reingest_pod_card_facts
 from bot.services.pod_pairing_select import DEFAULT_PAIRING_MODE
+from bot.services.pod_practice import practice_for_pod
 from bot.services.pod_reminder_copy import (
     FINAL_REPORT_PING, FINAL_REPORT_ROUND_LINK, FINAL_REPORT_ROUND_PLAIN,
 )
@@ -336,6 +339,7 @@ async def _dm_round_pairings(
     DM rewritten to the new opponent instead of receiving a second one."""
     dm_info = await asyncio.to_thread(load_dm_info_sync, event_id)
     event_name = await asyncio.to_thread(load_event_name_sync, event_id)
+    practice_pod_url = await asyncio.to_thread(load_practice_pod_url_sync, event_id)
     match_states = await asyncio.to_thread(_load_round_states, event_id, round_num)
     dropped = await asyncio.to_thread(load_dropped_names, event_id)
     mark_trophy_match(match_states, round_num)
@@ -353,12 +357,28 @@ async def _dm_round_pairings(
                 reuse = reuse_dms.get((round_num, recipient.participant_id))
             await _send_pairing_dm(bot_client, dm_info, recipient_key, opponent_key, round_num, pairings_url,
                                    event_id=event_id, match_state=match_state, event_name=event_name,
-                                   updated=reuse is not None, reuse=reuse)
+                                   updated=reuse is not None, reuse=reuse, practice_pod_url=practice_pod_url)
 
 
 def load_dm_info_sync(event_id: str):
     with SessionLocal() as session:
         return participant_dm_info(session, event_id)
+
+
+def load_practice_pod_url_sync(event_id: str) -> str | None:
+    """The pod page of a practice pod, whose round DMs link each player to their opponent's deck"""
+    with SessionLocal() as session:
+        event = session.get(PodDraftEvent, event_id)
+    if event is None or practice_for_pod(event.set_code, event.event_time) is None:
+        return None
+    return pod_page_url(event.name)
+
+
+def opponent_deck_url(practice_pod_url: str | None, opponent_name: str) -> str | None:
+    if practice_pod_url is None:
+        return None
+    query = urlencode({"player": opponent_name, "deck": opponent_name, "view": "pool"})
+    return f"{practice_pod_url}?{query}"
 
 
 class ParticipantDeckData(NamedTuple):
@@ -532,6 +552,7 @@ def build_pairing_dm_embed(
     updated: bool = False,
     match_state: dict | None = None,
     viewer_is_a: bool | None = None,
+    opponent_deck_url: str | None = None,
 ) -> discord.Embed:
     """Round-start, re-pair and result DMs, the opponent's Arena ID alone in the body so Copy Text takes only the ID"""
     result_line = _dm_result_line(match_state, viewer_is_a)
@@ -555,12 +576,14 @@ def build_pairing_dm_embed(
             embed.set_thumbnail(url=mtga.url)
 
     blank = "\u200b"
-    pairings_line = None
+    link_prefix = emojis.get("manat") or "↳"
+    link_lines = []
+    if opponent_deck_url and not no_opponent:
+        link_lines.append(f"{link_prefix} [**View Opponent Deck**]({opponent_deck_url})")
     if pairings_url:
-        link_prefix = emojis.get("manat") or "↳"
-        pairings_line = f"{link_prefix} [**View Pairings**]({pairings_url})"
-    if result_line or pairings_line:
-        embed.add_field(name=result_line or blank, value=pairings_line or blank, inline=False)
+        link_lines.append(f"{link_prefix} [**View Pairings**]({pairings_url})")
+    if result_line or link_lines:
+        embed.add_field(name=result_line or blank, value="\n".join(link_lines) or blank, inline=False)
     return embed
 
 
@@ -601,6 +624,7 @@ async def _send_pairing_dm(
     event_name: str | None = None,
     updated: bool = False,
     reuse: tuple[str, str] | None = None,
+    practice_pod_url: str | None = None,
 ) -> None:
     recipient = dm_info.get(recipient_key)
     if recipient is None or not recipient.discord_id:
@@ -620,6 +644,7 @@ async def _send_pairing_dm(
         updated=updated,
         match_state=match_state,
         viewer_is_a=viewer_is_a,
+        opponent_deck_url=opponent_deck_url(practice_pod_url, opp_name),
     )
     view = RoundResultsView([match_state]) if match_state else None
     msg = None
@@ -2341,8 +2366,10 @@ async def _handle_result_submission(interaction: discord.Interaction, value: str
                 if is_dm and match_state is not None:
                     dm_info = await asyncio.to_thread(load_dm_info_sync, event_id)
                     pairings_url = _resolve_pairings_url(event_id, round_num)
+                    practice_pod_url = await asyncio.to_thread(load_practice_pod_url_sync, event_id)
                     dm_embed, dm_view = _build_dm_match_view(
                         dm_info, str(interaction.user.id), match_state, round_num, pairings_url, event_name,
+                        practice_pod_url,
                     )
                     if dm_embed is not None:
                         await interaction.edit_original_response(embed=dm_embed, view=dm_view)
@@ -2380,8 +2407,10 @@ async def _handle_result_submission(interaction: discord.Interaction, value: str
             if is_dm and match_state is not None:
                 dm_info = await asyncio.to_thread(load_dm_info_sync, event_id)
                 pairings_url = _resolve_pairings_url(event_id, round_num)
+                practice_pod_url = await asyncio.to_thread(load_practice_pod_url_sync, event_id)
                 dm_embed, dm_view = _build_dm_match_view(
                     dm_info, str(interaction.user.id), match_state, round_num, pairings_url, event_name,
+                    practice_pod_url,
                 )
                 if dm_embed is not None:
                     await interaction.edit_original_response(embed=dm_embed, view=dm_view)
@@ -2446,6 +2475,7 @@ def _build_dm_match_view(
     round_num: int,
     pairings_url: str | None,
     event_name: str | None,
+    practice_pod_url: str | None,
 ) -> tuple[discord.Embed | None, "RoundResultsView | None"]:
     """Render the per-recipient DM body + Select view for one match. Returns (None, None) when the
     viewer isn't a participant we can resolve from dm_info."""
@@ -2466,6 +2496,7 @@ def _build_dm_match_view(
         event_name=event_name,
         match_state=match_state,
         viewer_is_a=viewer_is_a,
+        opponent_deck_url=opponent_deck_url(practice_pod_url, opp_name),
     )
     return embed, RoundResultsView([match_state])
 
@@ -2622,6 +2653,7 @@ async def _propagate_match_to_other_surfaces(
     event_name = await asyncio.to_thread(load_event_name_sync, event_id)
     dm_info = await asyncio.to_thread(load_dm_info_sync, event_id)
     pairings_url = _resolve_pairings_url(event_id, round_num)
+    practice_pod_url = await asyncio.to_thread(load_practice_pod_url_sync, event_id)
 
     dm_rows = await asyncio.to_thread(_dm_rows_for_match_sync, match_id)
     for row in dm_rows:
@@ -2634,7 +2666,7 @@ async def _propagate_match_to_other_surfaces(
         if viewer_discord_id is None:
             continue
         dm_embed, dm_view = _build_dm_match_view(
-            dm_info, viewer_discord_id, match_state, round_num, pairings_url, event_name,
+            dm_info, viewer_discord_id, match_state, round_num, pairings_url, event_name, practice_pod_url,
         )
         if dm_embed is None:
             continue
@@ -2981,6 +3013,7 @@ async def finalize_tournament(manager: "PodDraftManager") -> None:
     manager.finalized = True
     prior = await asyncio.to_thread(load_matches, manager.event_id)
     await asyncio.to_thread(_write_final_standings, manager.event_id, manager.tournament_players, prior)
+    await save_final_decks_and_card_stats(manager)
 
     await _post_or_update_live_standings(manager)
     notify_pod_complete(manager.bot, manager.event_id)
@@ -2990,6 +3023,13 @@ async def finalize_tournament(manager: "PodDraftManager") -> None:
 
     asyncio.create_task(capture_event_replays(SeventeenLandsClient(), manager.event_id))
     asyncio.create_task(post_replay_link_prompt(await manager._fetch_thread(), manager.event_id))
+
+
+async def save_final_decks_and_card_stats(manager: "PodDraftManager") -> None:
+    """Deck saves during the rounds skip card stats, so they are rebuilt once from the stored log here. Reading the
+    stored log also covers a bot restart that lost the in-memory one."""
+    await asyncio.to_thread(manager.persist_decklists_from_log)
+    await asyncio.to_thread(reingest_pod_card_facts, manager.event_id)
 
 
 def rewrite_final_records(event_id: str) -> None:
@@ -3985,6 +4025,7 @@ async def _dm_changed_opponents(
 ) -> None:
     dm_info = await asyncio.to_thread(load_dm_info_sync, event_id)
     event_name = await asyncio.to_thread(load_event_name_sync, event_id)
+    practice_pod_url = await asyncio.to_thread(load_practice_pod_url_sync, event_id)
     seen: set[str] = set()
     for player_name, new_opp in changed:
         key = normalize_player_name(player_name)
@@ -4004,6 +4045,7 @@ async def _dm_changed_opponents(
             pairings_url=pairings_url,
             event_name=event_name,
             updated=True,
+            opponent_deck_url=opponent_deck_url(practice_pod_url, opp_name),
         )
         try:
             user = await fetch_dm_user(bot_client, info.discord_id)

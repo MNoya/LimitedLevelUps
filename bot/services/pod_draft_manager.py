@@ -286,9 +286,10 @@ def notify_seeding_repost(bot, event_id: str) -> None:
 
 def cancel_manager_tasks(manager: "PodDraftManager") -> None:
     """Stop every timer a manager can leave running: the round grace window, the championship deadline,
-    the two deck-chase waits, and the final-round report ping. Every teardown path has to clear all of them."""
+    the two deck-chase waits, the pending deck save and the final-round report ping. Every teardown path has to
+    clear all of them."""
     for task in (manager.grace_task, manager.championship_task, manager.deck_nudge_task,
-                 manager.deck_ping_task, manager.final_report_ping_task):
+                 manager.deck_ping_task, manager.deck_save_task, manager.final_report_ping_task):
         if task is not None and not task.done():
             task.cancel()
 
@@ -469,6 +470,7 @@ class PodDraftManager:
         self.championship_task: asyncio.Task | None = None
         self.deck_nudge_task: asyncio.Task | None = None
         self.deck_ping_task: asyncio.Task | None = None
+        self.deck_save_task: asyncio.Task | None = None
         self.final_report_ping_task: asyncio.Task | None = None
         self._end_watchdog_task: asyncio.Task | None = None
         self.sio = socketio.AsyncClient(reconnection=False, logger=False, engineio_logger=False)
@@ -2172,10 +2174,11 @@ class PodDraftManager:
                     self.draft_logs[name] = log_payload
                     break
         log.info(f"[DRAFT] log_stored event={self.event_id} total={len(self.draft_logs)}")
-        await asyncio.to_thread(self._persist_draft_log_gz, log_payload)
+        await asyncio.to_thread(self._persist_draft_log_gz, log_payload, rebuild_card_stats=True)
 
     async def _on_share_decklist(self, payload) -> None:
-        """Keep the in-memory log current on each deckbuild edit; the round-entry saves write it out"""
+        """Keep the in-memory log current on each deckbuild edit and save it within seconds, so opponents
+        see the built deck on the site during Round 1"""
         if self.kind == "mock" or not isinstance(payload, dict):
             return
         user_id = payload.get("userID")
@@ -2197,21 +2200,33 @@ class PodDraftManager:
             f"[DECK] share_decklist.applied event={self.event_id} name={seat.get('userName')!r} "
             f"main={len(main)} side={len(side)}"
         )
+        self._schedule_decklist_save()
+
+    def _schedule_decklist_save(self) -> None:
+        if self.deck_save_task is not None and not self.deck_save_task.done():
+            return
+        self.deck_save_task = asyncio.create_task(self._save_decklists_after_edits_settle())
+
+    async def _save_decklists_after_edits_settle(self) -> None:
+        await asyncio.sleep(10)
+        self.deck_save_task = None
+        await asyncio.to_thread(self.persist_decklists_from_log)
 
     def persist_decklists_from_log(self) -> bool:
-        """Re-save the draft log with deckbuild edits; False when no log is in memory after a restart"""
+        """Re-save the draft log with deckbuild edits, leaving card stats to the draft end and finalize; False when
+        no log is in memory after a restart"""
         log_payload = self._full_draft_log()
         if not isinstance(log_payload, dict):
             log.info(f"[DECK] persist_decklists.skip event={self.event_id} reason=no_log_in_memory")
             return False
-        self._persist_draft_log_gz(log_payload)
+        self._persist_draft_log_gz(log_payload, rebuild_card_stats=False)
         log.info(f"[DECK] persist_decklists.done event={self.event_id}")
         return True
 
     def _full_draft_log(self) -> dict | None:
         return next(iter(self.draft_logs.values()), None)
 
-    def _persist_draft_log_gz(self, log_payload: dict) -> None:
+    def _persist_draft_log_gz(self, log_payload: dict, *, rebuild_card_stats: bool) -> None:
         try:
             compact = build_compact(log_payload)
         except Exception:
@@ -2238,7 +2253,7 @@ class PodDraftManager:
                 event.draft_log_gz = blob
                 event.draft_log = compact
                 apply_seat_indexes(session, self.event_id, compact.get("seats") or [])
-                if tracks_card_data(event.set_code):
+                if rebuild_card_stats and tracks_card_data(event.set_code):
                     rebuild_pod_card_facts(session, self.event_id, event.set_code, compact)
                 session.commit()
                 log.info(f"[DRAFT] persist.done event={self.event_id} bytes={len(blob)}")

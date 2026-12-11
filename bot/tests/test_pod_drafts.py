@@ -672,13 +672,32 @@ def test_share_decklist_ignored_for_mock_hashes_only_and_unknown_seat():
         assert mgr.draft_logs["Alice#1"]["users"]["u1"]["decklist"] == original
 
 
-def test_persist_decklists_from_log_writes_when_log_present_else_skips():
+def test_share_decklist_saves_a_burst_of_edits_once(monkeypatch):
+    import asyncio
+
     mgr = _share_decklist_manager()
-    persisted: list[dict] = []
-    mgr._persist_draft_log_gz = lambda payload: persisted.append(payload)
+    saved: list[list[str]] = []
+    mgr.persist_decklists_from_log = lambda: saved.append(mgr.draft_logs["Alice#1"]["users"]["u2"]["decklist"]["main"])
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _delay: real_sleep(0))
+
+    async def edit_twice_then_settle():
+        await mgr._on_share_decklist({"userID": "u2", "decklist": {"main": ["d"], "side": []}})
+        await mgr._on_share_decklist({"userID": "u2", "decklist": {"main": ["d", "e"], "side": []}})
+        await mgr.deck_save_task
+
+    asyncio.run(edit_twice_then_settle())
+
+    assert saved == [["d", "e"]]
+
+
+def test_persist_decklists_from_log_writes_without_card_stats_when_log_present_else_skips():
+    mgr = _share_decklist_manager()
+    persisted: list[bool] = []
+    mgr._persist_draft_log_gz = lambda payload, *, rebuild_card_stats: persisted.append(rebuild_card_stats)
 
     assert mgr.persist_decklists_from_log() is True
-    assert len(persisted) == 1
+    assert persisted == [False]
 
     mgr.draft_logs = {}
     assert mgr.persist_decklists_from_log() is False

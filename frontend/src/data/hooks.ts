@@ -734,12 +734,13 @@ export function usePodEventParticipants(eventId: string | undefined, live = fals
   });
 }
 
-export function usePodDraftArtifact(eventId: string | undefined) {
+export function usePodDraftArtifact(eventId: string | undefined, live = false) {
   return useQuery({
     queryKey: ["pod-draft-artifact", eventId],
     queryFn: () => fetchPodDraftArtifact(eventId!),
     enabled: !!eventId,
     staleTime: THIRTY_MINUTES,
+    refetchInterval: live ? LIVE_POLL_MS : false,
   });
 }
 
