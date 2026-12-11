@@ -5,6 +5,7 @@ import {
   POD_GUIDE_DESCRIPTION,
   POD_GUIDE_TITLE,
 } from "../frontend/src/data/podPageMeta";
+import { WHATS_NEW_DESCRIPTION, WHATS_NEW_TITLE } from "../frontend/src/data/whatsNewMeta";
 import { POD_FAQ, POD_INTRO, POD_STEPS, podCrawlLinks } from "./_shared/crawl-text";
 
 export const onRequest: PagesFunction = async (context) => {
@@ -32,6 +33,7 @@ export const onRequest: PagesFunction = async (context) => {
     `- [Tier List](${origin}/tier-list)`,
     `- [Episodes](${origin}/episodes)`,
     `- [Community](${origin}/community)`,
+    `- [${WHATS_NEW_TITLE}](${origin}/whats-new): ${WHATS_NEW_DESCRIPTION}`,
     `- [Discord](${SITE_LINKS.discord})`,
     `- [YouTube](${SITE_LINKS.youtube})`,
     "",

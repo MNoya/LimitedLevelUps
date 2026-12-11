@@ -44,6 +44,7 @@ const PodHeadToHeadPage = lazyPage(() => import("./pages/PodHeadToHeadPage"), "P
 const HallOfFamePage = lazyPage(() => import("./pages/HallOfFamePage"), "HallOfFamePage");
 const HallOfFameSetPage = lazyPage(() => import("./pages/HallOfFameSetPage"), "HallOfFameSetPage");
 const AboutPage = lazyPage(() => import("./pages/AboutPage"), "AboutPage");
+const WhatsNewPage = lazyPage(() => import("./pages/WhatsNewPage"), "WhatsNewPage");
 const ScoringLabPage = lazyPage(() => import("./pages/ScoringLabPage"), "ScoringLabPage");
 const TierListPage = lazyPage(() => import("./pages/TierListPage"), "TierListPage");
 const PodCardDataPage = lazyPage(() => import("./pages/PodCardDataPage"), "PodCardDataPage");
@@ -87,6 +88,7 @@ export function App() {
           <Route path="/leaderboard/:setCode/player/:slug" element={<LegacyPlayerRedirect />} />
 
           <Route path="/about" element={<Navigate to="/leaderboard/about" replace />} />
+          <Route path="/whats-new" element={<WhatsNewPage />} />
           <Route path="/players" element={<Navigate to="/leaderboard" replace />} />
 
           {/* Static /pods/guide ranks above /pods/:slug; declared first for readers */}

@@ -24,6 +24,7 @@ export const onRequest: PagesFunction = async (context) => {
 
   const staticPaths = [
     "/", "/leaderboard", "/leaderboard/about", "/episodes", "/tier-list", "/community", "/pods", "/pods/guide", "/p0p1",
+    "/whats-new",
   ];
   const paths = new Set([
     ...staticPaths,

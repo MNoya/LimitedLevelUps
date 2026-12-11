@@ -19,6 +19,7 @@ import { p0p1DevEnabled, p0p1Now, useP0P1DevPreset } from "../data/p0p1DevState"
 import { deriveP0P1Phase } from "../data/useP0P1Ballot";
 import type { P0P1Phase } from "../data/p0p1Results";
 import { WRAPPED_IN_NAV, WRAPPED_YEAR } from "../data/wrapped";
+import { UpdatesButton } from "./UpdatesButton";
 import {
   fantasyEventPath,
   fantasyNavEvent,
@@ -151,6 +152,7 @@ export function AppHeader({
     const GROUP_GAP = 4;
     const NAV_GAP = 8;
     const MENU_BUTTON = 48;
+    const UPDATES_BUTTON = 48;
     const evaluate = () => {
       if (isMobile) {
         setVisibleCount(0);
@@ -165,7 +167,7 @@ export function AppHeader({
       const fits = (k: number, withMenu: boolean) => {
         const tabs = navWidth(k) + (k > 0 ? GROUP_GAP : 0);
         const menu = withMenu ? GROUP_GAP + MENU_BUTTON : 0;
-        return brand.scrollWidth + GAP_BRAND + tabs + authWidth + menu <= avail;
+        return brand.scrollWidth + GAP_BRAND + tabs + GROUP_GAP + UPDATES_BUTTON + authWidth + menu <= avail;
       };
       if (fits(itemWidths.length, false)) {
         setVisibleCount(itemWidths.length);
@@ -276,6 +278,7 @@ export function AppHeader({
             })}
           </nav>
         )}
+        <UpdatesButton />
         {!isMobile && <DesktopAuth />}
 
         {hasMenu && (

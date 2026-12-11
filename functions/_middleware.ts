@@ -46,6 +46,7 @@ import {
   podHeadToHeadPath,
 } from "../frontend/src/data/podPageMeta";
 import { skeletonsFor } from "../frontend/src/data/skeletons";
+import { WHATS_NEW_DESCRIPTION, WHATS_NEW_TITLE } from "../frontend/src/data/whatsNewMeta";
 import { FIRST_WRAPPED_YEAR, WRAPPED_YEAR } from "../frontend/src/data/wrapped";
 import { scryfallWebp } from "../frontend/src/data/scryfallImage";
 import { SET_ROWS_QUERY, type SetRow, restGet, restRows, toSetSummary } from "./_shared/public-data";
@@ -422,6 +423,9 @@ const resolveRoute = async (
   if (section === "wrapped") {
     return wrappedRoute(rest[0]);
   }
+  if (section === "whats-new") {
+    return resolved(page(WHATS_NEW_TITLE, WHATS_NEW_DESCRIPTION), "/whats-new");
+  }
   if (section === "community") {
     const communityMeta = page("Community", "Learn about us, the show and the community behind it");
     return resolved({ ...communityMeta, crawlHtml: communityCrawlHtml() }, "/community");
@@ -487,6 +491,7 @@ const matchesAppRoute = (segments: string[]): boolean => {
     "/hall-of-fame/:setCode",
     "/hall-of-fame/:setCode/:view",
     "/tools",
+    "/whats-new",
     "/tools/craft",
     "/tools/craft/:setCode",
     "/tools/trophy-mage",

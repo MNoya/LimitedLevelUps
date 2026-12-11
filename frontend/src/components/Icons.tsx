@@ -23,6 +23,7 @@ import {
   Music as LR_Music,
   RefreshCw as LR_RefreshCw,
   Rocket as LR_Rocket,
+  Megaphone as LR_Megaphone,
   CalendarRange as LR_CalendarRange,
   Trophy as LR_Trophy,
 } from "lucide-react";
@@ -39,10 +40,7 @@ import {
   GiRoundTable as R_GiRoundTable,
 } from "react-icons/gi";
 import { GoSidebarCollapse as R_GoSidebarCollapse } from "react-icons/go";
-import {
-  BsAsterisk as R_BsAsterisk,
-  BsPaletteFill as R_BsPaletteFill,
-} from "react-icons/bs";
+import { BsAsterisk as R_BsAsterisk, BsPaletteFill as R_BsPaletteFill } from "react-icons/bs";
 import {
   SiDiscord as R_SiDiscord,
   SiGithub as R_SiGithub,
@@ -50,9 +48,7 @@ import {
   SiYoutube as R_SiYoutube,
 } from "react-icons/si";
 
-function withShrink<P extends { className?: string }>(
-  Icon: React.ComponentType<P>,
-): React.ComponentType<P> {
+function withShrink<P extends { className?: string }>(Icon: React.ComponentType<P>): React.ComponentType<P> {
   return function ShrunkIcon(props: P) {
     const className = props.className ? `shrink-0 ${props.className}` : "shrink-0";
     return <Icon {...props} className={className} />;
@@ -60,9 +56,7 @@ function withShrink<P extends { className?: string }>(
 }
 
 const _ArrowRight = withShrink(LR_ArrowRight);
-export function ArrowRight(
-  props: React.ComponentProps<typeof LR_ArrowRight>,
-) {
+export function ArrowRight(props: React.ComponentProps<typeof LR_ArrowRight>) {
   return <_ArrowRight strokeWidth={3} {...props} />;
 }
 export const ArrowUp = withShrink(LR_ArrowUp);
@@ -87,6 +81,7 @@ export const Info = withShrink(LR_Info);
 export const Music = withShrink(LR_Music);
 export const RefreshCw = withShrink(LR_RefreshCw);
 export const Rocket = withShrink(LR_Rocket);
+export const Megaphone = withShrink(LR_Megaphone);
 export const Trophy = withShrink(LR_Trophy);
 export const CalendarRange = withShrink(LR_CalendarRange);
 export const Pause = withShrink(R_MdPause);
