@@ -13,9 +13,9 @@ Status: built end to end on master, uncommitted. The site lives at `/daily-seale
 - **Past days stay open.** Players can browse earlier pools and builds. A set filter comes later.
 - **Anonymous reveal.** After submitting, a player sees the original player's colors and record, without their name.
 - **Any Discord login can submit.** No linked LLU player account needed.
-- **Builds are public and anonymous.** Anyone can browse a past day's builds, and none shows who made it.
+- **Builds are public and anonymous.** Anyone can browse a past day's builds, and none shows who made it except the best-build winner, who is named.
 - **Lives under Tools** next to the mini games.
-- **Voting on the best build is a later extension.**
+- **Best-build vote.** A day's builds are open to votes for the 24 hours after its turnover, while the builds can no longer change. Any Discord login gets one vote per day and can change it until voting closes, never for its own build. The most votes wins, and a tie goes to the build that reached that count first. Counts stay hidden until voting closes. The winner shows under Best Build in the Card Breakdown and in the next morning's Discord post.
 
 ## Pool supply
 
@@ -151,7 +151,6 @@ These came out of the build and are open to change:
 
 ## Later
 
-- Voting on the best build among a few submitted builds.
 - A set filter on past days.
 - A streak for submitting on consecutive days.
 - Comparing your build to the original player's deck, which 17lands also returns.

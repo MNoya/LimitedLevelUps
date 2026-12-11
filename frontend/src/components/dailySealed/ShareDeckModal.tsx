@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, Download, Share2, X } from "lucide-react";
+import { Check, Copy, Download, Link2, Share2, X } from "lucide-react";
 import { canCopyImages, deferredBlob, lastImageDrawn, renderShareImage } from "../../lib/share-image";
 
 import { SetGlyph } from "../Brand";
@@ -49,6 +49,7 @@ export const ShareDeckModal = ({ view, onClose }: { view: BuilderView; onClose: 
       ? Math.min(1, frameWidth / stageWidth, (window.innerHeight * (narrow ? 0.75 : 0.7)) / stageHeight)
       : 0;
   const arenaCopy = useCopyFeedback();
+  const linkCopy = useCopyFeedback();
 
   useEffect(() => {
     if (canCopy) {
@@ -200,6 +201,17 @@ export const ShareDeckModal = ({ view, onClose }: { view: BuilderView; onClose: 
             )}
           </span>
           {canShare && <ShareAction disabled={!file} onClick={share} icon={<Share2 size={15} />} label="Share" />}
+          <ShareAction
+            disabled={false}
+            onClick={async () => {
+              if (!(await linkCopy.copy(view.linkText()))) {
+                view.copyBlocked();
+              }
+            }}
+            icon={linkCopy.copied ? <Check size={15} /> : <Link2 size={15} />}
+            label={linkCopy.copied ? "Copied" : narrow ? "Link" : "Copy Link"}
+            widestLabel={narrow ? "Copied" : "Copy Link"}
+          />
           <ShareAction
             disabled={false}
             onClick={async () => {

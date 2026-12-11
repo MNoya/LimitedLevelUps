@@ -6,7 +6,7 @@ import { ToggleSwitch } from "../../ToggleSwitch";
 import { Tooltip } from "../../Tooltip";
 
 export const SURFACE_BUTTON = cn(
-  "flex h-9 shrink-0 items-center gap-2 rounded-md border border-border bg-surface2 px-2.5 transition-colors",
+  "flex h-9 shrink-0 items-center gap-2 rounded-md border border-border bg-surface2 px-2.5 transition-colors tablet-touch:h-[44px] tablet-touch:min-w-[44px] tablet-touch:justify-center",
   "font-display text-[12px] tracking-[0.12em] text-subtle [-webkit-tap-highlight-color:transparent]",
   "hover:border-white/40 hover:bg-white/10 hover:text-text disabled:cursor-not-allowed disabled:opacity-40",
 );
@@ -98,7 +98,7 @@ export const ZoomControl = ({
   labelClassName?: string;
 }) => {
   const stepButton = cn(
-    "flex h-full w-8 items-center justify-center text-[16px] text-subtle transition-colors",
+    "flex h-full w-8 items-center justify-center text-[16px] text-subtle transition-colors tablet-touch:w-[44px]",
     "hover:bg-white/10 hover:text-text disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent",
   );
   const labelCell = "flex min-w-[52px] flex-1 items-center justify-center border-x border-border px-1.5";

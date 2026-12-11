@@ -287,6 +287,27 @@ class DailySealedBuild(Base):
     )
 
 
+class DailySealedBuilder(Base):
+    __tablename__ = "daily_sealed_builders"
+
+    user_id = Column(UUID(as_uuid=True), primary_key=True)
+    name    = Column(Text, nullable=False)
+
+
+class DailySealedVote(Base):
+    __tablename__ = "daily_sealed_votes"
+
+    user_id    = Column(UUID(as_uuid=True), nullable=False)
+    day        = Column(Date, ForeignKey("daily_sealed_pools.day", ondelete="CASCADE"), nullable=False)
+    build_key  = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        PrimaryKeyConstraint("user_id", "day"),
+    )
+
+
 class TrackerCollection(Base):
     __tablename__ = "tracker_collection"
 

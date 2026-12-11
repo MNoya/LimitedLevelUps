@@ -28,6 +28,7 @@ export interface CardActions {
   ratingFor?: RatingFor;
   ratingText?: (entry: PoolEntry) => string;
   dimmed?: (entry: PoolEntry) => boolean;
+  stamp?: (entry: PoolEntry) => string | null;
   marked?: (entry: PoolEntry) => boolean;
 }
 
@@ -195,12 +196,29 @@ export const DimmedVeil = () => (
   <span className="pointer-events-none absolute inset-0 rounded-[4.75%/3.5%] bg-bg/60 group-hover:hidden" />
 );
 
+const STAMPED_CARD = "grayscale brightness-[0.45]";
+
+const StampLabel = ({ text }: { text: string }) => (
+  <span className="text-center font-display text-[14px] uppercase tracking-[0.1em] text-white [text-shadow:0_1px_5px_rgba(0,0,0,0.95)]">
+    {text}
+  </span>
+);
+
 export const MarkedFrame = () => <span className={cn("pointer-events-none absolute", MARK_CARD_CLASS)} />;
 
-export const CardGrid = ({ entries, actions }: { entries: PoolEntry[]; actions: CardActions }) => (
-  <div className="grid grid-cols-3 gap-1.5">
+export const CardGrid = ({
+  entries,
+  actions,
+  columns = 3,
+}: {
+  entries: PoolEntry[];
+  actions: CardActions;
+  columns?: number;
+}) => (
+  <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
     {entries.map((entry) => {
       const rating = actions.ratingFor?.(entry) ?? null;
+      const stamp = actions.stamp?.(entry) ?? null;
       return (
         <button
           key={entry.index}
@@ -212,7 +230,12 @@ export const CardGrid = ({ entries, actions }: { entries: PoolEntry[]; actions: 
             actions.onPreview(entry);
           }}
         >
-          <CardFace card={entry.card} className="aspect-[488/680]" />
+          <CardFace card={entry.card} className={cn("aspect-[488/680]", stamp && STAMPED_CARD)} />
+          {stamp && (
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center px-2">
+              <StampLabel text={stamp} />
+            </span>
+          )}
           {actions.dimmed?.(entry) && <DimmedVeil />}
           {actions.marked?.(entry) && <MarkedFrame />}
           {rating !== null && <RatingBadge value={rating} text={actions.ratingText?.(entry)} />}
@@ -234,6 +257,7 @@ const StripButton = ({ entry, actions }: { entry: PoolEntry; actions: CardAction
   const pressTimer = useRef<number | null>(null);
   const pressed = useRef(false);
   const rating = actions.ratingFor?.(entry) ?? null;
+  const stamp = actions.stamp?.(entry) ?? null;
   const cancel = () => {
     if (pressTimer.current !== null) {
       window.clearTimeout(pressTimer.current);
@@ -261,9 +285,14 @@ const StripButton = ({ entry, actions }: { entry: PoolEntry; actions: CardAction
         }
       }}
     >
-      <TitleStrip card={entry.card} />
+      <TitleStrip card={entry.card} className={stamp ? STAMPED_CARD : undefined} />
       {actions.marked?.(entry) && <span className="pointer-events-none absolute inset-0 rounded-[3.8%/40%] border-2 border-green" />}
-      {rating !== null && (
+      {stamp && (
+        <span className="pointer-events-none absolute right-[15%] top-1/2 -translate-y-1/2">
+          <StampLabel text={stamp} />
+        </span>
+      )}
+      {rating !== null && !stamp && (
         <span className="absolute right-[15%] top-1/2 -translate-y-1/2 rounded bg-bg/90 px-1.5 font-num text-[14px] leading-[20px] text-text">
           {actions.ratingText?.(entry) ?? (rating * 100).toFixed(1)}
         </span>
@@ -272,8 +301,8 @@ const StripButton = ({ entry, actions }: { entry: PoolEntry; actions: CardAction
   );
 };
 
-const TitleStrip = ({ card }: { card: PoolCard }) => (
-  <div className="relative aspect-[432/42] w-full overflow-hidden rounded-[3.8%/40%] bg-surface2">
+const TitleStrip = ({ card, className }: { card: PoolCard; className?: string }) => (
+  <div className={cn("relative aspect-[432/42] w-full overflow-hidden rounded-[3.8%/40%] bg-surface2", className)}>
     <div className={TITLE_CROP}>
       <img
         src={card.image}

@@ -1,20 +1,19 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Check, Copy, EyeOff, LayoutGrid, Rows2, Share2, SlidersHorizontal, Undo2, X } from "lucide-react";
+import { LayoutGrid, Rows2, Share2, SlidersHorizontal, Undo2, X } from "lucide-react";
 
 import { SetGlyph } from "../Brand";
-import { useCopyFeedback } from "../CopyTextButton";
 import { cn } from "../../lib/utils";
 import { groupByColor, type CardGroup, type PoolEntry } from "../../data/dailySealed";
 import type { BuilderView, PhoneTab } from "../../pages/DailySealedPage";
 import { chipClass } from "../pod/review/reviewControls";
 import { BASICS_PILE_KEY } from "../../data/dailySealedLayout";
-import { CardGrid, CardPreview, ColumnRow, PHONE_PILE_WIDTH, StripList, type CardActions } from "./cards";
+import { CardGrid, CardPreview, ColumnRow, StripList, type CardActions } from "./cards";
 import {
   BasicsRow,
   ColorToggles,
   DeckCount,
   DeckSummary,
-  FillLandsButton,
+  AutoLandsToggle,
   FilterToggle,
   PoolFilterBar,
   RarityToggles,
@@ -23,12 +22,12 @@ import { FilterGroup } from "../TierFilterBar";
 import { PhoneBreakdown } from "./Breakdown";
 import { deckGroupRows } from "./deckGroups";
 import { ShareDeckModal, ShareImageWarmup } from "./ShareDeckModal";
-import { useHeight } from "./elementSize";
-import { DayNav, GREEN_CTA, PreviewMove, SubmitButton, Toast, TodayPoolLink } from "./shared";
+import { useHeight, useWidth } from "./elementSize";
+import { DayNav, GREEN_CTA, PreviewMove, SaveButton, Toast, TodayPoolLink, VoteLink } from "./shared";
 import { DECK_LAYOUT_KEY, usePreference, type DeckLayout } from "./usePreference";
+import { usePhoneCardZoom } from "./usePhoneCardZoom";
 
 type Tab = PhoneTab | "results";
-
 
 export const MobileBuilder = ({ view }: { view: BuilderView }) => {
   const tab: Tab = view.showingBreakdown ? "results" : view.phoneTab;
@@ -36,22 +35,26 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
   const barHeight = useHeight(barRef);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [voteSlot, setVoteSlot] = useState<HTMLElement | null>(null);
   const { builder } = view;
   return (
-    <div className={cn("flex flex-col", tab === "results" ? "pb-6" : "pb-[60px]")}>
-      <div className="flex items-center justify-between gap-2 px-2 pt-2 font-display text-[13px] tracking-[0.14em] text-subtle">
-        <span className="truncate">
-          {view.setName.toUpperCase()} POOL <span className="text-green">#{view.pool.poolNumber}</span>
+    <div className="flex flex-col pb-[60px]">
+      <div className="flex items-center gap-2 px-2 pt-2 font-display text-[13px] tracking-[0.14em] text-subtle">
+        <PoolTitle setName={view.setName} poolNumber={view.pool.poolNumber} />
+        <span className="flex flex-1 justify-center">
+          {!view.isToday && <TodayPoolLink className="px-2.5" />}
+          {view.voteLink && <VoteLink link={view.voteLink} className="px-2.5" />}
         </span>
-        <DayNav view={view} withToday={false} />
+        <span className="shrink-0">
+          <DayNav view={view} withToday={false} shortWeekday />
+        </span>
       </div>
-      {!view.isToday && <TodayPoolLink className="mx-2 mt-1.5" />}
       <div ref={barRef} className="sticky top-0 z-40 flex items-center gap-2 border-b border-border bg-bg px-2 py-1.5">
         <SetGlyph code={view.pool.setCode} size={22} />
         <div
           className={cn(
             "grid flex-1 gap-1",
-            view.results.available ? "grid-cols-[auto_auto_minmax(0,1fr)]" : "grid-cols-2",
+            view.results.available ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(max-content,1.5fr)]" : "grid-cols-2",
           )}
         >
           <TabButton
@@ -78,17 +81,6 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
             />
           )}
         </div>
-        <CopyIconButton label="Copy Link" text={view.linkText} onBlocked={view.copyBlocked}>
-          <Copy size={16} />
-        </CopyIconButton>
-        <button
-          type="button"
-          aria-label="Share"
-          onClick={() => setSharing(true)}
-          className={cn("flex h-9 w-9 shrink-0 items-center justify-center", GREEN_CTA)}
-        >
-          <Share2 size={16} />
-        </button>
       </div>
       {view.notice && <Toast notice={view.notice} phone />}
       {sharing && <ShareDeckModal view={view} onClose={() => setSharing(false)} />}
@@ -97,10 +89,10 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
       {tab === "deck" && <DeckTab view={view} />}
       {tab === "results" && (
         <div className="px-2">
-          <PhoneBreakdown view={view} stickyTop={barHeight} />
+          <PhoneBreakdown view={view} stickyTop={barHeight} voteSlot={voteSlot} />
         </div>
       )}
-      {tab !== "results" && <BottomBar view={view} />}
+      <BottomBar view={view} building={tab !== "results"} onShare={() => setSharing(true)} voteSlotRef={setVoteSlot} />
       {filtersOpen && (
         <FilterSheet onClose={() => setFiltersOpen(false)}>
           <PoolFilterBar
@@ -118,7 +110,7 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
       )}
       {view.preview && (
         <CardPreview entry={view.preview} onClose={view.closePreview} step={view.previewStep}>
-          <PreviewMove view={view} entry={view.preview} />
+          <PreviewMove view={view} entry={view.preview} canHide={false} />
         </CardPreview>
       )}
     </div>
@@ -127,11 +119,13 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
 
 const PoolTab = ({ view, onOpenFilters }: { view: BuilderView; onOpenFilters: () => void }) => {
   const [layout, setLayout] = usePreference<"strips" | "cards">("daily-sealed:pool-view", "cards");
+  const areaRef = useRef<HTMLDivElement>(null);
+  const zoom = usePhoneCardZoom(areaRef);
   const fullCards = layout === "cards";
   const groups = groupByColor(view.sideEntries);
-  const shownTotal = view.showHidden ? view.builder.hidden.length : view.builder.side.length;
+  const ratingsOffered = view.ratingsAvailable || view.ratingsLoading;
   return (
-    <div className="flex flex-col gap-3 px-2 pt-2">
+    <div ref={areaRef} className="flex flex-col gap-3 px-2 pt-2" style={{ touchAction: PAN_ONLY }}>
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-1">
           <FilterGroup stacked joined>
@@ -140,18 +134,39 @@ const PoolTab = ({ view, onOpenFilters }: { view: BuilderView; onOpenFilters: ()
               onChange={view.setFilters}
               compact
               withColorless
-              extraTogglesClassName="max-[419px]:hidden"
+              toggleClassName={SMALL_PHONE_TOGGLE}
+              extraTogglesClassName="max-[429px]:hidden"
             />
           </FilterGroup>
           <FilterGroup stacked joined>
-            <RarityToggles setCode={view.pool.setCode} filters={view.filters} onChange={view.setFilters} compact />
+            <RarityToggles
+              setCode={view.pool.setCode}
+              filters={view.filters}
+              onChange={view.setFilters}
+              compact
+              toggleClassName={SMALL_PHONE_TOGGLE}
+            />
           </FilterGroup>
-          <div className="ml-auto flex gap-2">
-            <FilterToggle small active={view.showHidden} onClick={view.toggleShowHidden} label="Show hidden cards">
-              <EyeOff size={14} />
-              <span className="text-[12px]">{view.builder.hidden.length}</span>
-            </FilterToggle>
-            <FilterToggle small active={false} onClick={onOpenFilters} label="Filters">
+          <div className="ml-auto flex gap-1 min-[375px]:gap-2">
+            {ratingsOffered && (
+              <FilterToggle
+                small
+                active={view.ratings}
+                onClick={view.toggleRatings}
+                disabled={!view.ratingsAvailable}
+                label="Show GIH WR"
+                className={SMALL_PHONE_TOGGLE}
+              >
+                <span className="font-display text-[12px] tracking-[0.1em]">GIH</span>
+              </FilterToggle>
+            )}
+            <FilterToggle
+              small
+              active={false}
+              onClick={onOpenFilters}
+              label="Filters"
+              className={SMALL_PHONE_TOGGLE}
+            >
               <SlidersHorizontal size={14} />
             </FilterToggle>
             <FilterToggle
@@ -159,29 +174,22 @@ const PoolTab = ({ view, onOpenFilters }: { view: BuilderView; onOpenFilters: ()
               active={fullCards}
               onClick={() => setLayout(fullCards ? "strips" : "cards")}
               label="Show full cards"
+              className={SMALL_PHONE_TOGGLE}
             >
               <LayoutGrid size={14} />
             </FilterToggle>
           </div>
         </div>
-        {view.sideEntries.length !== shownTotal && <PoolCount shown={view.sideEntries.length} total={shownTotal} />}
+        {view.sideEntries.length !== view.listedCount && (
+          <PoolCount shown={view.sideEntries.length} total={view.listedCount} />
+        )}
       </div>
-      {view.showHidden && (
-        <div className="flex items-center justify-between text-[12px] text-muted">
-          <span>Hidden cards</span>
-          {view.builder.hidden.length > 0 && (
-            <button type="button" onClick={view.builder.clearHidden} className="text-subtle underline">
-              Clear Hidden
-            </button>
-          )}
-        </div>
-      )}
       {groups.length === 0 && (
         <span className="py-6 text-center text-[13px] text-muted">No cards match these filters</span>
       )}
       {groups.map((group) =>
         fullCards ? (
-          <CardGrid key={group.key} entries={group.entries} actions={view.sideActions} />
+          <CardGrid key={group.key} entries={group.entries} actions={view.sideActions} columns={zoom.poolColumns} />
         ) : (
           <StripList key={group.key} entries={group.entries} actions={view.sideActions} />
         ),
@@ -193,16 +201,18 @@ const PoolTab = ({ view, onOpenFilters }: { view: BuilderView; onOpenFilters: ()
 const DeckTab = ({ view }: { view: BuilderView }) => {
   const { builder } = view;
   const [deckLayout, setDeckLayout] = usePreference<DeckLayout>(DECK_LAYOUT_KEY, "piles");
+  const areaRef = useRef<HTMLDivElement>(null);
+  const zoom = usePhoneCardZoom(areaRef);
   const basicsKey = BASICS_PILE_KEY[builder.sort.deck];
   const runs = deckGroupRows(view);
   return (
-    <div className="flex flex-col gap-3 px-2 pt-2">
+    <div ref={areaRef} className="flex flex-col gap-3 px-2 pt-2" style={{ touchAction: PAN_ONLY }}>
       <div className="rounded border border-border bg-surface px-2.5 py-2">
         <DeckSummary builder={builder} />
       </div>
       <BasicsRow builder={builder} readOnly={false} />
-      <div className="flex items-center gap-1 [&>button:first-child]:flex-1">
-        <FillLandsButton builder={builder} />
+      <div className="flex items-center gap-1 [&>*:first-child]:flex-1">
+        <AutoLandsToggle builder={builder} />
         <FilterToggle small active={builder.split} onClick={builder.toggleSplit} label="Split creatures">
           <Rows2 size={15} />
         </FilterToggle>
@@ -233,7 +243,7 @@ const DeckTab = ({ view }: { view: BuilderView }) => {
         return (
           <div key={run} className="-mx-2 overflow-x-auto px-2 pb-1">
             <div className="w-max">
-              <ColumnRow groups={filled} setCode={view.pool.setCode} width={PHONE_PILE_WIDTH} actions={view.deckActions} />
+              <ColumnRow groups={filled} setCode={view.pool.setCode} width={zoom.pileWidth} actions={view.deckActions} />
             </div>
           </div>
         );
@@ -241,6 +251,26 @@ const DeckTab = ({ view }: { view: BuilderView }) => {
     </div>
   );
 };
+
+const PoolTitle = ({ setName, poolNumber }: { setName: string; poolNumber: number }) => {
+  const slotRef = useRef<HTMLSpanElement>(null);
+  const fullRef = useRef<HTMLSpanElement>(null);
+  const slotWidth = useWidth(slotRef);
+  const fullWidth = useWidth(fullRef);
+  const fits = fullWidth <= slotWidth;
+  return (
+    <span ref={slotRef} className="relative min-w-0 flex-1 overflow-hidden whitespace-nowrap">
+      <span ref={fullRef} aria-hidden className="invisible absolute">
+        {setName.toUpperCase()} #{poolNumber}
+      </span>
+      {fits && <>{setName.toUpperCase()} </>}
+      <span className="text-green">#{poolNumber}</span>
+    </span>
+  );
+};
+
+const PAN_ONLY = "pan-x pan-y";
+const SMALL_PHONE_TOGGLE = "max-[374px]:min-w-[24px] max-[374px]:px-0";
 
 const landsLast = (groups: CardGroup[], basicsKey: string) => {
   const isLandGroup = (group: CardGroup) => group.key === basicsKey || group.key === "land";
@@ -256,19 +286,44 @@ const PoolCount = ({ shown, total }: { shown: number; total: number }) => (
   </span>
 );
 
-const BottomBar = ({ view }: { view: BuilderView }) => (
-  <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-1.5 border-t border-border bg-surface px-2 py-2">
-    <DeckCount size={view.builder.deckSize} />
-    <IconButton label="Undo" onClick={view.builder.undo} disabled={!view.builder.canUndo}>
-      <Undo2 size={16} />
-    </IconButton>
-    {view.submitState.visible ? (
-      <SubmitButton view={view} wide />
-    ) : (
-      <span className="flex-1 text-center text-[12px] text-muted">Submissions closed</span>
-    )}
-  </div>
-);
+const BottomBar = ({
+  view,
+  building,
+  onShare,
+  voteSlotRef,
+}: {
+  view: BuilderView;
+  building: boolean;
+  onShare: () => void;
+  voteSlotRef: (slot: HTMLElement | null) => void;
+}) => {
+  const shareReady = !view.submitState.visible || view.submitState.saved;
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-1.5 border-t border-border bg-surface px-2 py-2">
+      {building && (
+        <>
+          <DeckCount size={view.builder.deckSize} />
+          <IconButton label="Undo" onClick={view.builder.undo} disabled={!view.builder.canUndo}>
+            <Undo2 size={16} />
+          </IconButton>
+        </>
+      )}
+      {view.submitState.visible ? <SaveButton view={view} wide /> : <span ref={voteSlotRef} className="flex flex-1" />}
+      <button
+        type="button"
+        aria-label="Share"
+        onClick={onShare}
+        className={cn(
+          "flex h-10 shrink-0 items-center justify-center gap-2 px-3 font-display text-[14px] tracking-[0.14em]",
+          shareReady ? GREEN_CTA : "rounded border border-border bg-surface2 text-subtle",
+        )}
+      >
+        <Share2 size={16} />
+        SHARE
+      </button>
+    </div>
+  );
+};
 
 const TabButton = ({
   active,
@@ -289,8 +344,10 @@ const TabButton = ({
       chipClass(active),
     )}
   >
-    {label}
-    {count !== null && <span className="font-num text-[12px]">{count}</span>}
+    <span className="inline-flex items-baseline gap-1.5 leading-none">
+      {label}
+      {count !== null && <span className="font-num text-[13px]">{count}</span>}
+    </span>
   </button>
 );
 
@@ -315,38 +372,6 @@ const IconButton = ({
     {children}
   </button>
 );
-
-const CopyIconButton = ({
-  label,
-  text,
-  onBlocked,
-  children,
-}: {
-  label: string;
-  text: () => string;
-  onBlocked: () => void;
-  children: ReactNode;
-}) => {
-  const { copied, copy } = useCopyFeedback();
-  const run = async () => {
-    if (!(await copy(text()))) {
-      onBlocked();
-    }
-  };
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={run}
-      className={cn(
-        "flex h-9 w-9 shrink-0 items-center justify-center rounded border transition-colors",
-        copied ? "border-green/60 text-green" : "border-border2 text-subtle",
-      )}
-    >
-      {copied ? <Check size={16} /> : children}
-    </button>
-  );
-};
 
 const FilterSheet = ({ onClose, children }: { onClose: () => void; children: ReactNode }) => (
   <div className="fixed inset-0 z-[90] flex items-end bg-black/60" onClick={onClose}>

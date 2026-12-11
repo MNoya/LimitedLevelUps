@@ -27,8 +27,8 @@ export const Panel = ({ title, grow = false, children }: { title: string; grow?:
 );
 
 export const SortControls = ({ onSort }: { onSort: (key: SortKey) => void }) => (
-  <div className="ml-4 flex items-center gap-2">
-    <span className="font-display text-[13px] tracking-[0.18em] text-subtle">SORT BY</span>
+  <div className="ml-4 flex items-center gap-2 max-[1279px]:ml-0">
+    <span className="font-display text-[13px] tracking-[0.18em] text-subtle max-[1279px]:hidden">SORT BY</span>
     <div className="flex gap-1">
       {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
         <button
@@ -36,7 +36,7 @@ export const SortControls = ({ onSort }: { onSort: (key: SortKey) => void }) => 
           type="button"
           onClick={() => onSort(key)}
           className={cn(
-            "h-8 px-2.5 text-[12px] uppercase tracking-[0.12em]",
+            "h-8 whitespace-nowrap px-2.5 text-[12px] uppercase tracking-[0.12em]",
             chipClass(false),
             "transition-[color,background-color,border-color,transform] duration-100",
             "hover:border-green/60 hover:bg-green/15 hover:text-green active:scale-95 active:bg-green/30",
@@ -74,7 +74,7 @@ export const Pane = ({
     {...{ [DROP_ZONE_ATTR]: zone }}
     className={cn("flex min-h-0 flex-col border-b border-border last:border-b-0", className)}
   >
-    <div className="flex h-10 shrink-0 items-center gap-4 border-b border-border bg-surface px-3">
+    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-surface px-3 py-0.5">
       <div className="flex items-baseline gap-2">
         {title}
         {count !== null && total !== undefined && total !== count && (
@@ -115,7 +115,7 @@ export const DeckPanel = ({
 }: {
   title: ReactNode;
   storageKey: string;
-  count: number | string | null;
+  count: ReactNode;
   controls: ReactNode;
   extra?: ReactNode;
   children: ReactNode;
@@ -134,9 +134,9 @@ export const DeckPanel = ({
         className="flex"
       >
         <div className="flex w-full items-center gap-4 px-3">
-          <div className="flex items-baseline gap-2">
+          <div className="flex shrink-0 items-baseline gap-2 whitespace-nowrap">
             {title}
-            {count !== null && <span className="font-num text-[14px] text-subtle">{count}</span>}
+            {count}
           </div>
           <span onPointerDown={keepPress}>{controls}</span>
           <span className="ml-auto" onPointerDown={keepPress}>

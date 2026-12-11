@@ -31,6 +31,7 @@ from bot.services.transcript_cards import apply_transcript_edit
 log = logging.getLogger(__name__)
 
 _ALLOWED_VIEWS = {
+    "public_daily_sealed_best_builds",
     "public_daily_sealed_builds",
     "public_daily_sealed_pools",
     "public_color_events",
@@ -87,6 +88,7 @@ _TRACKER_TABLES = {
     "fantasy_picks": ("user_id", "event_code", "slot", "from_round"),
     "fantasy_bracket_picks": ("user_id", "event_code", "position"),
     "daily_sealed_builds": ("user_id", "day"),
+    "daily_sealed_votes": ("user_id", "day"),
 }
 DEV_USER_ID = "00000000-0000-4000-8000-000000000001"
 DEV_JWT_CLAIMS = json.dumps({"sub": DEV_USER_ID})
@@ -446,9 +448,10 @@ def main() -> None:
     app.router.add_delete("/rest/v1/{view}", _handle_view)
     app.router.add_route("OPTIONS", "/rest/v1/{view}", _handle_view)
 
-    log.info("local supabase proxy → docker postgres, listening on http://0.0.0.0:3001")
-    log.info("set VITE_SUPABASE_URL=http://localhost:3001 in frontend/.env.local")
-    web.run_app(app, host="0.0.0.0", port=3001, print=None)
+    port = int(os.environ.get("LOCAL_PROXY_PORT", "3001"))
+    log.info(f"local supabase proxy → docker postgres, listening on http://0.0.0.0:{port}")
+    log.info(f"set VITE_SUPABASE_URL=http://localhost:{port} in frontend/.env.local")
+    web.run_app(app, host="0.0.0.0", port=port, print=None)
 
 
 if __name__ == "__main__":

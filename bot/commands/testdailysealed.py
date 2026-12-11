@@ -7,17 +7,12 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord.ext import commands
 
-from bot.commands.test_group import test_group
-from bot.database import SessionLocal
+from bot.commands.test_group import HALL_OF_FAME, test_group
 from bot.services.daily_sealed import serving_day
-from bot.services.daily_sealed_post import (
-    DAILY_SEALED_ROLE_NAME,
-    PoolSummary,
-    pool_summary,
-)
+from bot.services.daily_sealed_post import DAILY_SEALED_ROLE_NAME, BestBuild, PoolSummary
 from bot.services.pod_roles import role_mention
 from bot.sets import active_set_code
-from bot.tasks.daily_sealed_post import daily_sealed_view
+from bot.tasks.daily_sealed_post import daily_sealed_view, load_post_summaries
 
 
 async def setup(bot: commands.Bot) -> None:
@@ -26,18 +21,20 @@ async def setup(bot: commands.Bot) -> None:
     async def test_dailysealed(ctx: commands.Context) -> None:
         """Owner-only. Post today's Daily Sealed card from stored pools, or from sample pools when none exist"""
         today = serving_day(datetime.now(timezone.utc))
-        stored_today, stored_yesterday = await asyncio.to_thread(_load_summaries, today)
+        stored_today, stored_yesterday, stored_best = await asyncio.to_thread(load_post_summaries, today)
         sample_today, sample_yesterday = _sample_summaries(today)
+        sample_best = BestBuild(
+            day=today - timedelta(days=2),
+            number=sample_yesterday.number - 1,
+            votes=7,
+            colors="WUb",
+            name=HALL_OF_FAME[0],
+        )
         mention = role_mention(ctx.guild, DAILY_SEALED_ROLE_NAME)
-        for current, previous in ((stored_today or sample_today, stored_yesterday or sample_yesterday),
-                                  (sample_today, _empty(sample_yesterday))):
-            view = daily_sealed_view(current, previous, mention)
-            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
-
-
-def _load_summaries(today) -> tuple[PoolSummary | None, PoolSummary | None]:
-    with SessionLocal() as session:
-        return pool_summary(session, today), pool_summary(session, today - timedelta(days=1))
+        view = daily_sealed_view(
+            stored_today or sample_today, stored_yesterday or sample_yesterday, mention, stored_best or sample_best,
+        )
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
 
 def _sample_summaries(today) -> tuple[PoolSummary, PoolSummary]:
@@ -52,10 +49,3 @@ def _sample_summaries(today) -> tuple[PoolSummary, PoolSummary]:
         wins=2, losses=3,
     )
     return current, yesterday
-
-
-def _empty(summary: PoolSummary) -> PoolSummary:
-    return PoolSummary(
-        day=summary.day, set_code=summary.set_code, number=summary.number, build_count=0, pair_counts=[],
-        colors=summary.colors, event_format=summary.event_format, wins=summary.wins, losses=summary.losses,
-    )

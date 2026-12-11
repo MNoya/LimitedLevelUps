@@ -4,7 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import func, select
+import discord
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from bot import emojis
@@ -20,8 +21,14 @@ MSG_HEADER = "### {set_code} #{number} {role}"
 MSG_BUILD_LINK = "[**Build today's pool**]({url}) {llu}"
 MSG_YESTERDAY = "[**Yesterday's original build**]({url}) {event} {record} {colors}"
 MSG_BUILDS = "👷 [**Yesterday's builds**]({url}): {pairs}"
+MSG_BEST_BUILD = "🏆 [**Best Build (#{number})**]({url}) {colors} {votes}"
+MSG_BEST_BUILD_BY = "🏆 [**Best Build (#{number})**]({url}) {name} {colors} {votes}"
 BREAKDOWN_ANCHOR = "on-color"
 ORIGINAL_BUILD_ANCHOR = "original"
+VOTE_ANCHOR = "vote"
+BEST_BUILD_ANCHOR = "best"
+MIN_BUILDS_TO_VOTE = 2
+BEST_BUILD_SQL = text("SELECT votes, colors, name FROM public_daily_sealed_best_builds WHERE day = :day")
 PAIR_SEPARATOR = "    "
 SEALED_EVENT_NAMES = {
     "Sealed": "Sealed",
@@ -51,6 +58,15 @@ class PoolSummary:
     losses: int
 
 
+@dataclass(frozen=True)
+class BestBuild:
+    day: date
+    number: int
+    votes: int
+    colors: str
+    name: str | None = None
+
+
 def pool_url(day: date) -> str:
     return f"{settings.public_site_url.rstrip('/')}/daily-sealed/{day.isoformat()}"
 
@@ -59,9 +75,7 @@ def pool_summary(session: Session, day: date) -> PoolSummary | None:
     pool = session.get(DailySealedPool, day)
     if pool is None:
         return None
-    number = session.execute(
-        select(func.count()).where(DailySealedPool.set_code == pool.set_code, DailySealedPool.day <= day)
-    ).scalar_one()
+    number = pool_number(session, pool)
     build_colors = session.execute(select(DailySealedBuild.colors).where(DailySealedBuild.day == day)).scalars().all()
     return PoolSummary(
         day=day,
@@ -74,6 +88,20 @@ def pool_summary(session: Session, day: date) -> PoolSummary | None:
         wins=pool.wins,
         losses=pool.losses,
     )
+
+
+def pool_number(session: Session, pool: DailySealedPool) -> int:
+    return session.execute(
+        select(func.count()).where(DailySealedPool.set_code == pool.set_code, DailySealedPool.day <= pool.day)
+    ).scalar_one()
+
+
+def best_build(session: Session, day: date) -> BestBuild | None:
+    row = session.execute(BEST_BUILD_SQL, {"day": day}).first()
+    pool = session.get(DailySealedPool, day) if row is not None else None
+    if pool is None:
+        return None
+    return BestBuild(day=day, number=pool_number(session, pool), votes=row.votes, colors=row.colors, name=row.name)
 
 
 def pair_counts(build_colors: list[str]) -> list[tuple[str, int]]:
@@ -91,14 +119,34 @@ def main_colors(colors: str) -> str:
     return ordered or "C"
 
 
-def build_daily_sealed_post(today: PoolSummary, yesterday: PoolSummary | None, role_mention: str) -> str:
+def build_daily_sealed_post(
+    today: PoolSummary, yesterday: PoolSummary | None, role_mention: str, best: BestBuild | None = None,
+) -> str:
     lines = [
         MSG_HEADER.format(role=role_mention, set_code=today.set_code, number=today.number),
         MSG_BUILD_LINK.format(url=pool_url(today.day), llu=emojis.get("llu")).rstrip(),
     ]
-    if yesterday is not None:
-        lines.extend(yesterday_lines(yesterday))
+    results = yesterday_lines(yesterday) if yesterday is not None else []
+    if best is not None:
+        results.extend(["", best_build_line(best)] if results else [best_build_line(best)])
+    if results:
+        lines.append("")
+        lines.extend(results)
     return "\n".join(lines)
+
+
+def best_build_line(best: BestBuild) -> str:
+    votes = "1 vote" if best.votes == 1 else f"{best.votes} votes"
+    url = f"{pool_url(best.day)}#{BEST_BUILD_ANCHOR}"
+    if best.name:
+        return MSG_BEST_BUILD_BY.format(
+            number=best.number,
+            url=url,
+            name=discord.utils.escape_markdown(best.name),
+            colors=color_glyph(best.colors),
+            votes=votes,
+        )
+    return MSG_BEST_BUILD.format(number=best.number, url=url, colors=color_glyph(best.colors), votes=votes)
 
 
 def yesterday_lines(summary: PoolSummary) -> list[str]:
@@ -113,7 +161,13 @@ def yesterday_lines(summary: PoolSummary) -> list[str]:
     if summary.pair_counts:
         pairs = PAIR_SEPARATOR.join(f"{color_glyph(pair)} {count}" for pair, count in summary.pair_counts)
         lines.append(MSG_BUILDS.format(url=f"{url}#{BREAKDOWN_ANCHOR}", pairs=pairs))
-    return [""] + lines if lines else []
+    return lines
+
+
+def vote_url(yesterday: PoolSummary | None) -> str | None:
+    if yesterday is None or yesterday.build_count < MIN_BUILDS_TO_VOTE:
+        return None
+    return f"{pool_url(yesterday.day)}#{VOTE_ANCHOR}"
 
 
 def color_glyph(colors: str) -> str:

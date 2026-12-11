@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
-import { ChartPie, Check, Copy, Hammer, RotateCcw, Share2, Undo2 } from "lucide-react";
-import { useCopyFeedback } from "../CopyTextButton";
+import { ChartPie, Hammer, RotateCcw, Share2, Undo2 } from "lucide-react";
 
 import { LLU_LOGO_SRC, SetGlyph } from "../Brand";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/utils";
-import { DECK_SIZE } from "../../data/dailySealed";
 import { BASICS_PILE_KEY, basicsColumnAt, basicsRow } from "../../data/dailySealedLayout";
 import type { BuilderView } from "../../pages/DailySealedPage";
 import { CardPreview } from "./cards";
-import { BasicsGrid, DeckCount, DeckStats, FillLandsButton, PoolFilterBar } from "./controls";
+import { AutoLandsToggle, BasicsGrid, DeckCountLabel, DeckStats, PoolFilterBar } from "./controls";
 import { HiddenToggle, ListPanel, PileBoard } from "./piles";
 import { PileDragGhost, usePileDrag } from "./pileDrag";
 import { DeckPanel, Pane, Panel, SIDEBAR_WIDTH_CLASS, SortControls } from "./panels";
@@ -20,7 +18,7 @@ import { useWidth } from "./elementSize";
 import { DesktopBreakdown } from "./Breakdown";
 import { TabButton } from "../TabButton";
 import { SURFACE_BUTTON, SwitchToggle, useCtrlWheelZoom, ZoomControl } from "../pod/review/reviewControls";
-import { DayNav, GREEN_CTA, PreviewMove, SubmitButton, Toast } from "./shared";
+import { BuildDock, DayNav, GREEN_CTA, PreviewMove, Toast } from "./shared";
 import { useCountdown } from "./useCountdown";
 import { ShareDeckModal, ShareImageWarmup } from "./ShareDeckModal";
 import { Tooltip } from "../Tooltip";
@@ -77,7 +75,7 @@ export const DesktopBuilder = ({ view }: { view: BuilderView }) => {
                 <BasicsGrid
                   basics={builder.basics}
                   onAdjust={builder.adjustBasic}
-                  footer={<FillLandsButton builder={builder} />}
+                  footer={<AutoLandsToggle builder={builder} />}
                 />
               </Panel>
               <Panel title="DECK">
@@ -136,7 +134,7 @@ export const DesktopBuilder = ({ view }: { view: BuilderView }) => {
               <DeckPanel
                 title={<h2 className="font-display text-[15px] tracking-[0.18em]">DECK</h2>}
                 storageKey="daily-sealed:deck"
-                count={`${builder.deckSize} / ${DECK_SIZE}`}
+                count={<DeckCountLabel size={builder.deckSize} />}
                 controls={<SortControls onSort={(key) => builder.sortBy("deck", key)} />}
                 extra={
                   <SwitchToggle
@@ -200,31 +198,37 @@ const Header = ({
   const countdown = useCountdown(view.isToday);
   const [sharing, setSharing] = useState(false);
   return (
-    <div className="flex h-12 shrink-0 items-center gap-4 border-b border-border px-3 max-[1679px]:gap-3">
-      <Link to="/tools" aria-label="Back to Tools" className="shrink-0">
-        <img src={LLU_LOGO_SRC} alt="" className="h-8 w-8" />
-      </Link>
-      <SetGlyph code={view.pool.setCode} size={22} />
-      <div className="flex min-w-0 items-center gap-3 whitespace-nowrap">
-        <div className="flex items-baseline gap-3">
-          <h1 className="font-display text-[18px] leading-none tracking-[0.12em]">DAILY SEALED</h1>
-          <span className="font-display text-[14px] leading-none tracking-[0.12em] text-subtle">
-            <span className="max-[1679px]:hidden">{view.setName.toUpperCase()} POOL </span>
-            <span className="text-green">#{view.pool.poolNumber}</span>
-          </span>
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-border px-3 min-[1280px]:h-12 max-[1679px]:gap-x-3 max-[1279px]:gap-y-1.5 max-[1279px]:py-1.5">
+      <div className="order-1 flex min-w-0 items-center gap-x-4 max-[1679px]:gap-x-3">
+        <Link
+          to="/tools"
+          aria-label="Back to Tools"
+          className="flex shrink-0 items-center justify-center tablet-touch:h-[44px] tablet-touch:w-[44px]"
+        >
+          <img src={LLU_LOGO_SRC} alt="" className="h-8 w-8" />
+        </Link>
+        <SetGlyph code={view.pool.setCode} size={22} />
+        <div className="flex min-w-0 items-center gap-3 whitespace-nowrap">
+          <div className="flex items-baseline gap-3">
+            <h1 className="font-display text-[18px] leading-none tracking-[0.12em]">DAILY SEALED</h1>
+            <span className="font-display text-[14px] leading-none tracking-[0.12em] text-subtle">
+              <span className="max-[1679px]:hidden">{view.setName.toUpperCase()} POOL </span>
+              <span className="text-green">#{view.pool.poolNumber}</span>
+            </span>
+          </div>
+          <div className="ml-1 font-display text-[15px] leading-none tracking-[0.14em] text-subtle">
+            <DayNav view={view} dateClassName="relative top-px" />
+          </div>
+          {countdown && (
+            <span className="ml-2 w-[11em] text-[13px] leading-none text-subtle max-[1679px]:hidden">
+              New pool in {countdown}
+            </span>
+          )}
         </div>
-        <div className="ml-1 font-display text-[15px] leading-none tracking-[0.14em] text-subtle">
-          <DayNav view={view} dateClassName="relative top-px" />
-        </div>
-        {countdown && (
-          <span className="ml-2 w-[11em] text-[13px] leading-none text-subtle max-[1679px]:hidden">
-            New pool in {countdown}
-          </span>
-        )}
       </div>
-      <div className="flex min-w-0 flex-1 justify-center self-stretch">
+      <div className="order-2 flex min-w-0 flex-1 justify-center self-stretch max-[1279px]:order-4 max-[1279px]:flex-none">
         {view.results.available && (
-          <div className="flex shrink-0 [&>button]:h-full [&>button]:flex-none [&>button]:gap-2 [&>button]:px-5 max-[1679px]:[&>button]:px-2.5">
+          <div className="flex shrink-0 [&>button]:h-full [&>button]:flex-none [&>button]:gap-2 [&>button]:px-5 max-[1679px]:[&>button]:px-2.5 max-[1279px]:[&>button]:h-[44px]">
             <TabButton active={mode === "build"} onClick={() => onMode("build")}>
               <Hammer size={16} />
               BUILD
@@ -238,41 +242,46 @@ const Header = ({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-1.5 [&>*]:h-9">
-        <BuildActions shown={mode === "build"}>
-          {zoomControl}
-          <HeaderButton icon={<Undo2 size={15} />} label="Undo" onClick={builder.undo} disabled={!builder.canUndo} />
-          <HeaderButton icon={<RotateCcw size={15} />} label="Reset" onClick={builder.reset} />
-          <DeckCount size={builder.deckSize} />
-        </BuildActions>
-        <CopyHeaderButton
-          icon={<Copy size={15} />}
-          label="Copy Link"
-          text={view.linkText}
-          onBlocked={view.copyBlocked}
-        />
+      <BuildActions shown={mode === "build"} className="order-3 max-[1279px]:order-5 max-[1279px]:ml-auto">
+        {zoomControl}
+        <HeaderButton icon={<Undo2 size={15} />} label="Undo" onClick={builder.undo} disabled={!builder.canUndo} />
+        <HeaderButton icon={<RotateCcw size={15} />} label="Reset" onClick={builder.reset} />
+      </BuildActions>
+      <BuildActions shown={mode === "breakdown" || !submitState.visible} className="order-4 max-[1279px]:order-6">
         <Tooltip label="Share an image of your deck" side="bottom">
           <button
             type="button"
             onClick={() => setSharing(true)}
-            className={cn("flex items-center gap-2 whitespace-nowrap px-3", GREEN_CTA)}
+            aria-label="Share"
+            tabIndex={mode === "breakdown" || !submitState.visible ? undefined : -1}
+            className={cn("flex items-center justify-center gap-2 whitespace-nowrap px-3 tablet-touch:min-w-[44px]", GREEN_CTA)}
           >
             <Share2 size={15} />
-            SHARE
+            <span className={NARROW_HIDDEN}>SHARE</span>
           </button>
         </Tooltip>
-        <BuildActions shown={mode === "build" || submitState.submitted}>
-          {submitState.visible && <SubmitButton view={view} statusOnly={mode === "breakdown"} />}
-        </BuildActions>
-      </div>
+      </BuildActions>
+      <div className="order-3 hidden basis-full max-[1279px]:block" />
+      {mode === "build" && <BuildDock view={view} onShare={() => setSharing(true)} />}
       {sharing && <ShareDeckModal view={view} onClose={() => setSharing(false)} />}
       {view.submits > 0 && <ShareImageWarmup key={view.submits} view={view} />}
     </div>
   );
 };
 
-const BuildActions = ({ shown, children }: { shown: boolean; children: ReactNode }) => (
-  <div aria-hidden={!shown} className={cn("flex items-center gap-1.5 [&>*]:h-9", !shown && "invisible")}>
+const HEADER_GROUP = "flex items-center gap-1.5 [&>*]:h-9 tablet-touch:[&>*]:h-[44px]";
+const NARROW_HIDDEN = "max-[1279px]:hidden";
+
+const BuildActions = ({
+  shown,
+  className,
+  children,
+}: {
+  shown: boolean;
+  className?: string;
+  children: ReactNode;
+}) => (
+  <div aria-hidden={!shown} className={cn(HEADER_GROUP, !shown && "invisible", className)}>
     {children}
   </div>
 );
@@ -288,43 +297,11 @@ const HeaderButton = ({
   onClick: () => void;
   disabled?: boolean;
 }) => (
-  <button type="button" onClick={onClick} disabled={disabled} className={SURFACE_BUTTON}>
+  <button type="button" onClick={onClick} disabled={disabled} aria-label={label} className={SURFACE_BUTTON}>
     {icon}
-    <span className="uppercase">{label}</span>
+    <span className={cn("uppercase", NARROW_HIDDEN)}>{label}</span>
   </button>
 );
-
-const CopyHeaderButton = ({
-  icon,
-  label,
-  text,
-  onBlocked,
-}: {
-  icon: ReactNode;
-  label: string;
-  text: () => string;
-  onBlocked: () => void;
-}) => {
-  const { copied, copy } = useCopyFeedback();
-  const run = async () => {
-    if (!(await copy(text()))) {
-      onBlocked();
-    }
-  };
-  return (
-    <button
-      type="button"
-      onClick={run}
-      className={cn(SURFACE_BUTTON, copied && "border-green/60 text-green hover:border-green/60 hover:text-green")}
-    >
-      {copied ? <Check size={15} /> : icon}
-      <span className="grid uppercase">
-        <span className={cn("col-start-1 row-start-1", copied && "invisible")}>{label}</span>
-        <span className={cn("col-start-1 row-start-1 text-center", !copied && "invisible")}>Copied!</span>
-      </span>
-    </button>
-  );
-};
 
 const HIDDEN_WIDTH_KEY = "daily-sealed:hidden-width";
 const HIDDEN_OPEN_KEY = "daily-sealed:hidden-open";

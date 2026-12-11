@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ChevronLeft, ChevronRight, LayoutGrid, Rows2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, ChevronLeft, ChevronRight, LayoutGrid, Rows2, Trophy } from "lucide-react";
 
 import { Pip, Pips } from "../ManaPips";
 import { usePersistentBool } from "../../lib/use-persistent-bool";
@@ -9,11 +10,14 @@ import { cn } from "../../lib/utils";
 import { SCROLL_LIST_CLASS, SCROLL_LIST_STYLE } from "../../lib/scroll-list";
 import {
   basicCount,
+  COLORS,
   groupByColor,
   isCreature,
   isLand,
   mainColors,
+  ORIGINAL_BUILD_KEY,
   type Basics,
+  type DailySealedBuild,
   type DailySealedPool,
   type PoolCard,
   type PoolEntry,
@@ -50,6 +54,8 @@ import { Pane, Panel, SIDEBAR_WIDTH_CLASS, SORT_LABELS } from "./panels";
 import { PILE_GAP, PileBoard } from "./piles";
 import { useWidth } from "./elementSize";
 import { PileSymbol } from "./PileSymbol";
+import { Dock, DockButton, SAVE_TONES, type SaveTone } from "./shared";
+import { useCountdown } from "./useCountdown";
 
 type CardSort = SortKey | "rate";
 type ExtraTab = "close" | "splashes" | "you";
@@ -77,6 +83,8 @@ const TAB_ANCHORS: Record<Tab, string> = {
 };
 const OVERVIEW_ANCHOR = "overview";
 const ORIGINAL_ANCHOR = "original";
+const BEST_ANCHOR = "best";
+const VOTE_ANCHOR = "vote";
 const TAB_TITLES: Record<Tab, string> = {
   decks: "DECKS",
   oncolor: "ON-COLOR",
@@ -158,6 +166,7 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
               state.showBuild(position);
               setTab("decks");
             }}
+            onShowDecks={() => setTab("decks")}
           />
         </Panel>
       </div>
@@ -183,15 +192,17 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
                 <SortChips sort={sort} withRate={tab === "oncolor"} onSort={setSort} />
                 {state.hasYourBuild && state.markYours && <MarkLegend />}
               </span>
-            ) : (
-              tab === "decks" && <DeckPicker state={state} />
-            )
+            ) : null
           }
           extra={
             <span className="flex items-center gap-2">
               {tab !== "you" && (
                 <SwitchToggle
-                  label="SEPARATE NONCREATURES"
+                  label={
+                    <>
+                      <span className="max-[1279px]:hidden">SEPARATE </span>NONCREATURES
+                    </>
+                  }
                   on={state.split}
                   onToggle={state.toggleSplit}
                   ariaLabel="Separate noncreatures"
@@ -200,7 +211,11 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
               )}
               {state.hasYourBuild && (
                 <SwitchToggle
-                  label="OUTLINE BUILD"
+                  label={
+                    <>
+                      OUTLINE<span className="max-[1279px]:hidden"> BUILD</span>
+                    </>
+                  }
                   on={state.markYours}
                   onToggle={() => state.setMarkYours(!state.markYours)}
                   ariaLabel="Outline build"
@@ -214,6 +229,11 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
             {cardsTab &&
               board(cardRows, sort === "rate" ? state.plainActions : state.runActions(cardRows), sort === "rate")}
           </div>
+          {tab === "decks" && (
+            <div className="flex flex-col gap-2 pb-2 pt-1">
+              <DeckPicker state={state} withVote />
+            </div>
+          )}
           {tab === "decks" && deck && (
             <PileBoard
               zone="side"
@@ -233,6 +253,7 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
             />
           )}
           {!cardsTab && tab !== "decks" && <ExtraBoard tab={tab} state={state} board={board} />}
+          {tab !== "decks" && <VoteDock action={goVoteAction(state, () => setTab("decks"))} />}
         </Pane>
       </div>
     </div>
@@ -245,15 +266,23 @@ const MarkLegend = () => (
   </span>
 );
 
-export const PhoneBreakdown = ({ view, stickyTop }: { view: BuilderView; stickyTop: number }) => {
+export const PhoneBreakdown = ({
+  view,
+  stickyTop,
+  voteSlot,
+}: {
+  view: BuilderView;
+  stickyTop: number;
+  voteSlot: HTMLElement | null;
+}) => {
   const [overview, setOverview] = useState(() => breakdownTabFromHash() === null);
   const state = useBreakdown(view);
   const { tab, tabs, setTab } = useBreakdownTab(state);
   const tabsRef = useRef<HTMLDivElement>(null);
   const loaded = view.results.builds.length > 0;
   useEffect(() => {
-    setAnchor(overview ? OVERVIEW_ANCHOR : TAB_ANCHORS[tab]);
-  }, [overview, tab]);
+    setAnchor(overview ? OVERVIEW_ANCHOR : tab === "decks" ? state.deckAnchor : TAB_ANCHORS[tab]);
+  }, [overview, tab, state.deckAnchor]);
   const groups = useMemo(() => state.phoneGroups(), [state]);
   const [deckLayout, setDeckLayout] = usePreference<DeckLayout>(DECK_LAYOUT_KEY, "piles");
   const overviewRef = useRef<HTMLDivElement>(null);
@@ -317,11 +346,11 @@ export const PhoneBreakdown = ({ view, stickyTop }: { view: BuilderView; stickyT
                 state={state}
                 spread
                 centerCards
-                communityPick={false}
                 onShowBuild={(position) => {
                   state.showBuild(position);
                   pick("decks");
                 }}
+                onShowDecks={() => pick("decks")}
               />
             </PhoneSection>
           )}
@@ -370,9 +399,25 @@ export const PhoneBreakdown = ({ view, stickyTop }: { view: BuilderView; stickyT
               </FilterToggle>
             </div>
           </div>
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            {state.bestShown ? <BestTag state={state} /> : <CommunityChips state={state} />}
+          </div>
           {deck && <PhoneDeck state={state} view={view} layout={deckLayout} />}
           {state.deckKey === "original" && <OriginalLine pool={view.pool} />}
         </>
+      )}
+      {!overview && tab === "decks" && votedForShown(state) && voteSlot ? (
+        createPortal(
+          <span className="flex flex-1 items-center justify-center">
+            <VotedTag />
+          </span>,
+          voteSlot,
+        )
+      ) : (
+        <PhoneVoteButton
+          action={!overview && tab === "decks" ? castAction(state) : goVoteAction(state, () => pick("decks"))}
+          slot={voteSlot}
+        />
       )}
     </div>
   );
@@ -444,7 +489,7 @@ const PairChips = ({ state, yoursShortcut }: { state: BreakdownState; yoursShort
       <span className="font-num text-[13px] text-text">{state.builds.length}</span>
     </FilterToggle>
     {yoursShortcut && state.yours && (
-      <FilterToggle active={state.deckKey === "yours"} onClick={() => state.setDeckKey("yours")} wide>
+      <FilterToggle active={state.yoursShown} onClick={state.showYours} wide>
         <span className="font-display text-[12px] tracking-[0.14em]">YOURS</span>
       </FilterToggle>
     )}
@@ -507,7 +552,7 @@ const PhoneDeckPicker = ({ state }: { state: BreakdownState }) => {
       <StepButton label="Previous build" onClick={() => step(-1)}>
         <ChevronLeft size={16} />
       </StepButton>
-      <DeckChip active={state.deckKey !== "yours"} onClick={() => step(0)}>
+      <DeckChip active={state.deckKey === "original" || state.deckKey === "build"} onClick={() => step(0)}>
         <span className="grid justify-items-center">
           <span className={cn("invisible col-start-1 row-start-1 flex items-center gap-1.5", stackPips(widest))}>
             <span className="font-num tabular-nums">#{state.builds.length}</span>
@@ -568,8 +613,8 @@ const useBreakdownTab = (state: BreakdownState) => {
     chosenTab === "oncolor" || chosenTab === "overall" || chosenTab === "decks" || state.extraTabs.includes(chosenTab);
   const tab = state.single ? "decks" : available ? chosenTab : "oncolor";
   useEffect(() => {
-    setAnchor(TAB_ANCHORS[tab]);
-  }, [tab]);
+    setAnchor(tab === "decks" ? state.deckAnchor : TAB_ANCHORS[tab]);
+  }, [tab, state.deckAnchor]);
   const setTab = (next: Tab) => {
     setChosenTab(next);
     if (next === "oncolor" || next === "overall") {
@@ -591,7 +636,7 @@ export const setAnchor = (anchor: string | null) => {
 
 export const breakdownTabFromHash = (): Tab | null => {
   const anchor = window.location.hash.slice(1);
-  if (anchor === ORIGINAL_ANCHOR) {
+  if (anchor === ORIGINAL_ANCHOR || anchor === BEST_ANCHOR || anchor === VOTE_ANCHOR || deckNumberFromHash() !== null) {
     return "decks";
   }
   for (const [tab, name] of Object.entries(TAB_ANCHORS)) {
@@ -602,7 +647,14 @@ export const breakdownTabFromHash = (): Tab | null => {
   return null;
 };
 
-const originalAnchored = () => window.location.hash === `#${ORIGINAL_ANCHOR}`;
+const originalAnchored = () => window.location.hash === `#${ORIGINAL_ANCHOR}` || deckNumberFromHash() === 0;
+
+const deckNumberFromHash = () => {
+  const match = /^decks-(\d+)$/.exec(window.location.hash.slice(1));
+  return match ? Number(match[1]) : null;
+};
+
+const deckAnchor = (number: number) => `${TAB_ANCHORS.decks}-${number}`;
 
 export const breakdownAnchored = () =>
   breakdownTabFromHash() !== null || window.location.hash === `#${OVERVIEW_ANCHOR}`;
@@ -616,23 +668,27 @@ const useBreakdown = (view: BuilderView) => {
   const [basis, setBasis] = useState<RateBasis>(() => (breakdownTabFromHash() === "overall" ? "overall" : "oncolor"));
   const [markYours, setMarkYours] = useState(true);
   const [split, setSplit] = usePersistentBool("daily-sealed:breakdown-split", false);
-  const [deckKey, setDeckKey] = useState<string>(
-    pool.originalMain.length > 0 && (builds.length !== 1 || originalAnchored()) ? "original" : "build",
-  );
-  const [buildAt, setBuildAt] = useState(0);
+  const [deckKey, setDeckKey] = useState<string>(() => {
+    const anchoredBuild = (deckNumberFromHash() ?? 0) > 0;
+    return pool.originalMain.length > 0 && !anchoredBuild && (builds.length !== 1 || originalAnchored())
+      ? "original"
+      : "build";
+  });
+  const [buildAt, setBuildAt] = useState(() => Math.max((deckNumberFromHash() ?? 1) - 1, 0));
   const pairs = useMemo(() => pairRows(builds), [builds]);
-  const counted = useMemo(() => {
-    const inPair = pair ? builds.filter((build) => mainColors(build.colors) === pair) : builds;
+  const ranked = useMemo(() => {
     const popularity = new Map(pairs.map((row, rank) => [row.pair, rank]));
-    return [...inPair].sort(
+    return [...builds].sort(
       (a, b) => (popularity.get(mainColors(a.colors)) ?? 0) - (popularity.get(mainColors(b.colors)) ?? 0),
     );
-  }, [builds, pair, pairs]);
-  const onColorRates = useMemo(() => cardRates(pool, counted), [pool, counted]);
-  const shownRates = useMemo(
-    () => (basis === "oncolor" ? onColorRates : cardRates(pool, counted, "overall")),
-    [basis, onColorRates, pool, counted],
+  }, [builds, pairs]);
+  const counted = useMemo(
+    () => (pair ? ranked.filter((build) => mainColors(build.colors) === pair) : ranked),
+    [ranked, pair],
   );
+  const onColorRates = useMemo(() => cardRates(pool, counted), [pool, counted]);
+  const overallRates = useMemo(() => cardRates(pool, counted, "overall"), [pool, counted]);
+  const shownRates = basis === "oncolor" ? onColorRates : overallRates;
   const splashes = useMemo(() => splashCounts(pool, counted), [pool, counted]);
   const splashedBuilds = counted.filter((build) => build.colors !== build.colors.toUpperCase()).length;
   const poolIndexes = useMemo(() => pool.cards.map((_, index) => index), [pool]);
@@ -785,7 +841,71 @@ const useBreakdown = (view: BuilderView) => {
   const build: DeckChoice | null = shownBuild
     ? { key: "build", colors: shownBuild.colors, main: shownBuild.main, basics: shownBuild.basics }
     : null;
-  const deck = (deckKey === "original" && original) || (deckKey === "yours" && yours) || build;
+  const best = view.votes.best;
+  const bestIsOriginal = !!original && best?.buildKey === ORIGINAL_BUILD_KEY;
+  const bestPosition = best ? ranked.findIndex((candidate) => candidate.buildKey === best.buildKey) : -1;
+  const showRanked = (position: number) => {
+    setPair(null);
+    setDeckKey("build");
+    setBuildAt(position);
+  };
+  const showBest = () => {
+    if (bestIsOriginal) {
+      setPair(null);
+      setDeckKey("original");
+      return;
+    }
+    showRanked(bestPosition);
+  };
+  const [bestAnchored] = useState(() => window.location.hash === `#${BEST_ANCHOR}`);
+  const bestLanded = useRef(false);
+  useEffect(() => {
+    if (bestAnchored && (bestIsOriginal || bestPosition >= 0) && !bestLanded.current) {
+      bestLanded.current = true;
+      showBest();
+    }
+  }, [bestAnchored, bestIsOriginal, bestPosition]);
+  const ownVote = view.votes.ownVote;
+  const votedOriginal = !!original && ownVote === ORIGINAL_BUILD_KEY;
+  const votedPosition = ownVote ? ranked.findIndex((candidate) => candidate.buildKey === ownVote) : -1;
+  const votePosition = firstVotable(ranked, view.votes);
+  const showVoteTarget = () => {
+    if (votedOriginal) {
+      setPair(null);
+      setDeckKey("original");
+      return;
+    }
+    showRanked(votedPosition >= 0 ? votedPosition : votePosition);
+  };
+  const [voteAnchored] = useState(() => window.location.hash === `#${VOTE_ANCHOR}`);
+  const voteLanded = useRef(false);
+  useEffect(() => {
+    if (voteAnchored && (votedOriginal || votePosition >= 0) && !voteLanded.current) {
+      voteLanded.current = true;
+      showVoteTarget();
+    }
+  }, [voteAnchored, votedOriginal, votePosition]);
+  const deck =
+    (deckKey === "original" && original) ||
+    (deckKey === "yours" && yours) ||
+    build;
+  const shownCandidate =
+    deck?.key === "original"
+      ? { buildKey: ORIGINAL_BUILD_KEY }
+      : deck?.key === "build" && shownBuild
+        ? { buildKey: shownBuild.buildKey }
+        : null;
+  const shownRankedNumber = deck?.key === "build" && shownBuild ? ranked.indexOf(shownBuild) + 1 : null;
+  const yourPosition = yourBuild ? ranked.findIndex((candidate) => sameDeck(candidate, yourBuild)) : -1;
+  const yoursShown =
+    deck?.key === "yours" || (deck?.key === "build" && yourPosition >= 0 && shownBuild === ranked[yourPosition]);
+  const showYours = () => {
+    if (yourPosition >= 0) {
+      showRanked(yourPosition);
+      return;
+    }
+    setDeckKey("yours");
+  };
   return {
     pool,
     builds,
@@ -815,6 +935,7 @@ const useBreakdown = (view: BuilderView) => {
     rateActions,
     splashActions,
     onColorRates,
+    overallRates,
     deckActions: { onPick: view.openCard, onPreview: view.openCard } as CardActions,
     rowsFor,
     pileHeader,
@@ -842,6 +963,23 @@ const useBreakdown = (view: BuilderView) => {
     yours,
     build,
     buildIndex,
+    ranked,
+    votes: view.votes,
+    shownBuild: deck?.key === "build" ? (shownBuild ?? null) : null,
+    shownCandidate,
+    bestShown:
+      (deck?.key === "original" && bestIsOriginal) ||
+      (deck?.key === "build" && !!best && shownBuild?.buildKey === best.buildKey),
+    hasBest: bestIsOriginal || bestPosition >= 0,
+    showBest,
+    votedOriginal,
+    votedPosition,
+    hasVoteTarget: votedOriginal || votedPosition >= 0 || votePosition >= 0,
+    showVoteTarget,
+    showRanked,
+    yoursShown,
+    showYours,
+    deckAnchor: deck?.key === "original" ? deckAnchor(0) : shownRankedNumber ? deckAnchor(shownRankedNumber) : TAB_ANCHORS.decks,
     deck,
     deckKey: deck?.key ?? null,
     setDeckKey,
@@ -861,6 +999,11 @@ const useBreakdown = (view: BuilderView) => {
   };
 };
 
+const sameDeck = (a: { main: number[]; basics: Basics | null }, b: { main: number[]; basics: Basics | null }) => {
+  const sorted = (main: number[]) => [...main].sort((x, y) => x - y).join(",");
+  return sorted(a.main) === sorted(b.main) && COLORS.every((color) => (a.basics?.[color] ?? 0) === (b.basics?.[color] ?? 0));
+};
+
 const alignedZone = (
   cards: PoolCard[],
   indexes: number[],
@@ -878,7 +1021,7 @@ const alignedZone = (
 const alignRows = (rows: Row[], order: string[], kept: string | null = null): Row[] => {
   const filled = rows.filter((row) => row.some((pile) => pile.cards.length > 0));
   if (filled.length < 2) {
-    return filled;
+    return kept ? filled.map((row) => withPile(row, kept)) : filled;
   }
   const keys = order.filter(
     (key) => key === kept || filled.some((row) => row.some((pile) => pile.key === key && pile.cards.length > 0)),
@@ -887,6 +1030,9 @@ const alignRows = (rows: Row[], order: string[], kept: string | null = null): Ro
     keys.map((key) => row.find((pile) => pile.key === key) ?? { key, label: null, cards: [] }),
   );
 };
+
+const withPile = (row: Row, key: string): Row =>
+  row.some((pile) => pile.key === key) ? row : [{ key, label: null, cards: [] }, ...row];
 
 const orderShare = (rate: CardRate) => (rate.decks === 0 ? -1 : rate.played / rate.decks);
 
@@ -1057,15 +1203,15 @@ const PairButton = ({
 const Insights = ({
   state,
   onShowBuild,
+  onShowDecks,
   spread = false,
   centerCards = false,
-  communityPick = true,
 }: {
   state: BreakdownState;
   onShowBuild: (position: number) => void;
+  onShowDecks: () => void;
   spread?: boolean;
   centerCards?: boolean;
-  communityPick?: boolean;
 }) => {
   const contested = state.contested;
   const splashed = state.mostSplashed;
@@ -1087,27 +1233,94 @@ const Insights = ({
           <BuildLink colors={top.build.colors} average={top.average} onClick={() => onShowBuild(top.position)} />
         </Insight>
       )}
-      {communityPick && (
-        <Insight label="COMMUNITY PICK">
-          <div className="flex h-8 items-center justify-center rounded border border-dashed border-border2 text-[13px] text-subtle">
-            Vote for best build: coming soon!
-          </div>
-        </Insight>
+      <Insight label="COMMUNITY PICK">
+        <CommunityPickInsight state={state} onShowDecks={onShowDecks} />
+      </Insight>
+    </div>
+  );
+};
+
+const CommunityPickInsight = ({ state, onShowDecks }: { state: BreakdownState; onShowDecks: () => void }) => {
+  const votes = state.votes;
+  const closesIn = useCountdown(votes.phase === "voting");
+  if (votes.phase === "building") {
+    return <InsightNote text={`Voting opens at ${votes.turnoverTime}`} />;
+  }
+  if (votes.phase === "closed") {
+    if (!state.hasBest || !votes.best) {
+      return <InsightNote text="No votes" />;
+    }
+    const count = votes.best.votes;
+    return (
+      <div className="flex min-w-0 flex-col items-center gap-2.5">
+        <InsightButton
+          onClick={() => {
+            state.showBest();
+            onShowDecks();
+          }}
+        >
+          <Trophy size={16} className="text-gold" />
+          <Pips colors={votes.best.colors} size={16} />
+          <span className="font-num text-[15px]">{count === 1 ? "1 vote" : `${count} votes`}</span>
+        </InsightButton>
+        {votes.best.name && <span className="max-w-full truncate text-[14px] text-text">{votes.best.name}</span>}
+      </div>
+    );
+  }
+  const votedColors = state.votedOriginal
+    ? (state.original?.colors ?? "")
+    : state.votedPosition >= 0
+      ? state.ranked[state.votedPosition].colors
+      : null;
+  return (
+    <div className="flex flex-col gap-2.5">
+      <InsightNote
+        text={
+          <>
+            Voting closes in&nbsp;<span className="font-num text-green">{closesIn}</span>
+          </>
+        }
+      />
+      {votedColors !== null && (
+        <div className="flex justify-center">
+          <InsightButton
+          onClick={() => {
+            state.showVoteTarget();
+            onShowDecks();
+          }}
+        >
+          <Check size={15} className="text-gold" />
+          <span className="font-display text-[14px] leading-none tracking-[0.14em] text-gold">YOUR VOTE</span>
+          <Pips colors={votedColors} size={16} />
+          </InsightButton>
+        </div>
       )}
     </div>
   );
 };
 
-const BuildLink = ({ colors, average, onClick }: { colors: string; average: number; onClick: () => void }) => (
+const InsightNote = ({ text }: { text: ReactNode }) => (
+  <div className="flex h-8 items-center justify-center rounded border border-dashed border-border2 text-[13px] text-subtle">
+    {text}
+  </div>
+);
+
+const InsightButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
   <button
     type="button"
     onClick={onClick}
     className={cn("flex h-9 items-center gap-3 self-center px-3 text-text", chipClass(false))}
   >
-    <Pips colors={colors} size={16} />
-    <span className="font-num text-[15px]">{(average * 100).toFixed(1)}%</span>
+    {children}
     <ChevronRight size={15} className="-mr-1 text-subtle" />
   </button>
+);
+
+const BuildLink = ({ colors, average, onClick }: { colors: string; average: number; onClick: () => void }) => (
+  <InsightButton onClick={onClick}>
+    <Pips colors={colors} size={16} />
+    <span className="font-num text-[15px]">{(average * 100).toFixed(1)}%</span>
+  </InsightButton>
 );
 
 const InsightCard = ({ state, index, centered = false }: { state: BreakdownState; index: number; centered?: boolean }) => (
@@ -1190,8 +1403,8 @@ const SortChips = ({
   </div>
 );
 
-const DeckPicker = ({ state }: { state: BreakdownState }) => (
-  <div className="flex flex-wrap items-center gap-1 md:ml-4">
+const DeckPicker = ({ state, withVote = false }: { state: BreakdownState; withVote?: boolean }) => (
+  <div className="flex flex-wrap items-center gap-1">
     {state.original && (
       <DeckChip active={state.deckKey === "original"} onClick={() => state.setDeckKey("original")}>
         ORIGINAL
@@ -1199,17 +1412,21 @@ const DeckPicker = ({ state }: { state: BreakdownState }) => (
       </DeckChip>
     )}
     {state.yours && (
-      <DeckChip active={state.deckKey === "yours"} onClick={() => state.setDeckKey("yours")}>
+      <DeckChip active={state.yoursShown} onClick={state.showYours}>
         YOURS
         <Pips colors={state.yours.colors ?? ""} size={13} />
       </DeckChip>
     )}
+    <CommunityChips state={state} />
     {state.build && (
       <span className="flex items-center gap-1">
         <StepButton label="Previous build" onClick={() => state.stepBuild(-1)}>
           <ChevronLeft size={16} />
         </StepButton>
-        <DeckChip active={state.deckKey === "build"} onClick={() => state.setDeckKey("build")}>
+        <DeckChip
+          active={state.deckKey === "build" && !state.bestShown && !state.yoursShown}
+          onClick={() => state.setDeckKey("build")}
+        >
           BUILD
           <span className="grid justify-items-center font-num tabular-nums">
             <span className="invisible col-start-1 row-start-1">
@@ -1233,8 +1450,161 @@ const DeckPicker = ({ state }: { state: BreakdownState }) => (
         </StepButton>
       </span>
     )}
+    {withVote && <StepperStatus state={state} />}
   </div>
 );
+
+const InlineVoteButton = ({ action }: { action: VoteAction | null }) =>
+  action ? (
+    <button
+      type="button"
+      onClick={action.run}
+      disabled={action.disabled}
+      className={cn(
+        "ml-2 flex h-8 items-center gap-1.5 rounded border px-3 font-display text-[14px] leading-none tracking-[0.12em]",
+        "transition-[filter] enabled:hover:brightness-110 disabled:opacity-60",
+        SAVE_TONES[action.tone],
+      )}
+    >
+      <Trophy size={15} />
+      {action.label}
+    </button>
+  ) : null;
+
+const CommunityChips = ({ state }: { state: BreakdownState }) => (
+  <>
+    {state.hasBest && (
+      <DeckChip active={state.bestShown} onClick={state.showBest}>
+        <Trophy size={14} className="text-gold" />
+        BEST
+      </DeckChip>
+    )}
+  </>
+);
+
+const votedForShown = (state: BreakdownState) =>
+  state.votes.phase === "voting" &&
+  !!state.shownCandidate &&
+  state.votes.ownVote === state.shownCandidate.buildKey;
+
+const VotedTag = () => (
+  <span className="flex items-center gap-1.5 font-display text-[14px] leading-none tracking-[0.14em] text-gold">
+    <Check size={16} strokeWidth={2.5} />
+    YOUR VOTE
+  </span>
+);
+
+const StepperStatus = ({ state }: { state: BreakdownState }) => {
+  if (votedForShown(state)) {
+    return (
+      <span className="ml-2">
+        <VotedTag />
+      </span>
+    );
+  }
+  if (state.bestShown) {
+    return (
+      <span className="ml-2">
+        <BestTag state={state} />
+      </span>
+    );
+  }
+  return <InlineVoteButton action={castAction(state)} />;
+};
+
+const BestTag = ({ state }: { state: BreakdownState }) => {
+  const best = state.votes.best;
+  if (!best) {
+    return null;
+  }
+  return (
+    <span className="flex h-8 items-center gap-2 text-gold">
+      <Trophy size={16} />
+      <span className="font-display text-[14px] leading-none tracking-[0.14em]">BEST BUILD</span>
+      {best.name && <span className="max-w-[12em] truncate text-[14px] text-text">{best.name}</span>}
+      <Pips colors={best.colors} size={15} />
+      <span className="font-num text-[14px] text-text">{best.votes === 1 ? "1 vote" : `${best.votes} votes`}</span>
+    </span>
+  );
+};
+
+type VoteAction = { tone: SaveTone; icon: ReactNode; label: string; disabled: boolean; run: () => void };
+
+const castAction = (state: BreakdownState): VoteAction | null => {
+  const candidate = state.shownCandidate;
+  const votes = state.votes;
+  if (votes.phase !== "voting" || !candidate) {
+    return null;
+  }
+  if (votes.ownVote === candidate.buildKey) {
+    return null;
+  }
+  return {
+    tone: "vote",
+    icon: <Trophy size={18} />,
+    label: "VOTE FOR THIS BUILD",
+    disabled: votes.pending,
+    run: () => votes.cast(candidate.buildKey),
+  };
+};
+
+const goVoteAction = (state: BreakdownState, onShowDecks: () => void): VoteAction | null => {
+  if (state.votes.phase !== "voting" || !state.hasVoteTarget || state.votes.ownVote) {
+    return null;
+  }
+  return {
+    tone: "vote",
+    icon: <Trophy size={18} />,
+    label: "VOTE BEST BUILD",
+    disabled: false,
+    run: () => {
+      state.showVoteTarget();
+      onShowDecks();
+    },
+  };
+};
+
+const firstVotable = (ranked: DailySealedBuild[], votes: BuilderView["votes"]) => {
+  const voted = ranked.findIndex((build) => build.buildKey === votes.ownVote);
+  if (voted >= 0) {
+    return voted;
+  }
+  return ranked.length > 0 ? 0 : -1;
+};
+
+const VoteDock = ({ action }: { action: VoteAction | null }) =>
+  action ? (
+    <Dock>
+      <DockButton
+        tone={action.tone}
+        onClick={action.run}
+        disabled={action.disabled}
+        icon={action.icon}
+        label={action.label}
+      />
+    </Dock>
+  ) : null;
+
+const PhoneVoteButton = ({ action, slot }: { action: VoteAction | null; slot: HTMLElement | null }) => {
+  if (!action || !slot) {
+    return null;
+  }
+  return createPortal(
+    <button
+      type="button"
+      onClick={action.run}
+      disabled={action.disabled}
+      className={cn(
+        "flex h-10 flex-1 items-center justify-center gap-2 rounded border px-3 font-display text-[14px] tracking-[0.14em]",
+        SAVE_TONES[action.tone],
+      )}
+    >
+      {action.icon}
+      {action.label}
+    </button>,
+    slot,
+  );
+};
 
 const widestColors = (state: BreakdownState, others: string[] = []) => {
   let widest = "";

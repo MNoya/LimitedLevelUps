@@ -106,6 +106,7 @@ export const basicEntries = (basics: Basics, images: Map<string, string>, setCod
 export const entryCount = (entries: PoolEntry[]) => entries.reduce((total, entry) => total + (entry.copies ?? 1), 0);
 export const DAILY_SEALED_BLURB = "Build from the same Sealed pool and see what the community picked each day";
 export const DECK_SIZE = 40;
+export const ORIGINAL_BUILD_KEY = "original";
 export const LAND_TARGET = 17;
 export const EMPTY_BASICS: Basics = { W: 0, U: 0, B: 0, R: 0, G: 0 };
 
@@ -122,6 +123,26 @@ export const servingDay = (now: Date = new Date()): string => {
   const month = String(eastern.getMonth() + 1).padStart(2, "0");
   const day = String(eastern.getDate()).padStart(2, "0");
   return `${eastern.getFullYear()}-${month}-${day}`;
+};
+
+export type VotePhase = "building" | "voting" | "closed";
+
+export const votePhase = (day: string, today: string = servingDay()): VotePhase => {
+  if (day >= today) {
+    return "building";
+  }
+  return day === dayBefore(today) ? "voting" : "closed";
+};
+
+const dayBefore = (day: string) => {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date - 1)).toISOString().slice(0, 10);
+};
+
+export const sameBuild = (a: { main: number[]; basics: Basics }, b: { main: number[]; basics: Basics }) => {
+  const left = [...a.main].sort((x, y) => x - y).join(",");
+  const right = [...b.main].sort((x, y) => x - y).join(",");
+  return left === right && COLORS.every((color) => (a.basics[color] ?? 0) === (b.basics[color] ?? 0));
 };
 
 export const nextTurnover = (now: Date = new Date()): Date => {

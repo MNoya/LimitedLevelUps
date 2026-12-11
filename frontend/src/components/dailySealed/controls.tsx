@@ -3,9 +3,10 @@ import { Minus, Plus, Search } from "lucide-react";
 
 import { Pip } from "../ManaPips";
 import { FilterGroup, IconToggle } from "../TierFilterBar";
-import { columnPipClass } from "../TierGrid";
+import { columnPipClass, columnPipSize } from "../TierGrid";
 import { RaritySetGlyph } from "../Brand";
 import { cn } from "../../lib/utils";
+import { SwitchToggle } from "../pod/review/reviewControls";
 import {
   BASIC_NAMES,
   basicCount,
@@ -123,12 +124,14 @@ export const ColorToggles = ({
   onChange,
   compact,
   withColorless,
+  toggleClassName,
   extraTogglesClassName,
 }: {
   filters: PoolFilters;
   onChange: (filters: PoolFilters) => void;
   compact: boolean;
   withColorless: boolean;
+  toggleClassName?: string;
   extraTogglesClassName?: string;
 }) => {
   const toggleColor = (color: Color) => {
@@ -148,6 +151,7 @@ export const ColorToggles = ({
           narrow
           compact={compact}
           tooltip={!compact}
+          className={toggleClassName}
         >
           <i className={columnPipClass(color)} style={{ fontSize: 15 }} />
         </IconToggle>
@@ -159,9 +163,9 @@ export const ColorToggles = ({
         narrow
         compact={compact}
         tooltip={!compact}
-        className={extraTogglesClassName}
+        className={cn(toggleClassName, extraTogglesClassName)}
       >
-        <i className={columnPipClass("M")} style={{ fontSize: 19 }} />
+        <i className={columnPipClass("M")} style={{ fontSize: columnPipSize("M", 15) }} />
       </IconToggle>
       {withColorless && (
         <IconToggle
@@ -171,7 +175,7 @@ export const ColorToggles = ({
           narrow
           compact={compact}
           tooltip={!compact}
-          className={extraTogglesClassName}
+          className={cn(toggleClassName, extraTogglesClassName)}
         >
           <i className={columnPipClass("C")} style={{ fontSize: 15 }} />
         </IconToggle>
@@ -185,11 +189,13 @@ export const RarityToggles = ({
   filters,
   onChange,
   compact,
+  toggleClassName,
 }: {
   setCode: string;
   filters: PoolFilters;
   onChange: (filters: PoolFilters) => void;
   compact: boolean;
+  toggleClassName?: string;
 }) => (
   <>
     {RARITY_ORDER.map((rarity) => (
@@ -200,6 +206,7 @@ export const RarityToggles = ({
         compact={compact}
         narrow
         tooltip={!compact}
+        className={toggleClassName}
         onClick={() =>
           onChange({
             ...filters,
@@ -361,19 +368,17 @@ const StepButton = ({
   </button>
 );
 
-export const FillLandsButton = ({ builder }: { builder: Builder }) => {
-  const open = DECK_SIZE - builder.deckSize;
-  return (
-    <button
-      type="button"
-      disabled={open <= 0 || builder.deck.length === 0}
-      onClick={builder.fillLands}
-      className="h-8 rounded border border-border2 text-[12px] text-subtle hover:bg-surface2 hover:text-text disabled:opacity-40"
-    >
-      Auto-fill lands
-    </button>
-  );
-};
+export const AutoLandsToggle = ({ builder }: { builder: Builder }) => (
+  <div className="flex [&>button]:flex-1 [&>button]:justify-center [&>button]:gap-3">
+    <SwitchToggle
+      label="AUTO LANDS"
+      on={builder.autoLands}
+      onToggle={builder.toggleAutoLands}
+      tooltip="Keep 17 lands in your deck as you add and cut spells"
+      ariaLabel="Auto lands"
+    />
+  </div>
+);
 
 export const DeckStats = ({ deck, basics }: { deck: PoolEntry[]; basics: Basics }) => {
   const counts = deckCounts(deck, basics);
@@ -394,26 +399,35 @@ export const DeckStats = ({ deck, basics }: { deck: PoolEntry[]; basics: Basics 
 export const DeckSummary = ({ builder }: { builder: Builder }) => {
   const counts = deckCounts(builder.deck, builder.basics);
   return (
-    <div className="flex items-end justify-between gap-2">
-      <div className="flex flex-col gap-1 whitespace-nowrap font-num text-[12px] text-subtle">
-        <span>
-          <span className="text-[15px] text-text">{counts.creatures}</span> creatures
+    <div className="flex items-end justify-between gap-1 min-[360px]:gap-2">
+      <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-end gap-x-3 gap-y-1 whitespace-nowrap font-num text-[12px] text-subtle">
+        <span className="col-span-2">
+          <SummaryCount value={counts.creatures} label={counts.creatures === 1 ? "creature" : "creatures"} />
+          <SummarySlash />
+          <SummaryCount value={counts.spells} label={counts.spells === 1 ? "spell" : "spells"} />
         </span>
-        <span>
-          <span className="text-[15px] text-text">{counts.spells}</span> spells
+        <span className="flex flex-col gap-1">
+          <span>
+            <SummaryCount value={counts.lands} label={counts.lands === 1 ? "land" : "lands"} />
+          </span>
+          <span>
+            <SummaryCount value={counts.averageManaValue?.toFixed(2) ?? "-"} label="avg MV" />
+          </span>
         </span>
-        <span>
-          <span className="text-[15px] text-text">{counts.lands}</span> lands
-        </span>
-        <span>
-          <span className="text-[15px] text-text">{counts.averageManaValue?.toFixed(2) ?? "-"}</span> avg MV
-        </span>
+        <Curve entries={builder.deck} tall={false} />
       </div>
-      <Curve entries={builder.deck} tall={false} />
       <PipsVsSources deck={builder.deck} basics={builder.basics} />
     </div>
   );
 };
+
+const SummaryCount = ({ value, label }: { value: ReactNode; label: string }) => (
+  <>
+    <span className="text-[15px] text-text">{value}</span> {label}
+  </>
+);
+
+const SummarySlash = () => <span className="px-0.5 text-muted min-[360px]:px-1.5">/</span>;
 
 const deckCounts = (deck: PoolEntry[], basics: Basics) => {
   let creatures = 0;
@@ -482,9 +496,9 @@ const CurveBars = ({
     tallest = Math.max(tallest, bucket.creatures + bucket.other);
   }
   return (
-    <div className={cn("items-end", tall ? "grid grid-cols-6 gap-2" : "flex gap-[3px]")}>
+    <div className={cn("items-end", tall ? "grid grid-cols-6 gap-2" : "flex justify-center gap-[3px]")}>
       {buckets.map((bucket) => (
-        <div key={bucket.mv} className={cn("flex flex-col items-center gap-0.5", tall ? "w-full" : "w-[13px]")}>
+        <div key={bucket.mv} className={cn("flex flex-col items-center gap-0.5", tall ? "w-full" : "max-w-[20px] flex-1")}>
           {tall && (
             <span className="h-4 font-num text-[12px] leading-4 text-subtle">
               {bucket.creatures + bucket.other > 0 ? format(bucket.creatures + bucket.other) : null}
@@ -493,13 +507,13 @@ const CurveBars = ({
           <div
             className={cn(
               "flex w-full flex-col justify-end",
-              tall ? "h-20 w-5 overflow-hidden rounded-sm border border-border2" : "h-9",
+              tall ? "h-20 w-5 overflow-hidden rounded-sm border border-border2" : "h-8",
             )}
           >
             <div className="w-full rounded-t-sm bg-border2" style={{ height: `${(bucket.other / tallest) * 100}%` }} />
             <div className="w-full bg-green/80" style={{ height: `${(bucket.creatures / tallest) * 100}%` }} />
           </div>
-          <span className={cn("font-num text-subtle", tall ? "text-[12px]" : "text-[10px]")}>
+          <span className={cn("font-num text-[12px] text-subtle", !tall && "leading-none")}>
             {bucket.mv === 6 && tall ? "6+" : bucket.mv}
           </span>
         </div>
@@ -550,12 +564,7 @@ const PipsVsSources = ({ deck, basics, fill = false }: { deck: PoolEntry[]; basi
 };
 
 export const DeckCount = ({ size }: { size: number }) => {
-  const tone =
-    size === DECK_SIZE
-      ? "text-green border-green/60"
-      : size > DECK_SIZE
-        ? "text-gold border-gold/60"
-        : "text-text border-border";
+  const tone = deckCountTone(size);
   return (
     <div className={cn("flex h-9 items-center rounded-md border bg-surface2 px-3 font-num", tone)}>
       <span className="flex items-baseline gap-1 leading-none">
@@ -564,4 +573,21 @@ export const DeckCount = ({ size }: { size: number }) => {
       </span>
     </div>
   );
+};
+
+export const DeckCountLabel = ({ size }: { size: number }) => (
+  <span className={cn("flex items-baseline gap-1 font-num", deckCountTone(size))}>
+    <span className="text-[17px] tabular-nums">{size}</span>
+    <span className="text-[13px] text-muted">/ {DECK_SIZE}</span>
+  </span>
+);
+
+const deckCountTone = (size: number) => {
+  if (size === DECK_SIZE) {
+    return "text-green border-green/60";
+  }
+  if (size > DECK_SIZE) {
+    return "text-gold border-gold/60";
+  }
+  return size > 0 ? "text-red border-red/60" : "text-text border-border";
 };

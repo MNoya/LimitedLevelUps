@@ -70,6 +70,8 @@ export function columnPipClass(code: string): string {
   return `ms ms-cost ms-${COLUMN_MS[code]}`;
 }
 
+export const columnPipSize = (code: string, pipSize: number) => (code === "M" ? pipSize * 1.5 : pipSize);
+
 // When a set has no consensus list, the grid is built from grader lists alone: the popup
 // compares each grader's grade instead of showing a single consensus grade.
 const ComparisonContext = createContext(false);
@@ -332,7 +334,7 @@ function DesktopGrid({
                 !columnHasHit(code) && "opacity-20",
               )}
               style={{
-                fontSize: code === "M" ? 21 : 14,
+                fontSize: columnPipSize(code, 14),
                 filter: columnHasHit(code) ? undefined : "grayscale(1)",
               }}
               aria-label={COLUMN_NAMES[code]}
@@ -430,7 +432,7 @@ function MobileTiers({
                 <div className="w-[44px] shrink-0 flex items-center justify-center">
                   <i
                     className={columnPipClass(code)}
-                    style={{ fontSize: code === "M" ? 24 : 16 }}
+                    style={{ fontSize: columnPipSize(code, 16) }}
                     aria-label={COLUMN_NAMES[code]}
                   />
                 </div>

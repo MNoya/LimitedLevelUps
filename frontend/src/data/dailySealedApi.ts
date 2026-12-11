@@ -18,6 +18,13 @@ export interface OwnBuildInput {
   colors: string;
 }
 
+export interface BestBuild {
+  buildKey: string;
+  votes: number;
+  colors: string;
+  name: string | null;
+}
+
 interface PoolRow {
   day: string;
   set_code: string;
@@ -74,6 +81,30 @@ export const useSaveDailySealedBuild = (day: string | undefined) => {
       queryClient.invalidateQueries({ queryKey: ["daily-sealed-builds", day] });
       queryClient.invalidateQueries({ queryKey: ["daily-sealed-pool"] });
     },
+  });
+};
+
+export const useBestBuild = (day: string | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ["daily-sealed-best-build", day],
+    queryFn: () => fetchBestBuild(day!),
+    enabled: enabled && !!day,
+    staleTime: 60_000,
+  });
+
+export const useOwnVote = (day: string | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ["daily-sealed-own-vote", day],
+    queryFn: () => fetchOwnVote(day!),
+    enabled: enabled && !!day,
+    staleTime: 0,
+  });
+
+export const useCastVote = (day: string | undefined) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (buildKey: string) => castVote(day!, buildKey),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["daily-sealed-own-vote", day] }),
   });
 };
 
@@ -152,6 +183,41 @@ const saveBuild = async (day: string, build: OwnBuildInput): Promise<void> => {
   if (error) throw error;
 };
 
+const fetchBestBuild = async (day: string): Promise<BestBuild | null> => {
+  if (!supabase) {
+    return null;
+  }
+  const { data, error } = await supabase
+    .from("public_daily_sealed_best_builds")
+    .select("build_key,votes,colors,name")
+    .eq("day", day)
+    .limit(1);
+  if (error) throw error;
+  const row = (data as { build_key: string; votes: number; colors: string; name: string | null }[] | null)?.[0];
+  return row ? { buildKey: row.build_key, votes: row.votes, colors: row.colors, name: row.name } : null;
+};
+
+const fetchOwnVote = async (day: string): Promise<string | null> => {
+  if (!supabase) {
+    return mockVote;
+  }
+  const { data, error } = await supabase.from("daily_sealed_votes").select("build_key").eq("day", day).limit(1);
+  if (error) throw error;
+  return (data as { build_key: string }[] | null)?.[0]?.build_key ?? null;
+};
+
+const castVote = async (day: string, buildKey: string): Promise<void> => {
+  if (!supabase) {
+    mockVote = buildKey;
+    return;
+  }
+  const userId = await signedInUserId();
+  const { error } = await supabase
+    .from("daily_sealed_votes")
+    .upsert({ user_id: userId, day, build_key: buildKey }, { onConflict: "user_id,day" });
+  if (error) throw error;
+};
+
 const signedInUserId = async (): Promise<string> => {
   const userId = DEV_AUTH_USER?.id ?? (await supabase!.auth.getSession()).data.session?.user.id;
   if (!userId) throw new Error("Not authenticated");
@@ -187,6 +253,7 @@ const mockPool = (): DailySealedPool => ({
 });
 
 let mockOwnBuild: OwnBuildInput | null = null;
+let mockVote: string | null = null;
 let mockBuilds: DailySealedBuild[] = [
   { buildKey: "a1", main: [], basics: { W: 0, U: 8, B: 9, R: 0, G: 0 }, colors: "UB" },
   { buildKey: "b2", main: [], basics: { W: 8, U: 9, B: 0, R: 0, G: 0 }, colors: "WU" },

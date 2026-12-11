@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useParams } from "react-router-dom";
 
 import { PageShell } from "../components/PageShell";
@@ -25,30 +25,38 @@ import {
   groupByColor,
   nextTurnover,
   NO_FILTERS,
+  sameBuild,
   servingDay,
+  votePhase,
   type Basics,
+  type DailySealedBuild,
   type DailySealedPool,
   type PoolEntry,
   type PoolFilters,
 } from "../data/dailySealed";
 import {
+  useBestBuild,
+  useCastVote,
   useDailySealedBuilds,
   useDailySealedDays,
   useDailySealedPool,
   useOwnDailySealedBuild,
+  useOwnVote,
   useSaveDailySealedBuild,
   type DailySealedDay,
-  type OwnBuildInput,
 } from "../data/dailySealedApi";
 import { useIsMobile } from "../lib/use-is-mobile";
 import { cn } from "../lib/utils";
 
 const NOTICE_MS = 2500;
+const SAVE_DELAY_MS = 1500;
+const MIN_BUILDS_TO_VOTE = 2;
 
 export const DailySealedPage = () => {
   const { day } = useParams();
   const { data: pool, isPending, isError } = useDailySealedPool(day);
   const isMobile = useIsMobile();
+  const headerFitsFullTitle = !useIsMobile(345);
   const screen = useState<ScreenChoice | null>(null);
 
   const awaitingFirstPool = !isPending && !isError && !pool && !day;
@@ -70,7 +78,12 @@ export const DailySealedPage = () => {
   }
 
   return (
-    <PageShell subtitle="TOOLS" fill={!isMobile} footer={false}>
+    <PageShell
+      subtitle="DAILY SEALED"
+      subtitleShort={headerFitsFullTitle ? undefined : "SEALED"}
+      fill={!isMobile}
+      footer={false}
+    >
       {isPending ? (
         <PhoneBuilderSkeleton breakdown={opensOnBreakdown} />
       ) : isError ? (
@@ -119,7 +132,7 @@ const useWarnBeforeLeave = (active: boolean) => {
     if (blocker.state !== "blocked") {
       return;
     }
-    if (window.confirm("Your build isn't submitted. Leave anyway?")) {
+    if (window.confirm("Your build isn't saved. Leave anyway?")) {
       blocker.proceed();
     } else {
       blocker.reset();
@@ -127,7 +140,8 @@ const useWarnBeforeLeave = (active: boolean) => {
   }, [blocker]);
 };
 
-const localTurnoverTime = () => nextTurnover().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const localTurnoverTime = () =>
+  nextTurnover().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
 const FirstPoolTeaser = ({ isMobile }: { isMobile: boolean }) => (
   <div className={cn("relative flex flex-1 flex-col overflow-hidden", isMobile ? "min-h-[80vh]" : "min-h-0")}>
@@ -168,13 +182,17 @@ const useBuilderView = (
 ) => {
   const stats = useCardStats(poolWithoutGrades.setCode);
   const pool = useMemo(() => withGrades(poolWithoutGrades, stats), [poolWithoutGrades, stats]);
+  const [arrivedOnBreakdownLink] = useState(breakdownAnchored);
+  const choseHere = useRef(false);
   const chooseScreen = (choice: ScreenChoice) => {
+    choseHere.current = true;
     setChosenScreen(choice);
     rememberScreen(choice);
   };
   const { user, loading: authLoading, signIn } = useAuth();
   const isToday = pool.day === servingDay();
-  const screen = chosenScreen?.day === pool.day ? chosenScreen : startingScreen(pool.day, isToday);
+  const keepsEarlierChoice = chosenScreen?.day === pool.day && (!arrivedOnBreakdownLink || choseHere.current);
+  const screen = keepsEarlierChoice ? chosenScreen : startingScreen(pool.day, isToday);
   const {
     data: ownBuild,
     isSuccess: ownBuildLoaded,
@@ -189,6 +207,13 @@ const useBuilderView = (
   const { data: days } = useDailySealedDays();
   const { data: sets } = useSets();
   const save = useSaveDailySealedBuild(pool.day);
+  const phase = votePhase(pool.day);
+  const { data: best } = useBestBuild(pool.day, phase === "closed");
+  const { data: ownVote } = useOwnVote(pool.day, !!user && phase !== "building");
+  const vote = useCastVote(pool.day);
+  const neighbors = neighborDays(days ?? [], pool.day);
+  const votingDay = isToday ? openVoteDay(neighbors.older) : null;
+  const { data: votingDayVote } = useOwnVote(votingDay?.day, !!user && !!votingDay);
   const [filters, setFilters] = useState<PoolFilters>(NO_FILTERS);
   const [ratings, setRatings] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
@@ -205,7 +230,13 @@ const useBuilderView = (
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const sideEntries = filterEntries(showHidden ? builder.hidden : builder.side, filters);
+  const listed = isMobile
+    ? [...builder.side, ...builder.deck, ...builder.hidden]
+    : showHidden
+      ? builder.hidden
+      : builder.side;
+  const sideEntries = filterEntries(listed, filters);
+  const inDeck = (entry: PoolEntry) => builder.zoneOf(entry.index) === "deck";
   const previewOrder = (entry: PoolEntry): number[] => {
     const zone = builder.zoneOf(entry.index);
     if (zone === "deck") {
@@ -223,10 +254,11 @@ const useBuilderView = (
   const openPreview = (entry: PoolEntry) => preview.open(entry, previewOrder(entry));
   const ratingFor = ratings && stats ? (entry: PoolEntry) => stats.statsFor(entry.card.name)?.gihWr ?? null : undefined;
   const sideActions: CardActions = {
-    onPick: (entry) => builder.move([entry.index], showHidden ? "side" : "deck"),
+    onPick: (entry) => builder.move([entry.index], showHidden || inDeck(entry) ? "side" : "deck"),
     onHide: showHidden ? undefined : (entry) => builder.move([entry.index], "hidden"),
     onPreview: openPreview,
     ratingFor,
+    stamp: isMobile ? (entry) => (inDeck(entry) ? "In Deck" : null) : undefined,
   };
   const deckActions: CardActions = {
     onPick: (entry) =>
@@ -244,23 +276,51 @@ const useBuilderView = (
   const submission = builder.submission();
   const unchanged = !!ownBuild && sameBuild(ownBuild, submission);
   const ownBuildSettled = !user || ownBuildLoaded;
-  useWarnBeforeLeave(isToday && ownBuildSettled && !save.isPending && builder.deck.length > 0 && !unchanged);
+  const complete = builder.deckSize === DECK_SIZE;
+  const submissionKey = JSON.stringify(submission);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const autoSaving = isToday && !!user && ownBuildLoaded && complete && !unchanged && failedKey !== submissionKey;
+  useWarnBeforeLeave(isToday && ownBuildSettled && complete && !unchanged);
   const setName = useMemo(
     () => sets?.find((set) => set.code === pool.setCode)?.name ?? pool.setCode,
     [sets, pool.setCode],
   );
 
-  const submit = async () => {
+  const saveBuild = async () => {
     if (!user) {
       signIn();
       return;
     }
     try {
       await save.mutateAsync(submission);
+      setFailedKey(null);
       setSubmits((count) => count + 1);
-      setNotice({ text: submitted ? "Build updated!" : "Build submitted!", tone: "ok" });
+      if (!submitted) {
+        setNotice({ text: "Build saved!", tone: "ok" });
+      }
     } catch {
-      setNotice({ text: "Your build didn't save. Submit it again", tone: "error" });
+      setFailedKey(submissionKey);
+      setNotice({ text: "Your build didn't save. Save it again", tone: "error" });
+    }
+  };
+
+  useEffect(() => {
+    if (!autoSaving || save.isPending) {
+      return;
+    }
+    const timer = window.setTimeout(() => void saveBuild(), SAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [autoSaving, submissionKey, save.isPending]);
+
+  const castVote = async (buildKey: string) => {
+    if (!user) {
+      signIn();
+      return;
+    }
+    try {
+      await vote.mutateAsync(buildKey);
+    } catch {
+      setNotice({ text: "Your vote didn't save. Vote again", tone: "error" });
     }
   };
 
@@ -269,7 +329,8 @@ const useBuilderView = (
     builder,
     setName,
     isToday,
-    neighbors: neighborDays(days ?? [], pool.day),
+    neighbors,
+    voteLink: votingDay ? { day: votingDay.day, poolNumber: votingDay.poolNumber, voted: !!votingDayVote } : null,
     filters,
     setFilters,
     ratings,
@@ -279,6 +340,7 @@ const useBuilderView = (
     showHidden,
     toggleShowHidden: () => setShowHidden((prev) => !prev),
     sideEntries,
+    listedCount: listed.length,
     basicCards: basicEntries(builder.basics, basicArt.images, pool.setCode),
     sideActions,
     deckActions,
@@ -304,11 +366,21 @@ const useBuilderView = (
     submitState: {
       visible: isToday,
       signedIn: !!user,
-      ready: builder.deckSize >= DECK_SIZE,
+      missing: DECK_SIZE - builder.deckSize,
+      saved: submitted && unchanged,
+      saving: autoSaving || save.isPending,
+      failed: failedKey === submissionKey,
+      loading: !!user && !ownBuildLoaded,
       submitted,
-      unchanged,
-      pending: save.isPending || (!!user && !ownBuildLoaded),
-      run: submit,
+      run: saveBuild,
+    },
+    votes: {
+      phase,
+      best: best ?? null,
+      ownVote: ownVote ?? null,
+      pending: vote.isPending,
+      cast: castVote,
+      turnoverTime: localTurnoverTime(),
     },
     linkText: () => `${window.location.origin}/daily-sealed/${pool.day}`,
     copyBlocked: () => setNotice({ text: "Copying is blocked in this browser", tone: "error" }),
@@ -381,11 +453,8 @@ const useCardStepper = (pool: DailySealedPool) => {
   };
 };
 
-const sameBuild = (a: OwnBuildInput, b: OwnBuildInput) => {
-  const left = [...a.main].sort((x, y) => x - y).join(",");
-  const right = [...b.main].sort((x, y) => x - y).join(",");
-  return left === right && COLORS.every((color) => a.basics[color] === b.basics[color]);
-};
+const openVoteDay = (day: DailySealedDay | null) =>
+  day && votePhase(day.day) === "voting" && day.buildCount >= MIN_BUILDS_TO_VOTE ? day : null;
 
 const neighborDays = (days: DailySealedDay[], current: string) => {
   const index = days.findIndex((entry) => entry.day === current);

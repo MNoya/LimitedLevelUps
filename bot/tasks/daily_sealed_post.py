@@ -17,10 +17,13 @@ from bot.services.containers import as_view, build_container
 from bot.services.daily_sealed import TURNOVER_TIME, TURNOVER_TZ, serving_day, turnover_instant
 from bot.services.daily_sealed_post import (
     DAILY_SEALED_ROLE_NAME,
+    BestBuild,
     PoolSummary,
+    best_build,
     build_daily_sealed_post,
     pool_summary,
     pool_url,
+    vote_url,
 )
 from bot.services.format_schedule import latest_set_channel
 from bot.services.mock_lobby_card import set_symbol_url
@@ -32,6 +35,7 @@ RETRY_HOURS = f"{TURNOVER_TIME.hour}-{TURNOVER_TIME.hour + 4}"
 ROLE_BUTTON_ID = "daily_sealed:role"
 
 MSG_ROLE_BUTTON = "Notify me"
+MSG_VOTE_BUTTON = "Vote Best Build"
 MSG_ROLE_FAILED = "Couldn't update your role. Ask an Admin"
 
 def init_daily_sealed_post(bot: commands.Bot) -> None:
@@ -53,7 +57,7 @@ async def fire_daily_sealed_post(bot: commands.Bot) -> None:
         log.warning("daily-sealed: no latest set channel, skipping")
         return
     today = serving_day(datetime.now(timezone.utc))
-    today_summary, yesterday_summary = await asyncio.to_thread(_load_summaries, today)
+    today_summary, yesterday_summary, best = await asyncio.to_thread(load_post_summaries, today)
     if today_summary is None:
         log.warning(f"daily-sealed: no pool stored for {today}, retrying later")
         return
@@ -61,7 +65,7 @@ async def fire_daily_sealed_post(bot: commands.Bot) -> None:
         if await _already_posted(channel, bot.user, today_summary):
             return
         mention = role_mention(guild, DAILY_SEALED_ROLE_NAME)
-        await send_daily_sealed_post(channel, today_summary, yesterday_summary, mention)
+        await send_daily_sealed_post(channel, today_summary, yesterday_summary, mention, best)
     except discord.HTTPException:
         log.warning(f"daily-sealed: post for {today} failed, retrying later", exc_info=True)
         return
@@ -70,18 +74,27 @@ async def fire_daily_sealed_post(bot: commands.Bot) -> None:
 
 
 async def send_daily_sealed_post(
-    channel: discord.abc.Messageable, today: PoolSummary, yesterday: PoolSummary | None, mention: str,
+    channel: discord.abc.Messageable,
+    today: PoolSummary,
+    yesterday: PoolSummary | None,
+    mention: str,
+    best: BestBuild | None,
 ) -> discord.Message:
     return await channel.send(
-        view=daily_sealed_view(today, yesterday, mention), allowed_mentions=discord.AllowedMentions(roles=True),
+        view=daily_sealed_view(today, yesterday, mention, best), allowed_mentions=discord.AllowedMentions(roles=True),
     )
 
 
-def daily_sealed_view(today: PoolSummary, yesterday: PoolSummary | None, mention: str) -> discord.ui.LayoutView:
-    text = build_daily_sealed_post(today, yesterday, mention)
-    return as_view(
-        build_container(text, set_symbol_url(today.set_code)), discord.ui.ActionRow(DailySealedRoleButton()),
-    )
+def daily_sealed_view(
+    today: PoolSummary, yesterday: PoolSummary | None, mention: str, best: BestBuild | None = None,
+) -> discord.ui.LayoutView:
+    text = build_daily_sealed_post(today, yesterday, mention, best)
+    buttons = discord.ui.ActionRow()
+    yesterday_vote_url = vote_url(yesterday)
+    if yesterday_vote_url:
+        buttons.add_item(discord.ui.Button(label=MSG_VOTE_BUTTON, emoji="🗳️", url=yesterday_vote_url))
+    buttons.add_item(DailySealedRoleButton())
+    return as_view(build_container(text, set_symbol_url(today.set_code)), buttons)
 
 
 class DailySealedRoleButton(discord.ui.DynamicItem[discord.ui.Button], template=ROLE_BUTTON_ID):
@@ -113,9 +126,13 @@ class DailySealedRoleButton(discord.ui.DynamicItem[discord.ui.Button], template=
         )
 
 
-def _load_summaries(today) -> tuple[PoolSummary | None, PoolSummary | None]:
+def load_post_summaries(today) -> tuple[PoolSummary | None, PoolSummary | None, BestBuild | None]:
     with SessionLocal() as session:
-        return pool_summary(session, today), pool_summary(session, today - timedelta(days=1))
+        return (
+            pool_summary(session, today),
+            pool_summary(session, today - timedelta(days=1)),
+            best_build(session, today - timedelta(days=2)),
+        )
 
 
 async def _already_posted(channel: discord.TextChannel, bot_user: discord.ClientUser, today: PoolSummary) -> bool:

@@ -35,6 +35,7 @@ interface BuildState {
   basics: Basics;
   sort: Record<PileZone, SortKey>;
   split: boolean;
+  autoLands: boolean;
 }
 
 const HISTORY_LIMIT = 50;
@@ -50,9 +51,11 @@ export interface BuildSeed {
 
 export const useBuilder = (cards: PoolCard[], storageKey: string | null, seed: BuildSeed | null | undefined) => {
   const allIndexes = useMemo(() => cards.map((_, index) => index), [cards]);
+  const landsFor = (main: number[]) => fillLands(main.map((index) => cards[index]), EMPTY_BASICS);
   const build = (main: number[], basics: Basics, hidden: number[] = [], sort = DEFAULT_SORT, split = false): BuildState => {
     const placed = new Set([...main, ...hidden]);
     return {
+      autoLands: sameBasics(basics, landsFor(main)),
       layout: {
         side: sortZone(cards, allIndexes.filter((index) => !placed.has(index)), sort.side, false),
         deck: sortZone(cards, main, sort.deck, split),
@@ -64,6 +67,8 @@ export const useBuilder = (cards: PoolCard[], storageKey: string | null, seed: B
     };
   };
   const fresh = () => build([], { ...EMPTY_BASICS });
+  const settle = (next: BuildState): BuildState =>
+    next.autoLands ? { ...next, basics: landsFor(zoneCards(next.layout.deck)) } : next;
   const [saved] = useState(() => (storageKey ? readSaved(storageKey, cards.length) : null));
   const [state, setState] = useState<BuildState>(() => saved ?? (seed ? build(seed.main, seed.basics, seed.hidden) : fresh()));
   const [history, setHistory] = useState<BuildState[]>([]);
@@ -87,7 +92,7 @@ export const useBuilder = (cards: PoolCard[], storageKey: string | null, seed: B
   const apply = (next: BuildState) => {
     touched.current = true;
     setHistory((prev) => [...prev.slice(-HISTORY_LIMIT + 1), state]);
-    setState(next);
+    setState(settle(next));
   };
   const withLayout = (layout: Layout) => apply({ ...state, layout: pruneEmptyPiles(layout) });
   const previewDrag = (layoutFrom: (start: Layout) => Layout) => {
@@ -125,6 +130,7 @@ export const useBuilder = (cards: PoolCard[], storageKey: string | null, seed: B
     basics: state.basics,
     deckSize: deck.length + basicCount(state.basics),
     split: state.split,
+    autoLands: state.autoLands,
     canUndo: history.length > 0,
     zoneOf: (index: number): Zone => zones.get(index) ?? "side",
     move: (indexes: number[], zone: Zone) => {
@@ -173,7 +179,7 @@ export const useBuilder = (cards: PoolCard[], storageKey: string | null, seed: B
       }
       touched.current = true;
       setHistory((prev) => [...prev.slice(-HISTORY_LIMIT + 1), before]);
-      setState((current) => ({ ...current, layout: pruneEmptyPiles(layout) }));
+      setState((current) => settle({ ...current, layout: pruneEmptyPiles(layout) }));
     },
     cancelDrag: () => {
       if (dragStart.current) {
@@ -183,8 +189,12 @@ export const useBuilder = (cards: PoolCard[], storageKey: string | null, seed: B
       dragLayout.current = null;
     },
     adjustBasic: (color: Color, by: number) =>
-      apply({ ...state, basics: { ...state.basics, [color]: Math.max(0, state.basics[color] + by) } }),
-    fillLands: () => apply({ ...state, basics: fillLands(deckCards, state.basics) }),
+      apply({
+        ...state,
+        autoLands: false,
+        basics: { ...state.basics, [color]: Math.max(0, state.basics[color] + by) },
+      }),
+    toggleAutoLands: () => apply({ ...state, autoLands: !state.autoLands }),
     clearHidden: () =>
       withLayout(placeInSlot(state.layout, cards, state.layout.hidden, "side", state.sort.side, false)),
     undo: () => {
@@ -219,7 +229,10 @@ const readSaved = (key: string, cardCount: number): BuildState | null => {
       return null;
     }
     const parsed = JSON.parse(raw) as BuildState;
-    return isWholeBuild(parsed, cardCount) ? parsed : null;
+    if (!isWholeBuild(parsed, cardCount)) {
+      return null;
+    }
+    return { ...parsed, autoLands: parsed.autoLands ?? basicCount(parsed.basics) === 0 };
   } catch {
     return null;
   }
@@ -236,6 +249,8 @@ const isWholeBuild = (build: BuildState, cardCount: number) => {
   const validBasics = COLORS.every((color) => Number.isInteger(build.basics?.[color]) && build.basics[color] >= 0);
   return everyCardOnce && validSort && validBasics && typeof build.split === "boolean";
 };
+
+const sameBasics = (a: Basics, b: Basics) => COLORS.every((color) => a[color] === b[color]);
 
 const writeSaved = (key: string, build: BuildState) => {
   try {

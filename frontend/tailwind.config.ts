@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 // Theme tokens from src/theme.ts ported to Tailwind. Surfaces, accents, and
 // fonts are exposed as utility classes (e.g. `bg-bg`, `text-muted`,
@@ -184,7 +185,11 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    plugin(({ addVariant }) => {
+      addVariant("tablet-touch", "@media (pointer: coarse) and (min-width: 720px)");
+    }),
+  ],
 };
 
 export default config;

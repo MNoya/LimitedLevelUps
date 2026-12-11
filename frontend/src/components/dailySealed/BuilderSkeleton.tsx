@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Copy, RotateCcw, Share2, Undo2 } from "lucide-react";
+import { RotateCcw, Share2, Undo2 } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { LLU_LOGO_SRC, SetGlyph } from "../Brand";
@@ -9,7 +9,7 @@ import { ACTIVE_SET_CODE } from "../../data/constants";
 import { EMPTY_BASICS, nextTurnover, NO_FILTERS, servingDay } from "../../data/dailySealed";
 import { DayNavBar } from "./shared";
 import { useCountdown } from "./useCountdown";
-import { BasicsGrid, DeckCount, DeckStats, PoolFilterBar } from "./controls";
+import { BasicsGrid, DeckStats, PoolFilterBar } from "./controls";
 import { chipClass, SURFACE_BUTTON, SwitchToggle } from "../pod/review/reviewControls";
 import { Pane, Panel, SIDEBAR_WIDTH_CLASS, SORT_LABELS } from "./panels";
 import { HiddenToggle, PILE_GAP } from "./piles";
@@ -53,18 +53,14 @@ export const DesktopBuilderSkeleton = ({
           </>
         )}
         <div className="ml-auto flex items-center gap-1.5 [&>*]:h-9">
-          <PreviewButton icon={<Undo2 size={15} />} label="Undo" hidden={breakdown} />
-          <PreviewButton icon={<RotateCcw size={15} />} label="Reset" hidden={breakdown} />
-          <span className={cn("flex", breakdown && "invisible")}>
-            <DeckCount size={0} />
-          </span>
-          <PreviewButton icon={<Copy size={15} />} label="Copy Link" />
-          <PreviewButton icon={<Share2 size={15} />} label="Share" />
-          {!breakdown && (
-            <span className="flex !h-10 items-center gap-2 rounded bg-surface2 px-4 font-display text-[14px] tracking-[0.14em] text-muted">
-              <Check size={16} strokeWidth={2.5} />
-              SUBMIT
-            </span>
+          {breakdown ? (
+            <PreviewButton icon={<Share2 size={15} />} label="Share" />
+          ) : (
+            <>
+              <Block className="w-32 rounded-md" />
+              <PreviewButton icon={<Undo2 size={15} />} label="Undo" />
+              <PreviewButton icon={<RotateCcw size={15} />} label="Reset" />
+            </>
           )}
         </div>
       </div>
@@ -146,8 +142,6 @@ export const PhoneBuilderSkeleton = ({
       <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
         <Block className="h-[22px] w-[22px] shrink-0 rounded-full" />
         <Block className="h-9 flex-1" />
-        <Block className="h-9 w-9 shrink-0" />
-        <Block className="h-9 w-9 shrink-0" />
       </div>
       {breakdown ? (
         <div className="px-2">
@@ -297,8 +291,8 @@ const SortPreview = () => (
   </div>
 );
 
-const PreviewButton = ({ icon, label, hidden = false }: { icon: ReactNode; label: string; hidden?: boolean }) => (
-  <span className={cn(SURFACE_BUTTON, hidden && "invisible")}>
+const PreviewButton = ({ icon, label }: { icon: ReactNode; label: string }) => (
+  <span className={SURFACE_BUTTON}>
     {icon}
     <span className="uppercase">{label}</span>
   </span>
