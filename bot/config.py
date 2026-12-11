@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     cloudflare_account_id: str = ""
     cloudflare_kv_namespace_id: str = ""
     cloudflare_kv_token: SecretStr | None = None
+    todoist_api_token: SecretStr | None = None
+    todoist_project_id: str = "6ggP9wcmmh5P4vVC"
+    todoist_reports_section_id: str = "6j8hqqvRrqGmP2HC"
 
     @property
     def tracker_discord_ids_set(self) -> frozenset[str]:

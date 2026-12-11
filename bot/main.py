@@ -92,6 +92,7 @@ from bot.listeners.profile_sync_listener import setup as setup_profile_sync_list
 from bot.listeners.pod_screenshots import setup as setup_pod_screenshots
 from bot.listeners.pod_thread_activity import setup as setup_pod_thread_activity
 from bot.listeners.rotate_image import setup as setup_rotate_image
+from bot.listeners.todo_reaction import setup as setup_todo_reaction
 from bot.listeners.unknown_command import setup as setup_unknown_command
 from bot.listeners.usedta import setup as setup_usedta
 from bot.listeners.nephew import setup as setup_nephew
@@ -328,6 +329,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         await setup_pod_screenshots(bot)
         await setup_pod_thread_activity(bot)
         await setup_rotate_image(bot)
+        await setup_todo_reaction(bot)
         await setup_auto_link_listener(bot)
         await setup_usedta(bot)
         await setup_nephew(bot)
