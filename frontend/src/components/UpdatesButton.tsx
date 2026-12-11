@@ -76,7 +76,7 @@ export const UpdatesButton = () => {
       >
         <Megaphone size={22} />
         {unseen && !open && (
-          <span aria-hidden className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-bg bg-green" />
+          <span aria-hidden className="absolute top-1 right-1 h-3 w-3 rounded-full border-2 border-bg bg-green" />
         )}
       </button>
       {open && (
