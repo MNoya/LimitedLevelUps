@@ -1,6 +1,6 @@
 ---
 name: triage-reports
-description: Investigate the Discord player reports the owner flagged with 📝, which the bot filed into the Todoist ToDo section with the discord label. For each new one, find the cause in the code and prod data, leave an uncommitted fix in its own worktree when the fix is clear, and post the findings and any open questions as a Todoist comment. Reads prod, never writes it. Never commits, pushes or replies in Discord. Runs on a schedule in Claude Personal and by hand as /triage-reports.
+description: Investigate the Discord player reports the owner flagged with 📝, which the bot filed into the Todoist ToDo section with the discord label. For each new one, find the cause in the code and prod data, leave an uncommitted fix in its own worktree when the fix is clear, and post the findings and any open questions as a Todoist comment. Reads prod, never writes it. Never commits, pushes or replies in Discord. Run it by hand as /triage-reports.
 ---
 
 # triage-reports
