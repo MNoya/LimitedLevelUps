@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterable
+from datetime import date, datetime
 
 import discord
 from discord import app_commands
@@ -33,6 +34,7 @@ from bot.services.pod_drafts import (
     toggle_dm_draft_link,
 )
 from bot.services.pod_link_dm import dm_pref_embed
+from bot.services.pod_practice import PracticeRun, practice_run_for_thread
 from bot.services.pod_roles import (
     consume_bot_grant,
     consume_bot_removal,
@@ -42,7 +44,7 @@ from bot.services.pod_roles import (
     revoke_roles,
     toggle_role,
 )
-from bot.services.pod_schedule import POD_DRAFTERS_ROLE_NAME
+from bot.services.pod_schedule import POD_DRAFTERS_ROLE_NAME, SCHEDULE_TZ
 
 
 log = logging.getLogger(__name__)
@@ -201,6 +203,15 @@ class Roles(commands.Cog):
         self.bot = bot
 
     @commands.Cog.listener()
+    async def on_thread_member_join(self, thread_member: discord.ThreadMember) -> None:
+        run = practice_run_for_thread(thread_member.thread_id, _today())
+        if run is None:
+            return
+        member = await _guild_member(thread_member.thread.guild, thread_member.id)
+        if member is not None:
+            await _grant_practice_role(member, run)
+
+    @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
         """A role-granting invite attaches pod roles at join, so on_member_update never sees them arrive"""
         held = {role.name for role in member.roles}
@@ -268,6 +279,34 @@ async def _enroll_onboarding_pod_player(bot: commands.Bot, member: discord.Membe
     log.info(f"{member} gained {sorted(gained)} outside the bot; granting {POD_DRAFTERS_ROLE_NAME} and welcoming")
     if await grant_pod_drafters(member):
         await announce_onboarding_welcome(bot, member)
+
+
+async def _grant_practice_role(member: discord.Member, run: PracticeRun) -> bool:
+    if member.bot:
+        return False
+    role = find_role(member.guild, run.role_name)
+    if role is None:
+        log.warning(f"{run.role_name} role missing on {member.guild}; skipping thread grant for {member}")
+        return False
+    granted = await grant_role(member, role)
+    if granted:
+        await grant_pod_drafters(member)
+        await _store_role_choices(member, [run.role_name], held=True)
+    return granted
+
+
+async def _guild_member(guild: discord.Guild, member_id: int) -> discord.Member | None:
+    member = guild.get_member(member_id)
+    if member is not None:
+        return member
+    try:
+        return await guild.fetch_member(member_id)
+    except discord.HTTPException:
+        return None
+
+
+def _today() -> date:
+    return datetime.now(SCHEDULE_TZ).date()
 
 
 async def setup(bot: commands.Bot) -> None:

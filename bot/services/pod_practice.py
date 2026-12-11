@@ -16,6 +16,7 @@ class PracticeRun:
     last_day: date
     formats: tuple[str, ...]
     every_days: int = 2
+    thread_id: int | None = None
 
     def format_on(self, day: date) -> str | None:
         if day < self.first_day or day > self.last_day:
@@ -33,7 +34,8 @@ class PracticeDay:
 
 
 PRACTICE_RUNS: tuple[PracticeRun, ...] = (
-    PracticeRun("ALC Practice", ALC_PRACTICE_ROLE_NAME, date(2026, 12, 8), date(2027, 1, 15), ("TRK", "FRA")),
+    PracticeRun("ALC Practice", ALC_PRACTICE_ROLE_NAME, date(2026, 12, 8), date(2027, 1, 15), ("TRK", "FRA"),
+                thread_id=1576715166668562562),
 )
 
 
@@ -42,6 +44,13 @@ def practice_on(day: date) -> PracticeDay | None:
         code = run.format_on(day)
         if code is not None:
             return PracticeDay(run, code)
+    return None
+
+
+def practice_run_for_thread(thread_id: int, day: date) -> PracticeRun | None:
+    for run in PRACTICE_RUNS:
+        if run.thread_id == thread_id and day <= run.last_day:
+            return run
     return None
 
 
