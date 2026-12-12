@@ -42,7 +42,7 @@ export function CardCanvas({
         backgroundColor: "#0b0e14",
         backgroundImage: [
           `radial-gradient(70% 55% at 0% 0%, ${tones.from}38 0%, transparent 100%)`,
-          `radial-gradient(70% 55% at 100% 100%, ${tones.to}38 0%, transparent 100%)`,
+          `radial-gradient(75% 22% at 100% 100%, ${tones.to}38 0%, transparent 100%)`,
         ].join(", "),
       }}
     >

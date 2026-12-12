@@ -22,7 +22,7 @@ from bot.services.pod_deck_correction import owned_seats, save_deck_edit
 from bot.services.seventeenlands import SeventeenLandsClient
 from bot.services.discord_rest import DiscordRest
 from bot.services.site_join import JOIN_ERROR_STATUS, SiteIdentity, SiteJoin
-from bot.services.wrapped_share import FIRST_WRAPPED_YEAR, SHARE_HTTP_STATUS, WrappedShare
+from bot.services.wrapped_share import FIRST_WRAPPED_YEAR, MAX_IMAGE_BYTES, SHARE_HTTP_STATUS, WrappedShare
 from bot.services.tracker_detail import is_tracker_player, run_tracker_refresh
 from bot.services.transcript_cards import apply_transcript_edit
 
@@ -268,7 +268,7 @@ async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
     if not raw_port:
         log.info("tracker HTTP server: no port set, not starting (dev uses the local proxy)")
         return None
-    app = web.Application()
+    app = web.Application(client_max_size=MAX_IMAGE_BYTES)
     app["bot"] = bot
     app["site_join"] = _site_join_for(bot)
     app["wrapped_share"] = WrappedShare(

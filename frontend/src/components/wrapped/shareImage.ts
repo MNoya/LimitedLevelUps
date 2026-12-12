@@ -1,4 +1,4 @@
-import { asJpeg, canCopyImages, renderShareImage } from "../../lib/share-image";
+import { canCopyImages, renderShareImage } from "../../lib/share-image";
 
 export async function saveNodeAsImage(node: HTMLElement, fileName: string): Promise<boolean> {
   const blob = await buildNodeImage(node);
@@ -41,11 +41,10 @@ export async function copyNodeImage(node: HTMLElement): Promise<boolean> {
 }
 
 export function imageFileName(...parts: (string | number)[]): string {
-  return `${parts.join("-").toLowerCase().replace(/\s+/g, "-")}.jpg`;
+  return `${parts.join("-").toLowerCase().replace(/\s+/g, "-")}.png`;
 }
 
-export async function saveImageBlob(png: Blob, fileName: string): Promise<void> {
-  const blob = await asJpeg(png);
+export async function saveImageBlob(blob: Blob, fileName: string): Promise<void> {
   const file = new File([blob], fileName, { type: blob.type });
   if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
     navigator.share({ files: [file] }).catch(() => undefined);

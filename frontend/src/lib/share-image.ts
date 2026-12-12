@@ -53,20 +53,18 @@ export const lastImageDrawn: Rendered = (node, canvas) => {
   return placeholder.slice(0, 3).some((channel, index) => Math.abs(channel - drawn[index]) > 2);
 };
 
-export const asJpeg = async (png: Blob, quality = JPEG_QUALITY): Promise<Blob> => {
+export const asLosslessWebp = async (png: Blob): Promise<Blob> => {
   const bitmap = await createImageBitmap(png);
   const canvas = document.createElement("canvas");
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
   canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
   bitmap.close();
-  const jpeg = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
-  return jpeg ?? png;
+  const webp = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", 1));
+  return webp?.type === "image/webp" ? webp : png;
 };
 
-const JPEG_QUALITY = 0.9;
-
-export const canCopyImages = () => typeof ClipboardItem !== "undefined" && !!navigator.clipboard?.write;
+export const canCopyImages =() => typeof ClipboardItem !== "undefined" && !!navigator.clipboard?.write;
 
 export const deferredBlob = () => {
   let resolve: (blob: Blob) => void = () => undefined;

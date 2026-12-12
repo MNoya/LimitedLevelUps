@@ -22,9 +22,10 @@ log = logging.getLogger(__name__)
 
 ShareKind = Literal["posted", "not_a_player", "too_soon", "bad_image", "failed"]
 SHARE_HTTP_STATUS = {"not_a_player": 403, "too_soon": 429, "bad_image": 400, "failed": 502}
-MAX_IMAGE_BYTES = 1024 * 1024
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
 FIRST_WRAPPED_YEAR = 2026
 WEBHOOK_NAME = "LLU Wrapped"
+IMAGE_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 
 
 @dataclass(frozen=True)
@@ -68,8 +69,7 @@ class WrappedShare:
         if sharer is None:
             self._posted_at.pop(discord_id, None)
             return ShareOutcome("not_a_player")
-        extension = "jpg" if image_type == "image/jpeg" else "png"
-        filename = f"{sharer.slug}-{year}-wrapped.{extension}"
+        filename = f"{sharer.slug}-{year}-wrapped.{IMAGE_EXTENSIONS[image_type]}"
         try:
             post = await asyncio.to_thread(self._post, discord_id, sharer, year, filename, image, image_type)
         except Exception:
@@ -125,6 +125,8 @@ def _image_type(image: bytes) -> str | None:
         return "image/jpeg"
     if image.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
+    if image.startswith(b"RIFF") and image[8:12] == b"WEBP":
+        return "image/webp"
     return None
 
 

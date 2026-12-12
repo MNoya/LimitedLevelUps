@@ -21,7 +21,7 @@ from bot.config import OWNER_DISCORD_ID, PRODUCTION_GUILD_ID, settings
 from bot.services.seventeenlands import SeventeenLandsClient
 from bot.services.discord_rest import DiscordRest
 from bot.services.site_join import JOIN_ERROR_STATUS, SiteIdentity, SiteJoin
-from bot.services.wrapped_share import FIRST_WRAPPED_YEAR, SHARE_HTTP_STATUS, WrappedShare
+from bot.services.wrapped_share import FIRST_WRAPPED_YEAR, MAX_IMAGE_BYTES, SHARE_HTTP_STATUS, WrappedShare
 from bot.services.tracker_detail import run_tracker_refresh
 from bot.services.discord_attachments import refresh_attachment_urls
 from bot.services.pod_deck_correction import save_deck_edit
@@ -418,7 +418,7 @@ def main() -> None:
     if not db_url:
         raise SystemExit("DATABASE_URL is required (point at docker postgres)")
 
-    app = web.Application(middlewares=[_cors_middleware])
+    app = web.Application(middlewares=[_cors_middleware], client_max_size=MAX_IMAGE_BYTES)
     app["engine"] = create_engine(db_url)
     app["sessions"] = sessionmaker(bind=app["engine"], autoflush=False, autocommit=False)
     _ensure_dev_user(app["engine"])

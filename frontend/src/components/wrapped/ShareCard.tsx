@@ -12,7 +12,7 @@ import {
 import { Link } from "react-router-dom";
 import { Copy, ImageDown, Link2, RotateCcw, UserRound } from "lucide-react";
 import { PLAYER_BASE } from "../../data/utils";
-import { ImageBuildCancelled, asJpeg, canCopyImages, deferredBlob } from "../../lib/share-image";
+import { ImageBuildCancelled, asLosslessWebp, canCopyImages, deferredBlob } from "../../lib/share-image";
 import { postWrappedToDiscord, type DiscordPostResult } from "../../data/wrappedShare";
 import { DiscordIcon } from "../BrandIcons";
 import { openDiscordInApp } from "../../lib/discord-link";
@@ -218,7 +218,7 @@ export function ShareActions({
     setDiscordPost("posting");
     image.buildNow();
     try {
-      const outcome = await postWrappedToDiscord(year, await asJpeg(await image.pending));
+      const outcome = await postWrappedToDiscord(year, await asLosslessWebp(await image.pending));
       setPostUrl(outcome.postUrl);
       setDiscordPost(outcome.result);
     } catch {
