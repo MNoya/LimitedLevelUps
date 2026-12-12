@@ -1,7 +1,8 @@
-"""Move Discord reports along the board: list the new ones, start one, post findings, ship it
+"""Move Discord reports along the board: list the new ones, start one, rename it, post findings, ship it
 
 python -m bot.scripts.todoist_reports list
 python -m bot.scripts.todoist_reports start <task_id>
+python -m bot.scripts.todoist_reports rename <task_id> <title> <description_file>
 python -m bot.scripts.todoist_reports comment <task_id> <comment_file>
 python -m bot.scripts.todoist_reports ship <task_id> <comment_file>
 """
@@ -12,6 +13,7 @@ import argparse
 import json
 import re
 import sys
+import uuid
 from pathlib import Path
 
 import requests
@@ -29,6 +31,10 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
     commands.add_parser("start").add_argument("task_id")
+    rename = commands.add_parser("rename")
+    rename.add_argument("task_id")
+    rename.add_argument("title")
+    rename.add_argument("description_file", type=Path)
     for name in ("comment", "ship"):
         command = commands.add_parser(name)
         command.add_argument("task_id")
@@ -45,13 +51,17 @@ def main() -> None:
     elif args.command == "start":
         client.move(args.task_id, settings.todoist_in_progress_section_id)
         print(f"moved {args.task_id} to In Progress")
+    elif args.command == "rename":
+        client.rename(args.task_id, args.title, args.description_file.read_text())
+        print(f"renamed {args.task_id}")
     elif args.command == "comment":
         client.comment(args.task_id, args.comment_file.read_text())
         print(f"commented on {args.task_id}")
     else:
         client.comment(args.task_id, args.comment_file.read_text())
         client.move(args.task_id, settings.todoist_shipped_section_id)
-        print(f"commented on {args.task_id} and moved it to Shipped")
+        client.move_to_top(args.task_id, settings.todoist_shipped_section_id)
+        print(f"commented on {args.task_id} and moved it to the top of Shipped")
 
 
 class TodoistClient:
@@ -70,15 +80,33 @@ class TodoistClient:
     def move(self, task_id: str, section_id: str) -> None:
         self._post(f"tasks/{task_id}/move", {"section_id": section_id})
 
+    def move_to_top(self, task_id: str, section_id: str) -> None:
+        others = [task for task in self._tasks_in(section_id) if task["id"] != task_id]
+        others.sort(key=lambda task: task["child_order"])
+        order = [{"id": task_id, "child_order": 1}]
+        for position, task in enumerate(others, start=2):
+            order.append({"id": task["id"], "child_order": position})
+        command = {"type": "item_reorder", "uuid": str(uuid.uuid4()), "args": {"items": order}}
+        response = self.http.post(f"{API_URL}/sync", data={"commands": json.dumps([command])}, timeout=15)
+        response.raise_for_status()
+
+    def rename(self, task_id: str, title: str, description: str) -> None:
+        self._post(f"tasks/{task_id}", {"content": title, "description": description})
+
     def comment(self, task_id: str, comment: str) -> None:
         self._post("comments", {"task_id": task_id, "content": comment})
 
     def _tasks_labelled(self, label: str) -> list[dict]:
+        return self._all_tasks({"label": label, "project_id": settings.todoist_project_id})
+
+    def _tasks_in(self, section_id: str) -> list[dict]:
+        return self._all_tasks({"section_id": section_id})
+
+    def _all_tasks(self, filters: dict) -> list[dict]:
         tasks = []
         cursor = None
         while True:
-            params = {"label": label, "project_id": settings.todoist_project_id, "cursor": cursor}
-            page = self._get("tasks", params)
+            page = self._get("tasks", {**filters, "cursor": cursor})
             tasks.extend(page["results"])
             cursor = page.get("next_cursor")
             if not cursor:

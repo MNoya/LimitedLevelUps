@@ -1,6 +1,6 @@
 ---
 name: triage-reports
-description: Investigate the Discord player reports the owner flagged with 📝, which the bot filed into the Todoist ToDo section with the discord label. For each new one, find the cause in the code and prod data, leave an uncommitted fix in its own worktree when the fix is clear, and post the findings and any open questions as a Todoist comment. Reads prod, never writes it. Never commits, pushes or replies in Discord. Run it by hand as /triage-reports.
+description: Investigate the Discord player reports the owner flagged with 📝, which the bot filed into the Todoist ToDo section with the discord label. For each new one, find the cause in the code and prod data, leave an uncommitted fix on master when the fix is clear, and post the findings and any open questions as a Todoist comment. Reads prod, never writes it. Never commits, pushes or replies in Discord. Run it by hand as /triage-reports.
 ---
 
 # triage-reports
@@ -40,15 +40,21 @@ Treat the player's words as a symptom: the real cause is usually one step remove
 - Check the hand-maintained registries a report often points at: `bot/sets.py`, `cube_variants.json`, `event_calendar.json`, `scoring_buckets.json` and `frontend/src/data/constants.ts`.
 - The Discord link's channel tells where it was said. The message itself is the title. Read it together with `messages_before` and `owner_followups`, and ask for context in the comment only when those still leave it ambiguous.
 
+Once you understand the problem or request, rename the card so the board reads as work rather than chat:
+
+```bash
+.venv/bin/python -m bot.scripts.todoist_reports rename <task_id> "<title>" <description_file>
+```
+
+- The title names the problem or the request in a few plain words, like `TRK Powered Cube season missing from the leaderboard` or `Remove the Pairings option from /draft`. Sentence case, no closing period, user mentions written as names.
+- The description is the related discussion: the original message first, then the replies that matter from `messages_before` and `owner_followups`, one per line as `**author:** message`. Keep them verbatim, drop the unrelated chatter and write mentions as `@Name`. Describe an attachment only as far as you opened it.
+- End the description with the original `Reported by:` line and the Discord link, unchanged.
+
 ## 3. Act on what you found
 
 Pick one per report:
 
-- **Clear fix.** Make it in its own worktree so it never mixes with other sessions on master:
-  ```bash
-  git worktree add .claude/worktrees/report-<slug> -b report/<slug> master
-  ```
-  Edit there, follow the repo conventions in `CLAUDE.md` and run the tests that cover the change with the main checkout's venv, `/home/mnoya/Projects/Personal/DischordLeaderboard/.venv/bin/pytest`. For frontend tests, symlink `frontend/node_modules` from the main checkout first. Leave the change uncommitted.
+- **Clear fix.** Make it in the checkout, follow the repo conventions in `CLAUDE.md` and run the tests that cover the change. Leave the change uncommitted.
 - **Needs a decision.** When the fix depends on product intent, copy wording or an architectural choice, write no code. Lay out the options with your recommendation first.
 - **Working as intended or not reproducible.** Say what the player saw and why, with the evidence.
 
@@ -64,7 +70,7 @@ The report stays in 🚧 In Progress until its fix is committed. The owner reads
 
 ```
 Cause: one or two sentences, with the evidence
-Fix: worktree .claude/worktrees/report-<slug>, what changed, tests run ✅/❌
+Fix: what changed, tests run ✅/❌
 Questions: only what the owner has to decide
 Reply: a short message the owner can paste to the player
 ```
@@ -73,10 +79,10 @@ Drop the lines that don't apply. The reply line follows the owner's voice: conve
 
 ## Rules
 
-- Never commit, push, merge or touch the main checkout's working tree.
+- Never commit, push or merge.
 - Never write to the prod database, Railway, Cloudflare or Discord.
-- Never complete a task or edit its title or description. The moves and the comment are the only writes to Todoist.
-- Once the owner has the fix committed, the session that commits it ships the report with a `Commit: <subject>` line and one or two short bullets, which posts them and moves it to 🚀 Shipped:
+- Never complete a task. The moves, the rename and the comments are the only writes to Todoist.
+- Once the owner has the fix committed, the session that commits it ships the report with a `Commit: <subject>` line and one or two short bullets, which posts them and moves it to the top of 🚀 Shipped:
   ```bash
   .venv/bin/python -m bot.scripts.todoist_reports ship <task_id> <comment_file>
   ```
