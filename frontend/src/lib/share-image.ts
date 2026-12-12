@@ -21,7 +21,13 @@ export const renderShareImage = async (
     cancelled?: () => boolean;
   },
 ) => {
-  const options = { pixelRatio, backgroundColor, filter, fontEmbedCSS: await shareFontCss() };
+  const options = {
+    pixelRatio,
+    backgroundColor,
+    filter,
+    includeQueryParams: true,
+    fontEmbedCSS: await shareFontCss(),
+  };
   const nextPass = () => {
     if (cancelled()) {
       throw new ImageBuildCancelled();

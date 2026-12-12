@@ -33,6 +33,7 @@ import type { P0P1Phase } from "../data/p0p1Results";
 import { WRAPPED_IN_NAV, WRAPPED_YEAR } from "../data/wrapped";
 import { UpdatesButton, WhatsNewDot } from "./UpdatesButton";
 import { useWhatsNewUnseen } from "../data/whatsNew";
+import { SET_POLL_PATH } from "../data/setPoll";
 import {
   fantasyEventPath,
   fantasyNavEvent,
@@ -201,7 +202,8 @@ export function AppHeader({
   }, [isMobile, subtitle]);
 
   const hasMenu = isMobile || visibleCount < nav.length;
-  const updatesInMenu = useIsMobile(420);
+  const narrowPhone = useIsMobile(420);
+  const updatesInMenu = narrowPhone || (isMobile && isFocusedPage(loc.pathname));
   const whatsNewUnseen = useWhatsNewUnseen();
 
   useEffect(() => {
@@ -662,6 +664,12 @@ export function sectionLabelFor(pathname: string): string {
   }
   return "";
 }
+
+function isFocusedPage(pathname: string): boolean {
+  return FOCUSED_PAGE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+const FOCUSED_PAGE_PREFIXES = [SET_POLL_PATH, "/tools", "/daily-sealed", "/wheel-of-fortune", "/trophy-mage"];
 
 function navItemsFor(pathname: string): NavItem[] {
   const fantasyEvent = FANTASY_NAV_EVENT ?? (isProPlayPath(pathname) ? nextUpFantasyEvent(new Date()) : undefined);

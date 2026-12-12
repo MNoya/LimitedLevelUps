@@ -10,8 +10,9 @@ import {
   type RefObject,
 } from "react";
 import { Link } from "react-router-dom";
-import { Copy, ImageDown, Link2, RotateCcw, UserRound } from "lucide-react";
+import { Copy, ImageDown, Link2, ListOrdered, RotateCcw, UserRound } from "lucide-react";
 import { PLAYER_BASE } from "../../data/utils";
+import { SET_POLL_PATH, SET_POLL_YEAR } from "../../data/setPoll";
 import { ImageBuildCancelled, asLosslessWebp, canCopyImages, deferredBlob } from "../../lib/share-image";
 import { postWrappedToDiscord, type DiscordPostResult } from "../../data/wrappedShare";
 import { DiscordIcon } from "../BrandIcons";
@@ -24,7 +25,8 @@ import { CARD_H, CARD_W } from "./shareCanvas";
 import { GridCard } from "./shareGridCard";
 
 export function ShareSlide({ context, restart }: { context: WrappedContext; restart: () => void }) {
-  const scale = useCardScale(context.ownWrapped ? ACTION_ROW_PX : 0);
+  const pollRow = context.year === SET_POLL_YEAR ? ACTION_ROW_PX : 0;
+  const scale = useCardScale((context.ownWrapped ? ACTION_ROW_PX : 0) + pollRow);
   const image = useCardImageContext();
   const rootRef = useRef<HTMLDivElement>(null);
   const { buildNow } = image;
@@ -285,6 +287,14 @@ export function ShareActions({
           </ChamferFrame>
         </Link>
       </div>
+      {year === SET_POLL_YEAR ? (
+        <Link to={SET_POLL_PATH} {...STOP_TAP} className={`${ACTION_CLASS} block no-underline`}>
+          <ChamferFrame line={COPY_GREEN} thickness={1.5}>
+            <ListOrdered size={18} strokeWidth={2.25} color={COPY_GREEN} />
+            Rank the sets of {SET_POLL_YEAR}
+          </ChamferFrame>
+        </Link>
+      ) : null}
     </div>
   );
 }

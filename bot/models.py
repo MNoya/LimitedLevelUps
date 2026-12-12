@@ -308,6 +308,31 @@ class DailySealedVote(Base):
     )
 
 
+class SetPollYear(Base):
+    __tablename__ = "set_poll_years"
+
+    year       = Column(SmallInteger, primary_key=True)
+    set_codes  = Column(ARRAY(Text), nullable=False)
+    opens_at   = Column(DateTime(timezone=True), nullable=False)
+    closes_at  = Column(DateTime(timezone=True), nullable=False)
+    min_voters = Column(SmallInteger, nullable=False)
+
+
+class SetPollBallot(Base):
+    __tablename__ = "set_poll_ballots"
+
+    user_id    = Column(UUID(as_uuid=True), nullable=False)
+    year       = Column(SmallInteger, ForeignKey("set_poll_years.year", ondelete="CASCADE"), nullable=False)
+    set_code   = Column(Text, nullable=False)
+    score      = Column(SmallInteger, nullable=False)
+    position   = Column(SmallInteger, nullable=False, server_default="0")
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        PrimaryKeyConstraint("user_id", "year", "set_code"),
+    )
+
+
 class TrackerCollection(Base):
     __tablename__ = "tracker_collection"
 

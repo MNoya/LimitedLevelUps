@@ -1,0 +1,325 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Check, Copy, Download, Share2, X } from "lucide-react";
+import { cardArtSources, type CardImages } from "../../data/cardImages";
+import { SET_POLL_YEAR, scoreColor, type PollSet, type Tier } from "../../data/setPoll";
+import { canCopyImages, renderShareImage } from "../../lib/share-image";
+import { cn } from "../../lib/utils";
+import { ALogo } from "../Brand";
+import { setLogoSrc } from "../wrapped/parts";
+import { DisplayUrl } from "../wrapped/shareCanvas";
+import { TILE_ASPECT, fitTileHeight } from "./tileFit";
+
+export interface ShareRow {
+  tier: Tier;
+  sets: PollSet[];
+}
+
+export interface TierListImage {
+  stage: ReactNode;
+  blob: Blob | null;
+  failed: boolean;
+}
+
+export function useTierListImage(rows: ShareRow[], images: CardImages, enabled: boolean): TierListImage {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const key = JSON.stringify(rows.map((row) => row.sets.map((set) => set.code)));
+  const [built, setBuilt] = useState<{ key: string; blob: Blob | null } | null>(null);
+
+  useEffect(() => {
+    const node = stageRef.current;
+    if (!enabled || !images.ready || !node || builtImages.has(key)) {
+      return;
+    }
+    let cancelled = false;
+    const finish = (blob: Blob | null) => {
+      if (blob) {
+        builtImages.set(key, blob);
+      }
+      if (!cancelled) {
+        setBuilt({ key, blob });
+      }
+    };
+    const timer = window.setTimeout(() => {
+      buildCardImage(node).then(finish, () => finish(null));
+    }, QUIET_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [enabled, images.ready, key]);
+
+  const blob = builtImages.get(key) ?? null;
+  const stage = useMemo(
+    () =>
+      enabled
+        ? createPortal(
+            <div aria-hidden className="pointer-events-none fixed left-[-100000px] top-0">
+              <div ref={stageRef}>
+                <ShareCard rows={rows} images={images} />
+              </div>
+            </div>,
+            document.body,
+          )
+        : null,
+    [enabled, key, images],
+  );
+  return { stage, blob, failed: !blob && built?.key === key };
+}
+
+const builtImages = new Map<string, Blob>();
+const QUIET_MS = 600;
+
+export function ShareButton({
+  onClick,
+  iconOnly = false,
+  className,
+}: {
+  onClick: () => void;
+  iconOnly?: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={iconOnly ? "Share your tier list" : undefined}
+      onClick={onClick}
+      className={cn(
+        "flex items-center justify-center rounded border border-green bg-green font-display text-bg transition-[filter] hover:brightness-110",
+        iconOnly
+          ? "h-9 w-9 shadow-[0_0_16px_rgba(46,232,92,0.35)]"
+          : "h-11 gap-2 px-7 text-[19px] tracking-[0.14em] shadow-[0_0_24px_rgba(46,232,92,0.35)]",
+        className,
+      )}
+    >
+      <Share2 size={iconOnly ? 17 : 18} />
+      {iconOnly ? null : "SHARE"}
+    </button>
+  );
+}
+
+export function ShareTierListModal({ image, onClose }: { image: TierListImage; onClose: () => void }) {
+  const { blob, failed } = image;
+  const [copied, setCopied] = useState(false);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const file = useMemo(() => (blob ? new File([blob], FILE_NAME, { type: "image/png" }) : null), [blob]);
+  const canShare = useMemo(() => canShareFiles(), []);
+  const canCopy = canCopyImages();
+
+  useEffect(() => {
+    if (!blob) {
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    setImageUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const copy = async () => {
+    if (!blob) {
+      return;
+    }
+    const written = await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(
+      () => true,
+      () => false,
+    );
+    setCopied(written);
+  };
+  const share = () => file && navigator.share({ files: [file] }).catch(() => undefined);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-2" onClick={onClose}>
+      <div
+        className="flex max-h-full w-full max-w-[460px] flex-col gap-2 rounded-md border border-border2 bg-surface p-2 lg:gap-3 lg:p-3"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="relative flex items-center justify-center">
+          <h2 className="font-display text-[15px] tracking-[0.18em] text-text">SHARE YOUR TIER LIST</h2>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            className="absolute right-0 text-subtle hover:text-text"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <div className="relative mx-auto aspect-[4/5] w-full max-w-[calc((100dvh-120px)*0.8)] overflow-hidden rounded bg-bg">
+          {imageUrl ? (
+            <img src={imageUrl} alt="Your tier list" className="absolute inset-0 h-full w-full" />
+          ) : (
+            <span className="absolute inset-0 flex items-center justify-center font-display text-[14px] tracking-[0.2em] text-subtle">
+              {failed ? "THE IMAGE DID NOT BUILD" : "BUILDING YOUR IMAGE"}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center justify-end gap-2 max-lg:[&>*]:flex-1">
+          {canShare ? <ModalAction disabled={!file} onClick={share} icon={<Share2 size={15} />} label="SHARE" /> : null}
+          {imageUrl ? (
+            <a href={imageUrl} download={FILE_NAME} className={cn(ACTION, "border-border2 text-text hover:border-white/40")}>
+              <Download size={15} />
+              DOWNLOAD
+            </a>
+          ) : (
+            <ModalAction disabled onClick={() => undefined} icon={<Download size={15} />} label="DOWNLOAD" />
+          )}
+          {canCopy ? (
+            <button
+              type="button"
+              disabled={!blob}
+              onClick={copy}
+              className={cn(ACTION, "border-green bg-green text-bg disabled:opacity-50")}
+            >
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copied ? "COPIED" : "COPY"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+const FILE_NAME = `sets-of-${SET_POLL_YEAR}.png`;
+const ACTION =
+  "flex h-9 items-center justify-center gap-2 rounded border px-4 font-display text-[14px] tracking-[0.14em] no-underline";
+
+function ModalAction({
+  disabled,
+  onClick,
+  icon,
+  label,
+}: {
+  disabled: boolean;
+  onClick: () => void;
+  icon: ReactNode;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(ACTION, "border-border2 text-text hover:border-white/40 disabled:opacity-40")}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+function ShareCard({ rows, images }: { rows: ShareRow[]; images: CardImages }) {
+  const tileHeight = fitTileHeight({
+    boardHeight: CARD.boardHeight,
+    rowGap: CARD.rowGap,
+    boxWidth: CARD.boxWidth,
+    boxChrome: CARD.boxPadding * 2,
+    tileGap: CARD.tileGap,
+    counts: rows.map((row) => row.sets.length),
+  });
+  return (
+    <div
+      className="flex flex-col bg-bg text-text"
+      style={{ width: CARD.width, height: CARD.height, padding: CARD.padding, gap: CARD.sectionGap }}
+    >
+      <div className="flex items-center justify-center" style={{ height: CARD.headerHeight }}>
+        <span className="font-display text-[34px] leading-none tracking-[0.06em]">
+          MY SETS OF <span className="text-green">{SET_POLL_YEAR}</span>
+        </span>
+      </div>
+      <div
+        className="relative flex flex-col"
+        style={{ height: CARD.boardHeight, gap: CARD.rowGap }}
+      >
+        {rows.map(({ tier, sets }) => (
+          <div key={tier.label} className="flex min-h-0 flex-[1_1_auto] bg-surface">
+            <span
+              className="flex shrink-0 items-center justify-center font-display text-[32px] text-bg"
+              style={{ width: CARD.letterWidth, backgroundColor: scoreColor(tier.score) }}
+            >
+              {tier.label}
+            </span>
+            <div
+              className="flex flex-1 flex-wrap content-center"
+              style={{ padding: CARD.boxPadding, gap: CARD.tileGap, minHeight: tileHeight + CARD.boxPadding * 2 }}
+            >
+              {sets.map((set) => (
+                <ShareTile key={set.code} set={set} images={images} height={tileHeight} />
+              ))}
+            </div>
+          </div>
+        ))}
+        <span className="absolute bottom-2.5 right-3 flex items-center gap-1.5 opacity-80">
+          <ALogo size={16} />
+          <DisplayUrl text="LimitedLevelUps.com/Set-Of-The-Year" capitalSize={14} />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const CARD_WIDTH = 540;
+const CARD_HEIGHT = 675;
+const CARD_PADDING = 18;
+const CARD = {
+  width: CARD_WIDTH,
+  height: CARD_HEIGHT,
+  padding: CARD_PADDING,
+  sectionGap: 14,
+  headerHeight: 34,
+  letterWidth: 52,
+  boxPadding: 4,
+  rowGap: 5,
+  tileGap: 4,
+  boardHeight: CARD_HEIGHT - CARD_PADDING * 2 - 34 - 14,
+  boxWidth: CARD_WIDTH - CARD_PADDING * 2 - 52 - 4 * 2,
+};
+
+function ShareTile({ set, images, height }: { set: PollSet; images: CardImages; height: number }) {
+  const art = cardArtSources(set.artCard, set.code, images)[0];
+  const logo = setLogoSrc(set.code);
+  return (
+    <span
+      className="relative shrink-0 overflow-hidden border border-black/40 bg-surface2"
+      style={{ height, width: height * TILE_ASPECT }}
+    >
+      {art ? <img src={art} alt="" className="absolute inset-0 h-full w-full object-cover" /> : null}
+      <span className="absolute inset-0 bg-black/30" />
+      {logo ? (
+        <img
+          src={logo}
+          alt={set.name}
+          className="absolute inset-[6%] h-[88%] w-[88%] object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+        />
+      ) : null}
+    </span>
+  );
+}
+
+const buildCardImage = async (node: HTMLElement) => {
+  await Promise.all([...node.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined)));
+  return renderShareImage(node, {
+    pixelRatio: IMAGE_SCALE,
+    backgroundColor: getComputedStyle(document.body).backgroundColor,
+    rendered: (_node, _canvas, pass) => pass >= 2,
+  });
+};
+
+const IMAGE_SCALE = 2;
+
+const canShareFiles = () => {
+  if (typeof navigator.canShare !== "function") {
+    return false;
+  }
+  try {
+    return navigator.canShare({ files: [new File([], "tier-list.png", { type: "image/png" })] });
+  } catch {
+    return false;
+  }
+};

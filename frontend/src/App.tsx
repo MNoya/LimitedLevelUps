@@ -20,6 +20,7 @@ import {
 import { preloadGuildLogos } from "./data/guild-art";
 import { startPagePreloadOnIntent } from "./lib/preload-pages";
 import { POD_HEAD_TO_HEAD_PATH } from "./data/podPageMeta";
+import { SET_POLL_PATH } from "./data/setPoll";
 
 // Browser routes. The leaderboard is one section of the site, mounted at the
 // lowercase /leaderboard; set codes stay uppercase under it.
@@ -51,6 +52,7 @@ const PodCardDataPage = lazyPage(() => import("./pages/PodCardDataPage"), "PodCa
 const P0P1Page = lazyPage(() => import("./pages/P0P1Page"), "P0P1Page");
 const CraftToolPage = lazyPage(() => import("./pages/CraftToolPage"), "CraftToolPage");
 const DailySealedPage = lazyPage(() => import("./pages/DailySealedPage"), "DailySealedPage");
+const SetPollPage = lazyPage(() => import("./pages/SetPollPage"), "SetPollPage");
 const ToolsPage = lazyPage(() => import("./pages/ToolsPage"), "ToolsPage");
 const TrophyMageLabPage = lazyPage(() => import("./pages/TrophyMageLabPage"), "TrophyMageLabPage");
 const WheelOfFortunePage = lazyPage(() => import("./pages/WheelOfFortunePage"), "WheelOfFortunePage");
@@ -127,6 +129,7 @@ export function App() {
           <Route path="/tools/craft/:setCode" element={<CraftToolPage />} />
           <Route path="/daily-sealed" element={<DailySealedPage />} />
           <Route path="/daily-sealed/:day" element={<DailySealedPage />} />
+          <Route path={SET_POLL_PATH} element={<SetPollPage />} />
           <Route path="/wheel-of-fortune" element={<WheelOfFortunePage />} />
           <Route path="/wheel-of-fortune/quick" element={<WheelQuickPage />} />
           <Route path="/wheel-of-fortune/:play/:packNumber?" element={<WheelOfFortunePage />} />

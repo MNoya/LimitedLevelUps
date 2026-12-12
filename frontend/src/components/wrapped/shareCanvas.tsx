@@ -96,14 +96,21 @@ export function CardFooter() {
   return (
     <div className="flex items-center justify-center gap-2">
       <ALogo size={22} />
-      <span className="flex items-baseline font-display uppercase leading-none tracking-[0.04em] text-white pt-[3px]">
-        {[...WRAPPED_DISPLAY_URL].map((char, i) => (
-          <span key={i} style={{ fontSize: isCapital(char) ? 22 : 17 }}>
-            {char}
-          </span>
-        ))}
-      </span>
+      <DisplayUrl text={WRAPPED_DISPLAY_URL} capitalSize={22} />
     </div>
+  );
+}
+
+export function DisplayUrl({ text, capitalSize }: { text: string; capitalSize: number }) {
+  const smallSize = Math.round((capitalSize * 17) / 22);
+  return (
+    <span className="flex items-baseline font-display uppercase leading-none tracking-[0.04em] text-white pt-[3px]">
+      {[...text].map((char, i) => (
+        <span key={i} style={{ fontSize: isCapital(char) ? capitalSize : smallSize }}>
+          {char}
+        </span>
+      ))}
+    </span>
   );
 }
 

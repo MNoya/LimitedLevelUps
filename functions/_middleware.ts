@@ -410,6 +410,9 @@ const resolveRoute = async (
   if (section === "daily-sealed") {
     return dailySealedRoute(rest[0]);
   }
+  if (section === "set-of-the-year") {
+    return resolved(page("Set of the Year", "Rank the sets of 2026"), "/set-of-the-year");
+  }
   if (section === "wheel-of-fortune") {
     const wheelArt: ImageIntent = { kind: "asset", path: "/games/wheel-of-fortune/og-image.gif" };
     const wheelPath = ["/wheel-of-fortune", ...rest.map((part) => part.toLowerCase())].join("/");
@@ -499,6 +502,7 @@ const matchesAppRoute = (segments: string[]): boolean => {
     "/trophy-mage/:play",
     "/daily-sealed",
     "/daily-sealed/:day",
+    "/set-of-the-year",
     "/wheel-of-fortune",
     "/wheel-of-fortune/:play",
     "/pro-play",

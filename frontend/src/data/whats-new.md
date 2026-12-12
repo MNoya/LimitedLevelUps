@@ -1,3 +1,7 @@
+## Dec 13, 2026
+🏆 Rank the [Sets of 2026](/set-of-the-year)!
+  Make your personal tier list and check how the community ranked this year's sets
+
 ## Dec 11, 2026
 ⭐ Vote for the best [Daily Sealed](/daily-sealed) deck
 

@@ -72,6 +72,8 @@ _ALLOWED_VIEWS = {
     "public_pod_scoring",
     "public_recent_trophies",
     "public_self_reported_events",
+    "public_set_poll_results",
+    "public_set_poll_status",
     "public_set_review_card_mentions",
     "public_sets",
 }
@@ -89,6 +91,7 @@ _TRACKER_TABLES = {
     "fantasy_bracket_picks": ("user_id", "event_code", "position"),
     "daily_sealed_builds": ("user_id", "day"),
     "daily_sealed_votes": ("user_id", "day"),
+    "set_poll_ballots": ("user_id", "year", "set_code"),
 }
 DEV_USER_ID = "00000000-0000-4000-8000-000000000001"
 DEV_JWT_CLAIMS = json.dumps({"sub": DEV_USER_ID})

@@ -17,6 +17,7 @@ export function PageShell({
   phoneTitle,
   titleHref,
   fill = false,
+  fillPhone = false,
   footer = true,
   sponsorVariant = "gray",
   children,
@@ -26,6 +27,7 @@ export function PageShell({
   phoneTitle?: ReactNode;
   titleHref?: string;
   fill?: boolean;
+  fillPhone?: boolean;
   footer?: boolean;
   sponsorVariant?: "color" | "gray";
   children: ReactNode;
@@ -37,6 +39,7 @@ export function PageShell({
       className={cn(
         "bg-bg text-text flex flex-col page-fade min-h-[100dvh]",
         fill && "lg:h-screen lg:min-h-0 lg:overflow-hidden",
+        fillPhone && "max-lg:h-[100dvh] max-lg:min-h-0 max-lg:overflow-hidden",
       )}
     >
       <AppHeader
@@ -46,8 +49,20 @@ export function PageShell({
         titleHref={titleHref}
         fill={fill}
       />
-      <main className={cn("flex-1", fill ? "lg:min-h-0 lg:overflow-hidden" : "flex flex-col")}>{children}</main>
-      {footer && <SiteFooter sponsorVariant={sponsorVariant} />}
+      <main
+        className={cn(
+          "flex-1",
+          fill ? "lg:min-h-0 lg:overflow-hidden" : "flex flex-col",
+          fillPhone && "max-lg:min-h-0",
+        )}
+      >
+        {children}
+      </main>
+      {footer && (
+        <div className={cn(fillPhone && "max-lg:hidden")}>
+          <SiteFooter sponsorVariant={sponsorVariant} />
+        </div>
+      )}
     </div>
   );
 }

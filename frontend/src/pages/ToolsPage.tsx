@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Coins, FerrisWheel, Hammer, Layers, Library, Swords, Trophy, type LucideIcon } from "lucide-react";
+import { Coins, FerrisWheel, Hammer, Layers, Library, ListOrdered, Swords, Trophy, type LucideIcon } from "lucide-react";
 import { TrophyTitle } from "../components/draftGames/trophy/TrophyTitle";
 import { WheelTitle } from "../components/draftGames/wheel/WheelTitle";
 import { PageShell } from "../components/PageShell";
@@ -11,6 +11,8 @@ import { cn } from "../lib/utils";
 import { DAILY_SEALED_BLURB } from "../data/dailySealed";
 import { fantasyEventPath, proPlayHomeEvent } from "../components/fantasy/fantasyEvents";
 import { TROPHY_GAME_TITLE, WHEEL_GAME_TITLE } from "../data/draftGames";
+import { POLL_SETS, SET_POLL_PATH } from "../data/setPoll";
+import { SetGlyph } from "../components/Brand";
 
 interface Tool {
   title: string;
@@ -30,7 +32,21 @@ export function ToolsPage() {
       <WildcardIcon rarity="mythic" size={22} />
     </span>
   );
+  const pollSets = (
+    <span className="flex items-center gap-2 text-subtle">
+      {POLL_SETS.map((set) => (
+        <SetGlyph key={set.code} code={set.code} size={20} />
+      ))}
+    </span>
+  );
   const tools: Tool[] = [
+    {
+      title: "Set of the Year",
+      blurb: "Make your personal tier list and check how the community ranked this year's sets",
+      Icon: ListOrdered,
+      to: SET_POLL_PATH,
+      extra: pollSets,
+    },
     {
       title: "Bulk Crafting",
       blurb: "Importable deck lists to craft a whole set in a few clicks",
