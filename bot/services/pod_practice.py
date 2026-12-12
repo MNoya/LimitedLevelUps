@@ -1,11 +1,28 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
 from bot.services.pod_format import resolve_format_code
 from bot.services.pod_schedule import ALC_PRACTICE_ROLE_NAME, SCHEDULE_TZ
-from bot.services.pod_signals import owning_slot_key
+from bot.services.pod_signals import SATURDAY, owning_slot_key
+
+SUNDAY = SATURDAY + 1
+PACIFIC = ZoneInfo("America/Los_Angeles")
+
+
+@dataclass(frozen=True)
+class WeeklyPod:
+    format_code: str
+    start: time
+    timezone: ZoneInfo
+    weekdays: tuple[int, ...]
+
+    def start_on(self, day: date) -> datetime | None:
+        if day.weekday() not in self.weekdays:
+            return None
+        return datetime.combine(day, self.start, tzinfo=self.timezone)
 
 
 @dataclass(frozen=True)
@@ -17,6 +34,7 @@ class PracticeRun:
     formats: tuple[str, ...]
     every_days: int = 2
     thread_id: int | None = None
+    weekly_pods: tuple[WeeklyPod, ...] = ()
 
     def format_on(self, day: date) -> str | None:
         if day < self.first_day or day > self.last_day:
@@ -25,6 +43,16 @@ class PracticeRun:
         if offset % self.every_days:
             return None
         return self.formats[offset // self.every_days % len(self.formats)]
+
+    def weekly_pods_on(self, day: date) -> list[tuple[WeeklyPod, datetime]]:
+        if day < self.first_day or day > self.last_day:
+            return []
+        due = []
+        for pod in self.weekly_pods:
+            start = pod.start_on(day)
+            if start is not None:
+                due.append((pod, start))
+        return due
 
 
 @dataclass(frozen=True)
@@ -35,7 +63,8 @@ class PracticeDay:
 
 PRACTICE_RUNS: tuple[PracticeRun, ...] = (
     PracticeRun("ALC Practice", ALC_PRACTICE_ROLE_NAME, date(2026, 12, 8), date(2027, 1, 15), ("TRK", "FRA"),
-                thread_id=1576715166668562562),
+                thread_id=1576715166668562562,
+                weekly_pods=(WeeklyPod("FRA", time(8, 0), PACIFIC, (SATURDAY, SUNDAY)),)),
 )
 
 
@@ -47,6 +76,24 @@ def practice_on(day: date) -> PracticeDay | None:
     return None
 
 
+def weekly_pods_on(day: date) -> list[tuple[PracticeRun, WeeklyPod, datetime]]:
+    due = []
+    for run in PRACTICE_RUNS:
+        for pod, start in run.weekly_pods_on(day):
+            due.append((run, pod, start))
+    return due
+
+
+def weekly_practice_at(set_code: str | None, event_time: datetime) -> PracticeDay | None:
+    if not set_code:
+        return None
+    format_code = resolve_format_code(set_code)
+    for run, pod, start in weekly_pods_on(event_time.astimezone(SCHEDULE_TZ).date()):
+        if start == event_time and pod.format_code == format_code:
+            return PracticeDay(run, format_code)
+    return None
+
+
 def practice_run_for_thread(thread_id: int, day: date) -> PracticeRun | None:
     for run in PRACTICE_RUNS:
         if run.thread_id == thread_id and day <= run.last_day:
@@ -55,6 +102,9 @@ def practice_run_for_thread(thread_id: int, day: date) -> PracticeRun | None:
 
 
 def practice_for_pod(set_code: str | None, event_time: datetime) -> PracticeDay | None:
+    weekly = weekly_practice_at(set_code, event_time)
+    if weekly is not None:
+        return weekly
     practice = practice_on(event_time.astimezone(SCHEDULE_TZ).date())
     if practice is None or owning_slot_key(event_time) is None:
         return None

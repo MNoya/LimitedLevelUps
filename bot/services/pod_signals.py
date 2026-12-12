@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from bot.services.championship_dates import season_start
-from bot.services.pod_schedule import EARLY_POD_ROLE_NAME, LATE_POD_ROLE_NAME, POD_QUEUE_ROLE_NAME, SCHEDULE_TZ
+from bot.services.pod_schedule import (
+    ALC_PRACTICE_ROLE_NAME, EARLY_POD_ROLE_NAME, LATE_POD_ROLE_NAME, POD_QUEUE_ROLE_NAME, SCHEDULE_TZ,
+)
 from bot.sets import active_set_code, release_instant
 
 
@@ -39,7 +41,9 @@ RSVP_EMOJI = {RSVP_YES: "✅", RSVP_MAYBE: "🤷", RSVP_NO: "❌"}
 SLOT_EARLY = "EARLY"
 SLOT_BONUS = "BONUS"
 SLOT_LATE = "LATE"
+SLOT_ALC = "ALC"
 SLOT_ORDER = (SLOT_EARLY, SLOT_BONUS, SLOT_LATE)
+OFF_GRID_SLOTS = (SLOT_BONUS, SLOT_ALC)
 
 BONUS_GAP_MINUTES = 120
 
@@ -72,7 +76,8 @@ WEEKDAY_BUCKETS: tuple[PollBucket, ...] = (
 )
 WEEKEND_BUCKETS: tuple[PollBucket, ...] = (WEEKEND_EARLY_BUCKET, WEEKEND_LATE_BUCKET)
 BONUS_BUCKET = PollBucket("BONUS", "Bonus Pod", "🌟", time(18, 0), "", SLOT_BONUS)
-ALL_BUCKETS: tuple[PollBucket, ...] = (WEEKDAY_BUCKETS + WEEKEND_BUCKETS + (BONUS_BUCKET,))
+ALC_BUCKET = PollBucket("ALC", "ALC Practice", "🏆", time(11, 0), ALC_PRACTICE_ROLE_NAME, SLOT_ALC)
+ALL_BUCKETS: tuple[PollBucket, ...] = (WEEKDAY_BUCKETS + WEEKEND_BUCKETS + (BONUS_BUCKET, ALC_BUCKET))
 
 
 def is_weekend(day: date) -> bool:

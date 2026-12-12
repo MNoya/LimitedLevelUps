@@ -118,6 +118,8 @@ from bot.services.pod_reminder_copy import SLOT_FIRE_PING
 from bot.services.pod_practice import practice_on, practice_role_name
 from bot.services.pod_roles import find_role, role_mention
 from bot.services.pod_signals import (
+    OFF_GRID_SLOTS,
+    SLOT_ALC,
     SLOT_BONUS,
     SLOT_EARLY,
     SLOT_LATE,
@@ -140,6 +142,7 @@ from bot.services.pod_signals import (
 )
 from bot.services.pod_drafts import TABLE_SUFFIX_RE
 from bot.services.pod_slot import pod_display_name
+from bot.tasks.practice_pods import post_due_practice_pods
 from bot.services.pod_staging import pod_index, pod_is_numbered
 from bot.services.pod_tournament import (
     CHAMPIONSHIP_DEADLINE_SECONDS,
@@ -205,6 +208,7 @@ async def fire_daily_poll(bot: commands.Bot) -> None:
     if channel is None:
         log.warning("fire_daily_poll: coordination channel unresolved")
         return
+    await post_due_practice_pods(bot)
     superseded = await asyncio.to_thread(pod_launch.launcher_ref_for_date_sync, today)
     message = await post_launcher(bot, channel, today)
     if message is not None:
@@ -245,6 +249,7 @@ async def catch_up_daily_poll(bot: commands.Bot) -> None:
     Whether the day's post is owed is read off the channel, never the signal rows: a board whose every slot is
     covered by an existing pod binds no row, so a fresh post is invisible to a DB lookup and every deploy
     would re-post it. The channel is the truth for what is on screen."""
+    await post_due_practice_pods(bot)
     now = datetime.now(SCHEDULE_TZ)
     today = now.date()
     channel = _poll_channel(bot)
@@ -389,15 +394,15 @@ def build_poll_embed(
 
 
 def _column_groups(slots: list[pod_launch.LauncherSlot]) -> list[list[list[pod_launch.LauncherSlot]]]:
-    pair = [_key_slots(slots, slot_key) for slot_key in _slot_order(slots) if slot_key != SLOT_BONUS]
+    pair = [_key_slots(slots, slot_key) for slot_key in _slot_order(slots) if slot_key not in OFF_GRID_SLOTS]
+    off_grid_keys = _off_grid_keys(slots)
     if pair and _has_daily_bonus(slots):
         pair[0] = pair[0] + _key_slots(slots, SLOT_BONUS)
-        return [pair]
-    bonus = _bonus_columns(slots)
-    if bonus and _bonus_placed_first(slots):
-        return [bonus, pair]
-    if bonus:
-        return [pair, bonus]
+    off_grid = _off_grid_columns(slots, off_grid_keys)
+    if off_grid and _off_grid_placed_first(slots, off_grid_keys):
+        return [off_grid, pair]
+    if off_grid:
+        return [pair, off_grid]
     return [pair]
 
 
@@ -406,17 +411,17 @@ def _add_column_groups(
 ) -> None:
     """Two stacked inline rows are each padded to three cells so their columns line up. Discord sizes a row by
     its inline count, so unequal rows misalign and a full-width break would leave a band between them. A lone
-    Bonus pod stays full-width, and a board with no Bonus keeps the pair at half width."""
+    Bonus or ALC Practice pod stays full-width, and a board with neither keeps the pair at half width."""
     rendered = []
     for group in groups:
         column_values = [_clamped_value(_stacked_column_value(column, guild)) for column in group]
         values = [value for value in column_values if value]
         if values:
             rendered.append((group, values))
-    inline_groups = sum(1 for group, _ in rendered if not (len(group) == 1 and _group_is_bonus(group)))
+    inline_groups = sum(1 for group, _ in rendered if not (len(group) == 1 and _group_is_off_grid(group)))
     stacked = inline_groups >= 2
     for group, values in rendered:
-        if len(group) == 1 and _group_is_bonus(group):
+        if len(group) == 1 and _group_is_off_grid(group):
             embed.add_field(name=ZWSP, value=values[0], inline=False)
             continue
         for value in values:
@@ -437,20 +442,23 @@ def _stacked_column_value(column: list[pod_launch.LauncherSlot], guild: discord.
     return f"\n{NBSP}\n".join(_column_value(segment, guild) for segment in segments or [column])
 
 
-def _bonus_columns(slots: list[pod_launch.LauncherSlot]) -> list[list[pod_launch.LauncherSlot]]:
-    """One column per format, earliest first, so two bonus pods of different formats read as two columns."""
-    by_format: dict[str | None, list[pod_launch.LauncherSlot]] = {}
-    for slot in _key_slots(slots, SLOT_BONUS):
-        by_format.setdefault(slot.set_code, []).append(slot)
-    columns = [column for column in by_format.values() if _gathering_groups(column)]
+def _off_grid_columns(
+    slots: list[pod_launch.LauncherSlot], slot_keys: tuple[str, ...],
+) -> list[list[pod_launch.LauncherSlot]]:
+    """One column per slot and format, earliest first, so two bonus pods of different formats read as two columns."""
+    by_column: dict[tuple[str, str | None], list[pod_launch.LauncherSlot]] = {}
+    for slot_key in slot_keys:
+        for slot in _key_slots(slots, slot_key):
+            by_column.setdefault((slot_key, slot.set_code), []).append(slot)
+    columns = [column for column in by_column.values() if _gathering_groups(column)]
     columns.sort(key=lambda column: min((slot.slot_time for slot in column if slot.slot_time), default=FAR_FUTURE))
     return columns
 
 
-def _group_is_bonus(group: list[list[pod_launch.LauncherSlot]]) -> bool:
+def _group_is_off_grid(group: list[list[pod_launch.LauncherSlot]]) -> bool:
     for column in group:
         for slot in column:
-            return slot_of(slot.bucket_key) == SLOT_BONUS
+            return slot_of(slot.bucket_key) in OFF_GRID_SLOTS
     return False
 
 
@@ -560,14 +568,24 @@ def _slot_order(slots: list[pod_launch.LauncherSlot]) -> list[str]:
 
 
 def _ordered_slots(slots: list[pod_launch.LauncherSlot]) -> list[str]:
-    """Button order: the daily Bonus sits between Early and Late, and any other Bonus follows its row"""
+    """Button order: the daily Bonus sits between Early and Late, other off-grid pods follow their row"""
     present = _slot_order(slots)
+    off_grid_keys = _off_grid_keys(slots)
     if _has_daily_bonus(slots):
-        return [slot_key for slot_key in SLOT_ORDER if slot_key in present]
-    fixed = [slot_key for slot_key in present if slot_key != SLOT_BONUS]
-    if not any(slot_of(slot.bucket_key) == SLOT_BONUS for slot in slots):
+        fixed = [slot_key for slot_key in SLOT_ORDER if slot_key in present]
+    else:
+        fixed = [slot_key for slot_key in present if slot_key not in OFF_GRID_SLOTS]
+    off_grid = [slot_key for slot_key in present if slot_key in off_grid_keys]
+    if not off_grid:
         return fixed
-    return [SLOT_BONUS] + fixed if _bonus_placed_first(slots) else fixed + [SLOT_BONUS]
+    return off_grid + fixed if _off_grid_placed_first(slots, off_grid_keys) else fixed + off_grid
+
+
+def _off_grid_keys(slots: list[pod_launch.LauncherSlot]) -> tuple[str, ...]:
+    """The slots that render as their own columns: the daily Bonus folds into Early, any other Bonus stands apart"""
+    if _has_daily_bonus(slots):
+        return (SLOT_ALC,)
+    return OFF_GRID_SLOTS
 
 
 def _has_daily_bonus(slots: list[pod_launch.LauncherSlot]) -> bool:
@@ -577,14 +595,17 @@ def _has_daily_bonus(slots: list[pod_launch.LauncherSlot]) -> bool:
     return False
 
 
-def _bonus_placed_first(slots: list[pod_launch.LauncherSlot]) -> bool:
-    """Whether the earliest open bonus pod starts earlier in the day than Early, or Late with no Early column"""
-    open_bonus = [slot for slot in _key_slots(slots, SLOT_BONUS) if not slot.locked and not _slot_closed(slot)]
-    bonus_start = _slot_start(open_bonus, SLOT_BONUS)
+def _off_grid_placed_first(slots: list[pod_launch.LauncherSlot], slot_keys: tuple[str, ...]) -> bool:
+    """Whether the earliest open off-grid pod starts earlier in the day than Early, or Late with no Early column"""
+    open_starts = []
+    for slot in slots:
+        if slot_of(slot.bucket_key) not in slot_keys or slot.locked or _slot_closed(slot) or slot.slot_time is None:
+            continue
+        open_starts.append(slot.slot_time)
     reference = _slot_start(slots, SLOT_EARLY) or _slot_start(slots, SLOT_LATE)
-    if bonus_start is None or reference is None:
+    if not open_starts or reference is None:
         return False
-    return _clock_time(bonus_start) < _clock_time(reference)
+    return _clock_time(min(open_starts)) < _clock_time(reference)
 
 
 def _clock_time(moment: datetime) -> time:
@@ -1123,6 +1144,8 @@ def _named_pod_label(bucket_key: str, set_code: str | None = None) -> str:
     does not carry one; with neither, the label falls back to the slot's own name."""
     code = format_of(bucket_key) or set_code
     short = _slot_short_name(time_key_of(bucket_key))
+    if slot_of(bucket_key) == SLOT_ALC:
+        return short
     return f"{short} {code}" if code else short
 
 
@@ -1131,6 +1154,8 @@ def _signed_up_pod_label(bucket_key: str) -> str:
     of the stored code, which would shout mid-sentence."""
     short = _slot_short_name(time_key_of(bucket_key))
     code = format_of(bucket_key)
+    if slot_of(bucket_key) == SLOT_ALC:
+        return short
     return f"{short} {pod_format.format_short_name(code)}" if code else short
 
 

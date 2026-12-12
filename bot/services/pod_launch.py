@@ -44,7 +44,7 @@ from bot.services.pod_confirm import (
     attendance_for_event_sync,
     ready_to_open_early,
 )
-from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_practice import practice_for_pod, weekly_practice_at
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
     pod_base_name,
@@ -1356,6 +1356,15 @@ def slot_occupied_by_any_pod_sync(slot_time: datetime) -> bool:
         return _event_id_for_slot(session, slot_time) is not None
 
 
+def pod_exists_at_sync(slot_time: datetime, format_code: str) -> bool:
+    with SessionLocal() as session:
+        for event_id in _event_ids_for_slot(session, slot_time):
+            event = session.get(PodDraftEvent, event_id)
+            if event is not None and pod_format.resolve_format_code(event.set_code) == format_code:
+                return True
+    return False
+
+
 def slot_key_ref_sync(signal_id: str) -> tuple[str, date] | None:
     """(slot_key, the day the slot sat on) for a poll signal, so a caller can roll its column forward."""
     with SessionLocal() as session:
@@ -1512,9 +1521,16 @@ def _bonus_slots(session: Session, signals: list[PodSignal], board_date: date) -
     bonus: list[LauncherSlot] = []
     for slot_time in _bonus_slot_times(session, days):
         for event_id in _event_ids_for_slot(session, slot_time):
-            bonus.append(_committed_slot(session, pod_signals.SLOT_BONUS, event_id))
+            bonus.append(_committed_slot(session, _off_grid_time_key(session, event_id, slot_time), event_id))
     bonus.sort(key=lambda slot: slot.slot_time or datetime.max.replace(tzinfo=timezone.utc))
     return _one_joinable_bonus_per_format(bonus)
+
+
+def _off_grid_time_key(session: Session, event_id: str, slot_time: datetime) -> str:
+    event = session.get(PodDraftEvent, event_id)
+    if event is not None and weekly_practice_at(event.set_code, slot_time) is not None:
+        return pod_signals.ALC_BUCKET.key
+    return pod_signals.SLOT_BONUS
 
 
 def _one_joinable_bonus_per_format(bonus: list[LauncherSlot]) -> list[LauncherSlot]:

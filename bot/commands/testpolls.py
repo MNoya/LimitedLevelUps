@@ -82,6 +82,7 @@ from bot.services.pod_signals import (
     STATUS_EXPIRED,
     STATUS_FIRED,
     STATUS_OPEN,
+    ALC_BUCKET,
     BONUS_BUCKET,
     bucket_for_slot,
     is_bonus_time,
@@ -89,6 +90,7 @@ from bot.services.pod_signals import (
     poll_buckets_for,
     slot_event_time,
 )
+from bot.services.pod_practice import PRACTICE_RUNS
 from bot.services.pod_slot import pod_display_name
 from bot.services.pod_team_vote import find_team_vote_card, rerender_gathering
 from bot.sets import active_set_code
@@ -341,8 +343,8 @@ async def setup(bot: commands.Bot) -> None:
         rolled, a slot whose sibling format closed unfired, a signup dealt into two tables still taking
         signups, and the handoff (retired On This Day history plus the fresh next-day card), plus the
         next-day Play Again prompt, whose button is live and joins the soonest open slot of that name, and the
-        busiest board with a Bonus column in both placements, before Early and after Late, and two Bonus
-        pods of different formats as their own columns. A pod
+        busiest board with a Bonus column in both placements, before Early and after Late, two Bonus
+        pods of different formats as their own columns and the weekly ALC Practice pod's column. A pod
         that started leaves the live board, so the point to check is that each column reads as the slot still
         open rather than as the day behind it; the winners only surface on the retired card, which lists
         every table a split made. The embeds are fixtures: no signals, threads, or jobs. Reuses the
@@ -468,6 +470,15 @@ async def setup(bot: commands.Bot) -> None:
                 bonus(datetime.combine(today, time(17, 0), tzinfo=SCHEDULE_TZ), count=_ROLL_COUNT_SMALL),
                 bonus(datetime.combine(today, time(23, 0), tzinfo=SCHEDULE_TZ),
                       code=pod_format.PEASANT_CODE, offset=40, count=_ROLL_COUNT_FULL),
+            ])
+
+        if want("I"):
+            alc_pod, alc_start = _alc_weekly_pod(today)
+            await show("I. The weekly ALC Practice pod sits in its own column under the ALC Practice role", [
+                _rolling_slot(ALC_BUCKET, alc_start, offset=30, channel_id=channel_id, set_code=alc_pod.format_code,
+                              fired=True, locked=False, count=_ROLL_COUNT_SMALL),
+                early_today(count=_ROLL_COUNT_FULL),
+                late_today(count=_ROLL_COUNT_SMALL),
             ])
 
     @test_group.command(name="launcher")
@@ -906,6 +917,12 @@ def _posted_or_skipped(value: bool) -> str:
     return "posted" if value else "skipped"
 
 
+
+
+def _alc_weekly_pod(day: date):
+    """The first weekly practice pod in the registry, placed on `day` whatever weekday it falls on"""
+    pod = PRACTICE_RUNS[0].weekly_pods[0]
+    return pod, datetime.combine(day, pod.start, tzinfo=pod.timezone)
 
 
 def _rolling_slots():

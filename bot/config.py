@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     database_url: str
     discord_bot_token: SecretStr | None = None
+    discord_bot_token_prod: SecretStr | None = None
     discord_guild_id: int | None = None
     discord_admin_role_id: int | None = None
     discord_botlog_channel_id: int | None = None

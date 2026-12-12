@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from datetime import date, datetime
 
 from bot.services.pod_format import format_display
-from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_practice import practice_for_pod, weekly_practice_at
 from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.pod_signals import BONUS_BUCKET, PollBucket, is_bonus_time, poll_buckets_for
 
@@ -49,6 +49,9 @@ def next_collision_index(names: Iterable[str], index_re: re.Pattern[str] = COLLI
 
 
 def pod_slot_label(event_time: datetime, set_code: str | None = None) -> str:
+    weekly = weekly_practice_at(set_code, event_time)
+    if weekly is not None:
+        return weekly.run.label
     bucket = slot_bucket_for(event_time)
     practice = practice_for_pod(set_code, event_time)
     if practice is None:

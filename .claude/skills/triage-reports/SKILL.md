@@ -17,6 +17,13 @@ Work in `/home/mnoya/Projects/Personal/DischordLeaderboard`. Read its `CLAUDE.md
 
 It prints the open `discord` tasks that don't have the `investigated` label yet. If the list is empty, reply `No new reports` and stop.
 
+Each report also carries what was said around it in Discord, read with the prod bot token `DISCORD_BOT_TOKEN_PROD` from `.env`:
+
+- `messages_before`: the last messages in the channel before the report, from everyone. A vague report like "at that time" or "this" usually points at one of them, such as a poll or a screenshot. Open an attachment URL when the answer is in the image.
+- `owner_followups`: every message the owner sent in the channel after the report. The owner often answers the player right away and says what they will do, so treat these as the owner's decisions: build what they promised and drop the questions they already answered.
+
+When these keys are missing or `discord_context` says unavailable, the token is missing or stale. Say so in chat, then triage from the title and ask for context in the comment.
+
 ## 2. Investigate each report
 
 Treat the player's words as a symptom: the real cause is usually one step removed. The cause of the first report was a cube season declared from WotC's announced date while Arena opened the queues a week earlier.
@@ -25,7 +32,7 @@ Treat the player's words as a symptom: the real cause is usually one step remove
 - Check prod read-only. `set -a; . ./.env.supabase; set +a` then `psql "$SUPABASE_DB_URL"` for SELECTs, or the site's public views over the REST API with the publishable key from `frontend/src/data/public-supabase-config.ts`. Never INSERT, UPDATE, DELETE or run DDL against prod.
 - When a player says their drafts are missing, use the `fetch-player` skill.
 - Check the hand-maintained registries a report often points at: `bot/sets.py`, `cube_variants.json`, `event_calendar.json`, `scoring_buckets.json` and `frontend/src/data/constants.ts`.
-- The Discord link's channel tells where it was said. The message itself is the title. The bot cannot read the surrounding thread, so ask for context in the comment when the title alone is ambiguous.
+- The Discord link's channel tells where it was said. The message itself is the title. Read it together with `messages_before` and `owner_followups`, and ask for context in the comment only when those still leave it ambiguous.
 
 ## 3. Act on what you found
 
