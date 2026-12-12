@@ -43,6 +43,7 @@ _ATTENDANCE = (_YES_COLUMN, _MAYBE_COLUMN)
 _ATTENDANCE_WITH_NO = _ATTENDANCE + (_NO_COLUMN,)
 _ANSWER_COLUMNS = (_MAYBE_COLUMN, _NO_COLUMN)
 ROSTER_DIVIDER = "⎯⎯⎯⎯⎯⎯"
+MSG_TABLE_QUALIFIED_GROUP = "🏆 **ALC-Qualified** ({count})"
 
 
 def add_roster_fields(
@@ -159,7 +160,8 @@ def add_table_plan_fields(
     for index, table in enumerate(plan.tables, start=1):
         _add_seat_field(embed, _table_header(index, table, alone=alone, set_code=set_code),
                         seats[cursor:cursor + table.seated], open_seats=table.empty_seats,
-                        marks_odd_one_out=True, new_drafters=new_drafters, pinned=pinned)
+                        marks_odd_one_out=True, new_drafters=new_drafters, pinned=pinned,
+                        qualified=attendance.qualified)
         cursor += table.seated
         columns += 1
     if columns > 1:
@@ -201,7 +203,7 @@ def _table_header(index: int, table: Table, *, alone: bool, set_code: str = "") 
 def _add_seat_field(
     embed: discord.Embed, header: str, seats: list[tuple[str, bool]], open_seats: int = 0,
     marks_odd_one_out: bool = False, new_drafters: frozenset[str] = frozenset(),
-    pinned: frozenset[str] = frozenset(),
+    pinned: frozenset[str] = frozenset(), qualified: frozenset[str] = frozenset(),
 ) -> None:
     """One row per seat: who holds it and how firmly, then a row for each seat still to fill. An empty row
     is the ask made concrete, so a reader counts gaps instead of subtracting numbers in a header.
@@ -218,8 +220,22 @@ def _add_seat_field(
     if marks_odd_one_out and len(held) % 2 != 0 and len(held) >= MIN_TABLE:
         odd = held[-1]
         lines[odd] = MSG_TABLE_SEAT_ODD_ONE_OUT.format(seat=lines[odd])
+    lines = _grouped_qualified(lines, [name in qualified for name, _ in seats])
     lines += [MSG_TABLE_EMPTY_SEAT] * open_seats
     _add_lines_field(embed, header, lines)
+
+
+def _grouped_qualified(lines: list[str], is_qualified: list[bool]) -> list[str]:
+    group_size = 0
+    for qualified in is_qualified:
+        if not qualified:
+            break
+        group_size += 1
+    if group_size == 0:
+        return lines
+    rest = lines[group_size:]
+    divider = [ROSTER_DIVIDER] if rest else []
+    return [MSG_TABLE_QUALIFIED_GROUP.format(count=group_size), *lines[:group_size], *divider, *rest]
 
 
 FIELD_VALUE_LIMIT = 1024

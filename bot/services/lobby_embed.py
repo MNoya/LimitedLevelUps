@@ -9,13 +9,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from datetime import datetime, timezone
 
 import discord
 
 from bot import emojis
 from bot.commands import descriptions as desc
 from bot.commands.messages import MSG_ORGANIZER_HELP
-from bot.discord_helpers import add_two_column_field, command_line, plural, quote_block
+from bot.discord_helpers import add_two_column_field, command_line, plural, quote_block, run_detached
 from bot.services import pod_team
 from bot.services.pod_active import active_manager_for_channel
 from bot.services.ping_roles import format_join_line, organizer_mention
@@ -39,6 +40,7 @@ STOP_CHECK_CUSTOM_ID = "pod-draft:stop-check"
 
 _NO_ACTIVE_POD_MSG = "No active pod-draft session in this thread"
 RESUME_READY_CHECK_LABEL = "Resume Ready Check"
+START_READY_CHECK_LABEL = "Start Ready Check"
 
 MSG_READY_RECORDED = "✅ Ready Check recorded"
 MSG_NOT_READY_RECORDED = "⚠️ Ready Check on hold until you press Ready"
@@ -78,7 +80,7 @@ class LobbyReadyButtonView(discord.ui.View):
             ))
 
     @discord.ui.button(
-        label="Start Ready Check", style=discord.ButtonStyle.success,
+        label=START_READY_CHECK_LABEL, style=discord.ButtonStyle.success,
         custom_id=READY_CHECK_CUSTOM_ID,
     )
     async def ready_check(
@@ -378,6 +380,10 @@ class ForceStartConfirmView(discord.ui.View):
 
 
 READY_CHECK_CONFIRM_PROMPT = "Start the ready check anyway?"
+MSG_PRACTICE_TABLE_HELD = "🛑 {label} Pod waiting for {names} until <t:{unix}:t>"
+MSG_PRACTICE_TABLE_FREE = "✅ Every qualified player is accounted for"
+MSG_HOLD_LEAVE_BUTTON = "Can't make it"
+HOLD_LEAVE_CUSTOM_ID_PREFIX = "podholdleave"
 MSG_CONFIRMED_NOT_IN_LOBBY = "⏳ {names} confirmed for this Pod and {verb} not in the Draftmancer lobby yet"
 READY_CHECK_TEAM_OFFER = "{count} Players in the Draftmancer lobby, make it a Team Draft?"
 READY_CHECK_PICK_2_OFFER = "{count} Players in the Draftmancer lobby, make it Pick 2?"
@@ -538,6 +544,11 @@ async def guard_ready_check(interaction, manager, thread, *, initiated_by, min_p
     absent_confirmed: list[str] = []
     if manager.kind != "mock":
         classified = await manager.classified_session_users()
+        missing_seats = await manager.practice_seats_missing(classified, thread.guild)
+        if missing_seats:
+            await post_hold_notice(interaction, manager, missing_seats)
+            return True
+        manager.hold_notice = None
         unlinked = [arena for arena, display in classified if display is None]
         absent_confirmed = await manager.confirmed_left_behind(classified, thread.guild)
     team_offer = manager.offers_team_draft()
@@ -558,6 +569,74 @@ async def guard_ready_check(interaction, manager, thread, *, initiated_by, min_p
         )
         return True
     return False
+
+
+def practice_table_held_text(label: str, ends_at: datetime, missing: list[str]) -> str:
+    return MSG_PRACTICE_TABLE_HELD.format(label=label, names=name_list(missing), unix=int(ends_at.timestamp()))
+
+
+async def post_hold_notice(interaction: discord.Interaction, manager, missing: list[str]) -> None:
+    """Answer a held Ready Check in public, pinging the players it waits for, in place of the last press's notice"""
+    hold = manager.practice_table_hold()
+    kwargs = {
+        "content": practice_table_held_text(hold.label, hold.ends_at, missing),
+        "view": hold_notice_view(manager.event_id),
+        "allowed_mentions": discord.AllowedMentions(users=True, roles=False, everyone=False),
+    }
+    if interaction.response.is_done():
+        notice = await interaction.channel.send(**kwargs)
+    else:
+        await interaction.response.send_message(**kwargs)
+        notice = await interaction.original_response()
+    previous, manager.hold_notice = manager.hold_notice, notice
+    if previous is not None:
+        run_detached(_delete_quietly(previous), f"the old hold notice of {manager.event_name}")
+
+
+async def announce_table_free(manager) -> None:
+    """Post a fresh Start Ready Check message once the last qualified player the hold waits for arrives or leaves"""
+    notice = manager.hold_notice
+    hold = manager.practice_table_hold()
+    if notice is None or hold is None or datetime.now(timezone.utc) >= hold.ends_at:
+        return
+    classified = await manager.classified_session_users()
+    if await manager.practice_seats_missing(classified, notice.guild):
+        return
+    if manager.hold_notice is not notice:
+        return
+    manager.hold_notice = None
+    try:
+        await notice.channel.send(MSG_PRACTICE_TABLE_FREE, view=table_free_view())
+    except discord.HTTPException:
+        log.warning(f"[{manager.event_name}] could not post that the table is free", exc_info=True)
+
+
+def hold_notice_view(event_id: str) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(hold_leave_button(event_id))
+    return view
+
+
+def table_free_view() -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(
+        label=START_READY_CHECK_LABEL, style=discord.ButtonStyle.success, custom_id=READY_CHECK_CUSTOM_ID,
+    ))
+    return view
+
+
+def hold_leave_button(event_id: str) -> discord.ui.Button:
+    return discord.ui.Button(
+        label=MSG_HOLD_LEAVE_BUTTON, emoji="❌", style=discord.ButtonStyle.secondary,
+        custom_id=f"{HOLD_LEAVE_CUSTOM_ID_PREFIX}:{event_id}",
+    )
+
+
+async def _delete_quietly(message: discord.Message) -> None:
+    try:
+        await message.delete()
+    except discord.HTTPException:
+        log.info(f"hold notice {message.id} was already gone")
 
 
 async def reply_private(interaction: discord.Interaction, **kwargs) -> None:

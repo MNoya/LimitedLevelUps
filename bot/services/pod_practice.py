@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
+from bot.services.pod_active import role_holder_ids
 from bot.services.pod_format import resolve_format_code
 from bot.services.pod_schedule import ALC_PRACTICE_ROLE_NAME, SCHEDULE_TZ
 from bot.services.pod_signals import SATURDAY, owning_slot_key
@@ -111,6 +112,14 @@ def practice_for_pod(set_code: str | None, event_time: datetime) -> PracticeDay 
     if not set_code or resolve_format_code(set_code) != practice.format_code:
         return None
     return practice
+
+
+def qualified_ids_for_pod(set_code: str | None, event_time: datetime) -> frozenset[str]:
+    """Signups holding the practice role, who take a practice pod's table ahead of everyone else"""
+    practice = practice_for_pod(set_code, event_time)
+    if practice is None:
+        return frozenset()
+    return role_holder_ids(practice.run.role_name)
 
 
 def practice_role_name(set_code: str | None, event_time: datetime) -> str | None:

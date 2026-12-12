@@ -73,6 +73,7 @@ _PODIUM_POSTED_HOOK = None
 _CHAMPIONSHIP_CROWNED_HOOK = None
 _RSVP_ROSTER_HOOK = None
 _ROOM_ARRIVALS_HOOK = None
+_ROLE_HOLDERS_HOOK = None
 
 
 def set_card_phase_hook(callback) -> None:
@@ -127,6 +128,18 @@ def set_room_arrivals_hook(callback) -> None:
     """The second-table flow registers here to count players who walk straight into Table 2's room"""
     global _ROOM_ARRIVALS_HOOK
     _ROOM_ARRIVALS_HOOK = callback
+
+
+def set_role_holders_hook(callback) -> None:
+    """pod_draft registers the guild's role lookup here so the sync seating code can read role holders"""
+    global _ROLE_HOLDERS_HOOK
+    _ROLE_HOLDERS_HOOK = callback
+
+
+def role_holder_ids(role_name: str) -> frozenset[str]:
+    if _ROLE_HOLDERS_HOOK is None:
+        return frozenset()
+    return _ROLE_HOLDERS_HOOK(role_name)
 
 
 async def notify_room_arrivals(event_id: str, discord_ids: list[str]) -> None:

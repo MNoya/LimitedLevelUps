@@ -25,8 +25,10 @@ from bot.services.pod_confirm import (
     TablePlan,
     attendance_for_event_sync,
     plan_tables,
+    seat_priority_first,
     table_capacity_for,
 )
+from bot.services.pod_practice import qualified_ids_for_pod
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_YES
 
 
@@ -151,6 +153,8 @@ def confirmed_first_roster_sync(event_id: str) -> list[Signup]:
         ).scalar_one_or_none()
         if signal is None:
             return []
+        event = session.get(PodDraftEvent, event_id)
+        qualified = qualified_ids_for_pod(event.set_code, event.event_time) if event else frozenset()
         rows = session.execute(
             select(
                 PodSignalMember.discord_user_id, PodSignalMember.display_name, PodSignalMember.confirmed_at,
@@ -162,7 +166,8 @@ def confirmed_first_roster_sync(event_id: str) -> list[Signup]:
     pinned = [Signup(row[0], row[1], True, True) for row in rows if row[0] in pins]
     confirmed = [Signup(row[0], row[1], True) for row in rows if row[0] not in pins and row[2] is not None]
     unconfirmed = [Signup(row[0], row[1], False) for row in rows if row[0] not in pins and row[2] is None]
-    return pinned + confirmed + unconfirmed
+    seated = seat_priority_first(pinned + confirmed, pins, qualified, key=lambda signup: signup.discord_id)
+    return seated + unconfirmed
 
 
 @dataclass(frozen=True)

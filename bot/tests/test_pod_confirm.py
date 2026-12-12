@@ -524,10 +524,28 @@ def test_the_card_and_the_release_both_seat_in_shuffled_order(session, monkeypat
 
     pod_active.set_seat_shuffle(event.id, ["u3", "u1", "u2"])
 
-    card_rosters, _, _, _ = reminder.signal_rsvp_rosters_sync(event.id)
+    card_rosters = reminder.signal_rsvp_rosters_sync(event.id).names
     assert card_rosters[pod_confirm.CONFIRMED] == ["Reid", "Finkel", "LSV"]
     assert list(pod_confirm.attendance_for_event_sync(event.id).confirmed) == ["Reid", "Finkel", "LSV"]
     released = pod_staging.confirmed_first_roster_sync(event.id)
+    assert [signup.discord_id for signup in released] == ["u3", "u1", "u2"]
+
+
+def test_practice_role_holders_take_table_one_on_the_card_and_the_release(session, monkeypatch):
+    for module in (pod_staging, pod_confirm, reminder):
+        monkeypatch.setattr(module, "SessionLocal", _session_factory(session))
+    monkeypatch.setattr(pod_active, "_ROLE_HOLDERS_HOOK", lambda role_name: frozenset({"u3"}))
+    event = _signal_with_members(session, "8103", [("u1", "Finkel"), ("u2", "LSV"), ("u3", "Reid")])
+    event.set_code = "TRK"
+    event.event_time = datetime(2026, 12, 12, 14, 0, tzinfo=SCHEDULE_TZ)
+    session.flush()
+
+    card = reminder.signal_rsvp_rosters_sync(event.id)
+    attendance = pod_confirm.attendance_for_event_sync(event.id)
+    released = pod_staging.confirmed_first_roster_sync(event.id)
+
+    assert card.names[pod_confirm.CONFIRMED] == ["Reid", "Finkel", "LSV"]
+    assert list(attendance.confirmed) == ["Reid", "Finkel", "LSV"]
     assert [signup.discord_id for signup in released] == ["u3", "u1", "u2"]
 
 

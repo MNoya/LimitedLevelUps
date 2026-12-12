@@ -114,7 +114,6 @@ PING_ROLES: tuple[PingRole, ...] = (
         aliases=("Late Pods", "Late Pod Drafters"), slot_key=SLOT_LATE, auto_grant=True,
     ),
     PingRole("queue", POD_QUEUE_ROLE_NAME, "⚡", "Daily Draft Sign-Ups", color="#FFAC33"),
-    PingRole("alc", ALC_PRACTICE_ROLE_NAME, "🏆", "ALC Practice Pods", color="#FFFFFF"),
     PingRole(
         "mock", MOCK_DRAFT_ROLE_NAME, "🃏", "On-Demand Mock Drafts", color="#7FD1B9",
         auto_grant=True, grant_when="opening on demand",
@@ -179,6 +178,7 @@ MANAGED_ROLES: tuple[ManagedRole, ...] = (
     ManagedRole(FANTASY_CHAMPION_ROLE_NAME, P0P1_COLOR),
     ManagedRole(REMINDER_ROLE_NAME, REMINDER_COLOR, aliases=("P0P1 Reminder",)),
     ManagedRole(DAILY_SEALED_ROLE_NAME, DAILY_SEALED_COLOR),
+    ManagedRole(ALC_PRACTICE_ROLE_NAME, "#FFFFFF"),
 ) + tuple(ManagedRole(spec.name, unicode_emoji=spec.icon) for spec in AWARD_ROLES)
 
 

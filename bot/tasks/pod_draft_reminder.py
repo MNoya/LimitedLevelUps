@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -58,10 +59,11 @@ from bot.services.pod_confirm import (
     TablePlan,
     seating_plan,
     plan_tables,
+    seat_priority_first,
 )
 from bot.services import pod_active, pod_event_settings
 from bot.services.pod_drafts import new_drafter_column
-from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_practice import practice_for_pod, qualified_ids_for_pod
 from bot.services.pod_roster_fields import add_roster_fields, add_table_plan_fields
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_NO, RSVP_YES
 
@@ -215,14 +217,12 @@ async def repost_roster_reminder(event_id: str) -> "discord.Message | None":
     if thread is None:
         log.warning(f"repost_roster_reminder: could not fetch thread {thread_id}")
         return None
-    rosters, roster_interests, new_drafters, pinned = await event_rsvp_rosters(event_id)
-    championship_roster = await asyncio.to_thread(championship_roster_for_event_sync, event_id, rosters)
-    if championship_roster is None and attendance_of(rosters, new_drafters).signed_up < ROSTER_CARD_MIN_SIGNUPS:
+    roster = await event_rsvp_rosters(event_id)
+    championship_roster = await asyncio.to_thread(championship_roster_for_event_sync, event_id, roster.names)
+    if championship_roster is None and roster.attendance().signed_up < ROSTER_CARD_MIN_SIGNUPS:
         log.info(f"repost_roster_reminder: event {event_id} has too few signups; skipping")
         return None
-    embed = reminder_embed(
-        event_name, event_time, rosters, roster_interests, championship_roster, set_code, new_drafters, pinned,
-    )
+    embed = reminder_embed(event_name, event_time, roster, championship_roster, set_code)
     view = _build_reminder_view(event_id, event_time, opens_by_hand)
     existing = await _find_roster_reminder(thread, event_id) or await _scan_for_roster_reminder(thread)
     try:
@@ -250,18 +250,13 @@ async def refresh_roster_reminder_for_event(event_id: str) -> bool:
     thread_id, event_time, event_name, status, set_code, opens_by_hand = loaded
     if status != "pending":
         return True
-    rosters, roster_interests, new_drafters, pinned = await event_rsvp_rosters(event_id)
-    return await _edit_roster_reminder(
-        event_id, thread_id, event_name, event_time, rosters, roster_interests, set_code, new_drafters, pinned,
-        opens_by_hand,
-    )
+    roster = await event_rsvp_rosters(event_id)
+    return await _edit_roster_reminder(event_id, thread_id, event_name, event_time, roster, set_code, opens_by_hand)
 
 
 def reminder_embed(
-    event_name: str, event_time: datetime, rosters: dict[str, list[str]],
-    roster_interests: dict[str, list[tuple[str, tuple[str, ...]]]] | None,
+    event_name: str, event_time: datetime, roster: SignalRosters,
     championship_roster: ChampionshipRoster | None, set_code: str = "",
-    new_drafters: frozenset[str] = frozenset(), pinned: frozenset[str] = frozenset(),
 ) -> discord.Embed:
     """The roster as the tables it makes, at every size.
 
@@ -270,9 +265,9 @@ def reminder_embed(
     the hour before a draft is about. A championship keeps its own seeded columns, since its Yes list is a
     queue for eight seats rather than a roster to seat."""
     if championship_roster is not None:
-        return build_roster_embed(event_name, event_time, rosters, roster_interests, championship_roster)
+        return build_roster_embed(event_name, event_time, roster.names, roster.interests, championship_roster)
     single_table = practice_for_pod(set_code, event_time) is not None
-    attendance = attendance_of(rosters, new_drafters, pinned, single_table=single_table)
+    attendance = roster.attendance(single_table=single_table)
     plan, seat_pending = card_tables(attendance)
     return build_table_plan_embed(event_name, event_time, attendance, plan, seat_pending, set_code)
 
@@ -295,13 +290,8 @@ def _build_reminder_view(
 
 
 async def _edit_roster_reminder(
-    event_id: str, thread_id: int, event_name: str, event_time: datetime,
-    rosters: dict[str, list[str]],
-    roster_interests: dict[str, list[tuple[str, tuple[str, ...]]]] | None,
-    set_code: str = "",
-    new_drafters: frozenset[str] = frozenset(),
-    pinned: frozenset[str] = frozenset(),
-    opens_by_hand: bool = False,
+    event_id: str, thread_id: int, event_name: str, event_time: datetime, roster: SignalRosters,
+    set_code: str = "", opens_by_hand: bool = False,
 ) -> bool:
     thread = await _fetch_thread(thread_id)
     if thread is None:
@@ -309,10 +299,8 @@ async def _edit_roster_reminder(
     reminder = await _find_roster_reminder(thread, event_id)
     if reminder is None:
         return False
-    championship_roster = await asyncio.to_thread(championship_roster_for_event_sync, event_id, rosters)
-    embed = reminder_embed(
-        event_name, event_time, rosters, roster_interests, championship_roster, set_code, new_drafters, pinned,
-    )
+    championship_roster = await asyncio.to_thread(championship_roster_for_event_sync, event_id, roster.names)
+    embed = reminder_embed(event_name, event_time, roster, championship_roster, set_code)
     view = _build_reminder_view(event_id, event_time, opens_by_hand)
     try:
         await reminder.edit(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
@@ -402,17 +390,24 @@ async def event_rsvps(event_id: str) -> tuple[list[str], list[str]]:
     return rsvps or ([], [])
 
 
-async def event_rsvp_rosters(
-    event_id: str,
-) -> tuple[
-    dict[str, list[str]], dict[str, list[tuple[str, tuple[str, ...]]]] | None, frozenset[str], frozenset[str],
-]:
-    """The reminder's roster in the shape the shared field renderer wants: (names-only rosters,
-    interest-carrying rosters, names who have never finished a pod, names pinned to Table 1). The interests
-    are None when the pod has no signal, which renders a plain Yes / Maybe pair instead of a format split."""
+@dataclass(frozen=True)
+class SignalRosters:
+    """A pod's signup rosters as the cards draw them, with no format split when `interests` is None"""
+
+    names: dict[str, list[str]]
+    interests: dict[str, list[tuple[str, tuple[str, ...]]]] | None = None
+    new_drafters: frozenset[str] = frozenset()
+    pinned: frozenset[str] = frozenset()
+    qualified: frozenset[str] = frozenset()
+
+    def attendance(self, single_table: bool = False) -> Attendance:
+        return attendance_of(self.names, self.new_drafters, self.pinned, self.qualified, single_table)
+
+
+async def event_rsvp_rosters(event_id: str) -> SignalRosters:
     loaded = await asyncio.to_thread(signal_rsvp_rosters_sync, event_id)
     if loaded is None:
-        return {RSVP_YES: [], RSVP_MAYBE: []}, None, frozenset(), frozenset()
+        return SignalRosters({RSVP_YES: [], RSVP_MAYBE: []})
     return loaded
 
 
@@ -426,15 +421,11 @@ def signal_rsvps_sync(event_id: str) -> tuple[list[str], list[str]] | None:
     loaded = signal_rsvp_rosters_sync(event_id)
     if loaded is None:
         return None
-    rosters, _, _, _ = loaded
+    rosters = loaded.names
     return rosters[CONFIRMED] + rosters[RSVP_YES], rosters[RSVP_MAYBE]
 
 
-def signal_rsvp_rosters_sync(
-    event_id: str,
-) -> tuple[
-    dict[str, list[str]], dict[str, list[tuple[str, tuple[str, ...]]]] | None, frozenset[str], frozenset[str],
-] | None:
+def signal_rsvp_rosters_sync(event_id: str) -> SignalRosters | None:
     """Interest-carrying twin of `signal_rsvps_sync`: Yes / Maybe / No rosters off the signal that created
     the pod, each member paired with the format interest they signed up with, so the reminder can group
     by format the same way the card does, plus the names who have never finished a pod and the names pinned
@@ -450,6 +441,8 @@ def signal_rsvp_rosters_sync(
         ).scalar_one_or_none()
         if signal is None:
             return None
+        event = session.get(PodDraftEvent, event_id)
+        qualified_ids = qualified_ids_for_pod(event.set_code, event.event_time) if event else frozenset()
         rows = session.execute(
             select(
                 PodSignalMember.rsvp, PodSignalMember.display_name, PodSignalMember.format_interest,
@@ -466,6 +459,7 @@ def signal_rsvp_rosters_sync(
     }
     new_drafters: set[str] = set()
     pinned: set[str] = set()
+    qualified: set[str] = set()
     for state, name, interest, confirmed_at, discord_id, new_drafter in rows:
         if state == RSVP_NO:
             bucket = RSVP_NO
@@ -477,11 +471,15 @@ def signal_rsvp_rosters_sync(
             interests[bucket].append((name, tuple(interest or ())))
         if discord_id in pins and state != RSVP_NO:
             pinned.add(name)
+        if discord_id in qualified_ids and bucket == CONFIRMED:
+            qualified.add(name)
         if new_drafter:
             new_drafters.add(name)
-    interests[CONFIRMED].sort(key=lambda member: member[0] not in pinned)
+    interests[CONFIRMED] = seat_priority_first(interests[CONFIRMED], pinned, qualified, key=lambda member: member[0])
     rosters = {state: [name for name, _ in members] for state, members in interests.items()}
-    return rosters, (None if format_locked else interests), frozenset(new_drafters), frozenset(pinned)
+    return SignalRosters(
+        rosters, None if format_locked else interests, frozenset(new_drafters), frozenset(pinned), frozenset(qualified),
+    )
 
 
 def build_lobby_open_body(draftmancer_url: str, mention_block: str, numbered: bool = False) -> str:

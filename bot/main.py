@@ -128,6 +128,7 @@ from bot.sets import active_set_code
 from bot.commands.pod_rsvp import (
     ChampionshipConfirmButton,
     ChampionshipRsvpButton,
+    HoldLeaveButton,
     PodRsvpView,
     ReminderRsvpButton,
     heal_finished_cards,
@@ -373,6 +374,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         bot.add_dynamic_items(VoteOptionItem, VoteAddFormatItem, VotersItem, ManageVotesItem, VoteFormatsButton)
         bot.add_dynamic_items(ViewScheduleButton)
         bot.add_dynamic_items(JoinDraftButton)
+        bot.add_dynamic_items(HoldLeaveButton)
         bot.add_dynamic_items(AttendeesButton)
         bot.add_dynamic_items(OpenTablesButton)
         bot.add_dynamic_items(ShuffleTablesButton)

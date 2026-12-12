@@ -3,7 +3,13 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from bot.services.pod_draft_manager import PodDraftManager, ready_check_holds_for_absent, ready_check_strands_nobody
+from bot.commands.test_group import HALL_OF_FAME
+from bot.services.pod_draft_manager import (
+    PodDraftManager,
+    ready_check_holds_for_absent,
+    ready_check_strands_nobody,
+    table_seats_missing,
+)
 
 
 class _Thread:
@@ -96,3 +102,19 @@ _START = datetime(2026, 11, 4, 19, 0, tzinfo=timezone.utc)
 ])
 def test_ready_check_holds_for_missing_confirmed_players_until_the_start(present, waiting, now, holds):
     assert ready_check_holds_for_absent(present, 10, waiting, now, _START) is holds
+
+
+@pytest.mark.parametrize("in_lobby, now, missing", [
+    (HALL_OF_FAME[:4], _START + timedelta(minutes=3), list(HALL_OF_FAME[4:6])),
+    (HALL_OF_FAME[:6], _START + timedelta(minutes=3), []),
+    (HALL_OF_FAME[:4] + HALL_OF_FAME[8:10], _START + timedelta(minutes=3), list(HALL_OF_FAME[4:6])),
+    (HALL_OF_FAME[:4], _START + timedelta(minutes=5), []),
+])
+def test_practice_table_waits_for_its_qualified_seat_holders_only(in_lobby, now, missing):
+    confirmed = list(HALL_OF_FAME[:10])
+    qualified = set(HALL_OF_FAME[:6]) | set(HALL_OF_FAME[8:10])
+    in_session = [(name, name) for name in in_lobby]
+
+    waiting = table_seats_missing(confirmed, 8, qualified, in_session, {}, now, _START + timedelta(minutes=5))
+
+    assert waiting == missing

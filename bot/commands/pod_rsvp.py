@@ -55,10 +55,15 @@ from bot.commands.messages import (
 )
 from bot.database import SessionLocal
 from bot.discord_helpers import EM_SPACE, NBSP, RenderQueue, ordinal, run_detached
-from bot.services.lobby_embed import SettingsButton
+from bot.services.lobby_embed import (
+    HOLD_LEAVE_CUSTOM_ID_PREFIX,
+    announce_table_free,
+    SettingsButton,
+    hold_leave_button,
+)
 from sqlalchemy import select
 
-from bot.services.pod_active import ACTIVE_POD_MANAGERS
+from bot.services.pod_active import ACTIVE_POD_MANAGERS, active_manager_for_channel
 from bot.models import PodDraftEvent, PodSignal
 from bot.services import championship
 from bot.services import championship_copy as cc
@@ -154,6 +159,7 @@ RSVP_CONFIRM_COLOR = {
     RSVP_NO: discord.Color.red(),
 }
 MSG_CARD_INACTIVE = "This RSVP card is no longer active"
+MSG_HOLD_LEAVE_NOT_HELD = "Only the players named above can use this button"
 MSG_BAD_TIME = "Enter a future time like +1h, 9 PM, 21:00, or tomorrow 8:30pm"
 THREAD_NOTE_TITLE = "🕐 Pod Draft Rescheduled by {actor}"
 THREAD_NOTE_BODY = "New time: <t:{unix}:F> (<t:{unix}:R>)\n" + MSG_DRAFTMANCER_LINK_LEAD
@@ -337,6 +343,39 @@ class ReminderRsvpButton(
         await _apply_surface_rsvp(
             interaction, self.event_id, self.state, confirming=self.confirming, route_to_table=True,
         )
+
+
+class HoldLeaveButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=rf"{HOLD_LEAVE_CUSTOM_ID_PREFIX}:(?P<event_id>.+)",
+):
+    """Can't make it on a practice pod's hold notice, so a qualified player the table waits for can release it"""
+
+    def __init__(self, event_id: str) -> None:
+        super().__init__(hold_leave_button(event_id))
+        self.event_id = event_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
+        return cls(match["event_id"])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await _timed_defer(interaction)
+        manager = active_manager_for_channel(interaction.channel_id)
+        if manager is not None:
+            classified = await manager.classified_session_users()
+            missing = await manager.practice_seats_missing(classified, interaction.guild)
+            if f"<@{interaction.user.id}>" not in missing:
+                await interaction.followup.send(MSG_HOLD_LEAVE_NOT_HELD, ephemeral=True)
+                return
+        card = await asyncio.to_thread(pod_launch.scheduled_card_ref_sync, self.event_id)
+        if card is None:
+            await interaction.followup.send(MSG_CARD_INACTIVE, ephemeral=True)
+            return
+        _, _, card_message_id, _ = card
+        await apply_card_rsvp(interaction, card_message_id, RSVP_NO)
+        if manager is not None:
+            run_detached(announce_table_free(manager), f"the hold notice of {manager.event_name}")
 
 
 def build_championship_wave_view(event_id: str) -> discord.ui.View:
@@ -629,13 +668,13 @@ async def move_pod_to_its_own_card(
     channel = await fetch_channel(bot, card[1])
     if not isinstance(channel, discord.TextChannel):
         return None
-    rosters, roster_interests, new_drafters, _ = await event_rsvp_rosters(event_id)
+    roster = await event_rsvp_rosters(event_id)
     starts_now = pod_is_numbered(name)
     try:
         message = await channel.send(
             embed=build_rsvp_embed(
-                name, event_time, rosters, set_code=set_code, roster_interests=roster_interests,
-                starts_now=starts_now, new_drafters=new_drafters,
+                name, event_time, roster.names, set_code=set_code, roster_interests=roster.interests,
+                starts_now=starts_now, new_drafters=roster.new_drafters,
             ),
             view=discord.utils.MISSING if starts_now else PodRsvpView(),
         )
@@ -1464,8 +1503,8 @@ async def _resolve_event_thread(bot: commands.Bot, event_id: str | None) -> disc
 async def _render_channel_card_fresh(bot: commands.Bot, event_id: str) -> None:
     """The channel card off the roster it holds now. The queued render runs after the press that asked
     for it, so it reads the roster rather than carrying that press's copy of it."""
-    rosters, roster_interests, new_drafters, _ = await event_rsvp_rosters(event_id)
-    await _render_channel_card(bot, event_id, rosters, roster_interests, new_drafters)
+    roster = await event_rsvp_rosters(event_id)
+    await _render_channel_card(bot, event_id, roster.names, roster.interests, roster.new_drafters)
 
 
 async def _render_channel_card(

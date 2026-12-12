@@ -22,7 +22,7 @@ from bot.database import SessionLocal
 from bot.models import Player, PodDraftEvent, PodSignal, PodSignalMember
 from bot.services import pod_active
 from bot.services.pod_drafts import PRE_LAUNCH_STATUSES, new_drafter_column
-from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_practice import practice_for_pod, qualified_ids_for_pod
 from bot.services.pod_signals import KIND_SCHEDULED, RSVP_MAYBE, RSVP_NO, RSVP_YES
 
 
@@ -47,6 +47,7 @@ class Attendance:
     declined: tuple[str, ...] = ()
     new_drafters: frozenset[str] = frozenset()
     pinned: frozenset[str] = frozenset()
+    qualified: frozenset[str] = frozenset()
     single_table: bool = False
 
     @property
@@ -170,7 +171,7 @@ def table_capacity_for(seatable: int) -> int:
 
 def attendance_of(
     rosters: dict[str, list[str]], new_drafters: frozenset[str] = frozenset(),
-    pinned: frozenset[str] = frozenset(), single_table: bool = False,
+    pinned: frozenset[str] = frozenset(), qualified: frozenset[str] = frozenset(), single_table: bool = False,
 ) -> Attendance:
     """A rendered roster read as the four answers the confirmation window cares about."""
     return Attendance(
@@ -180,6 +181,7 @@ def attendance_of(
         declined=tuple(rosters.get(RSVP_NO) or ()),
         new_drafters=new_drafters,
         pinned=pinned,
+        qualified=qualified,
         single_table=single_table,
     )
 
@@ -205,6 +207,7 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
             return Attendance()
         event = session.get(PodDraftEvent, event_id)
         single_table = event is not None and practice_for_pod(event.set_code, event.event_time) is not None
+        qualified_ids = qualified_ids_for_pod(event.set_code, event.event_time) if event else frozenset()
         rows = session.execute(
             select(
                 PodSignalMember.rsvp, PodSignalMember.display_name, PodSignalMember.confirmed_at,
@@ -219,6 +222,7 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
     buckets: dict[str, list[str]] = {CONFIRMED: [], RSVP_YES: [], RSVP_MAYBE: [], RSVP_NO: []}
     new_drafters: set[str] = set()
     pinned: set[str] = set()
+    qualified: set[str] = set()
     for state, name, confirmed_at, discord_id, new_drafter in rows:
         if state == RSVP_NO:
             bucket = RSVP_NO
@@ -230,19 +234,21 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
             buckets[bucket].append(name)
         if discord_id in pins and state != RSVP_NO:
             pinned.add(name)
+        if discord_id in qualified_ids and bucket == CONFIRMED:
+            qualified.add(name)
         if new_drafter:
             new_drafters.add(name)
     return Attendance(
-        confirmed=tuple(_pinned_first(buckets[CONFIRMED], pinned)), yes=tuple(buckets[RSVP_YES]),
+        confirmed=tuple(seat_priority_first(buckets[CONFIRMED], pinned, qualified)), yes=tuple(buckets[RSVP_YES]),
         maybe=tuple(buckets[RSVP_MAYBE]), declined=tuple(buckets[RSVP_NO]),
-        new_drafters=frozenset(new_drafters), pinned=frozenset(pinned), single_table=single_table,
+        new_drafters=frozenset(new_drafters), pinned=frozenset(pinned), qualified=frozenset(qualified),
+        single_table=single_table,
     )
 
 
-def _pinned_first(confirmed: list[str], pinned: set[str]) -> list[str]:
-    """Confirmed names with the pinned ones floated to the front, each half in signup order, so Table 1
-    seats the players an organizer moved there before anyone else."""
-    return [name for name in confirmed if name in pinned] + [name for name in confirmed if name not in pinned]
+def seat_priority_first(confirmed: list, pinned: set, qualified: set, key=lambda seat: seat) -> list:
+    """Confirmed seats in Table 1 order: practice role holders, then organizer pins, then the rest"""
+    return sorted(confirmed, key=lambda seat: (key(seat) not in qualified, key(seat) not in pinned))
 
 
 def confirm_present_players_sync(event_id: str, discord_ids: Iterable[str]) -> int:

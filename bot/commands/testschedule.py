@@ -24,6 +24,12 @@ from bot.commands.test_group import HALL_OF_FAME, test_group
 from bot.config import settings
 from bot.services import pod_rally
 from bot.services.ping_roles import PING_ROLES, build_grant_embed
+from bot.services.lobby_embed import (
+    MSG_PRACTICE_TABLE_FREE,
+    hold_notice_view,
+    practice_table_held_text,
+    table_free_view,
+)
 from bot.services.pod_confirm import Attendance, card_tables
 from bot.services.pod_join_button import build_join_view
 from bot.services.pod_launch import ondemand_event_name_sync
@@ -189,6 +195,18 @@ async def setup(bot: commands.Bot) -> None:
             embed = build_table_plan_embed(name, starts_at, attendance, plan, seat_pending)
             await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
+    @test_group.command(name="practicehold")
+    @commands.is_owner()
+    async def test_practicehold(ctx: commands.Context) -> None:
+        """Owner-only. Post the ALC Practice hold notice, then the line it becomes once the table is free"""
+        ends_at = datetime.now(SCHEDULE_TZ) + timedelta(minutes=5)
+        missing = [f"**{name}**" for name in HALL_OF_FAME[:2]]
+        await ctx.send(
+            practice_table_held_text("ALC Practice", ends_at, missing), view=hold_notice_view("preview"),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        await ctx.send(MSG_PRACTICE_TABLE_FREE, view=table_free_view())
+
     @test_group.command(name="rolegrant")
     @commands.is_owner()
     async def test_rolegrant(ctx: commands.Context) -> None:
@@ -218,7 +236,7 @@ def _table_plan_shapes() -> tuple[tuple[str, Attendance], ...]:
 
     Every shape carries a couple of new drafters so the marker shows in a seat, in Pending and in Maybe.
     The split shape also pins two late signups to Table 1, so the pin marker and the float onto the first
-    table both show."""
+    table both show. The ALC Practice shape seats its role holders as the ALC-Qualified group."""
     return (
         ("Quiet Pod", Attendance(
             confirmed=HALL_OF_FAME[0:4], yes=HALL_OF_FAME[4:6],
@@ -233,6 +251,10 @@ def _table_plan_shapes() -> tuple[tuple[str, Attendance], ...]:
         ("11th Player Pod", Attendance(
             confirmed=HALL_OF_FAME[0:11], declined=HALL_OF_FAME[11:12],
             new_drafters=PREVIEW_NEW_DRAFTERS,
+        )),
+        ("ALC Practice Pod", Attendance(
+            confirmed=HALL_OF_FAME[0:11], maybe=HALL_OF_FAME[11:13], declined=HALL_OF_FAME[13:15],
+            new_drafters=PREVIEW_NEW_DRAFTERS, qualified=frozenset(HALL_OF_FAME[0:5]), single_table=True,
         )),
     )
 

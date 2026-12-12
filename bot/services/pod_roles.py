@@ -38,6 +38,13 @@ def find_role(guild: discord.Guild | None, name: str) -> discord.Role | None:
     return discord.utils.get(guild.roles, name=name)
 
 
+def role_member_ids(guild: discord.Guild | None, name: str) -> frozenset[str]:
+    role = find_role(guild, name)
+    if role is None:
+        return frozenset()
+    return frozenset(str(member.id) for member in role.members)
+
+
 def role_mention(guild: discord.Guild | None, name: str) -> str:
     """The role's mention, or its plain `@name` when the guild is out of reach, as in a DM. In an embed a
     role mention renders without pinging."""

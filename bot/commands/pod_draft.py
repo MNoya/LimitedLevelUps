@@ -27,6 +27,7 @@ from bot.services.pod_active import (
     ACTIVE_POD_MANAGERS,
     set_card_phase_hook,
     set_pod_card_hook,
+    set_role_holders_hook,
     set_rsvp_roster_hook,
 )
 from bot.services.pod_draft_manager import (
@@ -84,6 +85,7 @@ from bot.services.pod_seating_image import octagon_text, render_octagon_png
 from bot.services.seeding_table import seeding_block
 from bot.sets import active_set_code
 from bot.tasks.pod_draft_reminder import event_rsvps
+from bot.services.pod_roles import role_member_ids
 from bot.services.pod_settings_view import PodSettingsView
 from bot.services.pod_table_trim import Seat
 from bot.services.pod_tournament import (
@@ -1229,4 +1231,9 @@ async def setup(bot: commands.Bot) -> None:
     set_card_phase_hook(refresh_card_embed)
     set_pod_card_hook(post_pod_card)
     set_rsvp_roster_hook(pod_launch.lobby_rosters_for_event)
+    set_role_holders_hook(lambda role_name: role_member_ids(_home_guild(bot), role_name))
     await bot.add_cog(PodDraft(bot))
+
+
+def _home_guild(bot: commands.Bot) -> discord.Guild | None:
+    return bot.get_guild(settings.discord_guild_id) if settings.discord_guild_id else None
