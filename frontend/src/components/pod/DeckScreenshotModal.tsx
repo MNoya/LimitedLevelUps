@@ -25,6 +25,7 @@ import { Record } from "../Record";
 import { cn } from "../../lib/utils";
 import { DeckPoolBoard, poolFromMainboard } from "./DeckPoolBoard";
 import type { CardImages } from "../../data/cardImages";
+import { useBodyScrollLock } from "../../lib/use-body-scroll-lock";
 import { useIsMobile } from "../../lib/use-is-mobile";
 import { useResolvedDeckUrl } from "../../data/refresh-deck-url";
 import { onPlainClick } from "./podLinks";
@@ -140,6 +141,7 @@ export function DeckScreenshotModal({
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
   const [zoomed, setZoomed] = useState(true);
+  useBodyScrollLock();
 
   useEffect(() => {
     setZoomed(true);
@@ -177,12 +179,7 @@ export function DeckScreenshotModal({
       }
     };
     window.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   return createPortal(

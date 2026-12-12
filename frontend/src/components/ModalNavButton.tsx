@@ -22,7 +22,7 @@ export function ModalNavButton({
   const location = useLocation();
   const enabled = !!onClick || !!to;
   const className = cn(
-    "flex items-center justify-center border border-white/40 text-text",
+    "flex shrink-0 items-center justify-center border border-white/40 text-text",
     "transition-[transform,background-color,border-color] duration-150 ease-out",
     "touch-manipulation [-webkit-tap-highlight-color:transparent]",
     label

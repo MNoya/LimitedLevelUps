@@ -14,6 +14,10 @@ import { ChartColumn, LuScrollText, Maximize2, Minimize2, Play, RefreshCw } from
 import { CardDataPanel, CardDeckGrades } from "./CardDataPanel";
 import { GradeLabel } from "./TierGuide";
 import { ModalNavButton } from "./ModalNavButton";
+import { GradeStrip } from "./CardGradeStrip";
+import { GradeTrendGlyphs } from "./GradeTrendGlyphs";
+import { useSwipeNavigation } from "../hooks/useSwipeNavigation";
+import { useTouchScrollRelay } from "../hooks/useTouchScrollRelay";
 import { Tooltip } from "./Tooltip";
 import { cardSlug } from "../lib/cardSlug";
 import { OPENED_IN_APP, useCloseModal } from "../lib/modal-history";
@@ -23,6 +27,7 @@ import { cardDiscussion, type SetReviewMention } from "../data/transcript";
 import { isImageLoaded, markImageLoaded, preloadImage, useImageReveal } from "../lib/imageReveal";
 import { SPEAKER_LANES, TEXT_OUTLINE } from "../lib/text-styles";
 import { speakerTurns } from "../lib/transcriptText";
+import { useBodyScrollLock } from "../lib/use-body-scroll-lock";
 import { useIsMobile } from "../lib/use-is-mobile";
 import {
   cardFlags,
@@ -561,6 +566,7 @@ export const PREVIEW_RATIO = 1.4;
 export const PREVIEW_GAP = 12;
 export const PREVIEW_EXTRAS_H = 60;
 const PREVIEW_MAT = "#161b26";
+const CARD_MAT_INSET = 14;
 const PREVIEW_TAB = "#232c3d";
 
 export interface PreviewAnchor {
@@ -875,7 +881,6 @@ function GradeCell({
   collapsed?: boolean;
   compact?: boolean;
 }) {
-  const stack = trendCard?.trend ? trendGlyphStack(trendCard) : [];
   return (
     <span
       className={cn(
@@ -900,25 +905,7 @@ function GradeCell({
         >
           {tier}
         </span>
-        {trendCard?.trend && (
-          <span
-            className={cn(
-              "absolute left-full top-1/2 ml-1.5 flex -translate-y-1/2 flex-col items-center",
-              TEXT_OUTLINE,
-            )}
-            style={{ color: TREND_COLOR[trendCard.trend] }}
-          >
-            {stack.map((char, i, arr) => (
-              <span
-                key={i}
-                className={cn("text-[11px] leading-none", i > 0 && "-mt-[5px]")}
-                style={{ zIndex: arr.length - i }}
-              >
-                {char}
-              </span>
-            ))}
-          </span>
-        )}
+        {trendCard && <GradeTrendGlyphs card={trendCard} className="ml-1.5" />}
       </span>
     </span>
   );
@@ -932,7 +919,7 @@ function CardFlagTabs({ card }: { card: TierCard }) {
     return null;
   }
   return (
-    <div className="absolute -top-[9px] left-1/2 flex -translate-x-1/2 gap-1.5">
+    <div className="absolute -top-[9px] left-1/2 z-10 flex -translate-x-1/2 gap-1.5">
       {flags.map((flag) => (
         <span
           key={flag.key}
@@ -1010,6 +997,7 @@ export function CardModal({
 }) {
   const [flipped, setFlipped] = useState(false);
   const [displayed, setDisplayed] = useState(card);
+  useBodyScrollLock();
   const [views, setViews] = usePersistedReviewViews(linkReview);
   const [renderedViews, setRenderedViews] = useState(views);
   const mountedRef = useRef(false);
@@ -1017,6 +1005,8 @@ export function CardModal({
     mountedRef.current = true;
   }, []);
   const wide = !useIsMobile(1024);
+  const swipeRef = useSwipeNavigation<HTMLDivElement>(!wide, onPrev, onNext);
+  const comparison = useContext(ComparisonContext);
   const flippable = Boolean(card.url_back);
   const { setIndexed, mention } = useSetReviewMention(setCode, card.name);
   const cardStats = useCardStats(setCode);
@@ -1088,6 +1078,8 @@ export function CardModal({
   const dataShown = hasData && views.data;
   const panelOpen = wide && (reviewShown || dataShown);
   const mobilePanel = !wide && (reviewShown || dataShown);
+  const mobilePanelRef = useRef<HTMLDivElement>(null);
+  useTouchScrollRelay(swipeRef, mobilePanelRef, mobilePanel);
 
   useEffect(() => {
     if (panelOpen) {
@@ -1100,14 +1092,21 @@ export function CardModal({
   const enlarged = reviewPanelOpen && fullScreen;
   const panelSpan = "calc(var(--panel-w) + 16px)";
   const modalSizes = {
-    "--card-w": enlarged ? "min(calc((90dvh - 150px) / 1.4), 34vw)" : "320px",
+    "--card-w": cardWidth(enlarged, mobilePanel),
     "--panel-w": panelWidth(enlarged, dataSliding && wide),
   } as React.CSSProperties;
   const sideTranscript = renderedViews.transcript;
   const cappedVideo = cn(enlarged && sideTranscript && "mx-auto w-full max-w-[calc(55dvh*16/9)]");
+  const displayedDataGrade = deckGrade(cardStats?.gradesFor(displayed.name), deck);
+  const cardImage = flippable ? (
+    <FlipCardImage front={card.url} back={card.url_back!} name={card.name} flipped={flipped} />
+  ) : (
+    <CardImage src={card.url} alt={card.name} onShown={() => setDisplayed(card)} />
+  );
 
   return (
     <div
+      ref={swipeRef}
       className={cn(
         "fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/70",
         "transition-[padding] duration-300 ease-out",
@@ -1124,28 +1123,32 @@ export function CardModal({
         className={cn(
           "flex w-full shrink-0 flex-col items-center transition-[transform,max-width] duration-300 ease-out",
           mobilePanel && "h-full max-w-[480px]",
-          !mobilePanel && (wide ? "max-w-[var(--card-w)]" : "max-w-[320px]"),
+          !mobilePanel && "max-w-[var(--card-w)]",
         )}
         style={{ transform: panelOpen ? `translateX(calc(${panelSpan} / -2))` : undefined }}
       >
         <div
           className={cn(
             "relative w-full shrink-0 rounded-xl border border-white/15 p-[6px] shadow-2xl sm:border-white/60",
-            !wide && "max-w-[320px]",
+            !wide && "min-w-min max-w-[var(--card-w)]",
           )}
           style={{ backgroundColor: PREVIEW_MAT }}
           onClick={(e) => e.stopPropagation()}
         >
           <CardFlagTabs card={displayed} />
-          <GradesPanel
-            card={displayed}
-            dataGrade={deckGrade(cardStats?.gradesFor(displayed.name), deck)}
-            dataGradeHidden={dataShown}
-          />
-          {flippable ? (
-            <FlipCardImage front={card.url} back={card.url_back!} name={card.name} flipped={flipped} />
-          ) : (
-            <CardImage src={card.url} alt={card.name} onShown={() => setDisplayed(card)} />
+          {wide && (
+            <GradesPanel card={displayed} dataGrade={displayedDataGrade} dataGradeHidden={dataShown} />
+          )}
+          <div className="mx-auto w-full" style={{ maxWidth: `calc(var(--card-w) - ${CARD_MAT_INSET}px)` }}>
+            {cardImage}
+          </div>
+          {!wide && (
+            <GradeStrip
+              card={displayed}
+              comparison={comparison}
+              dataGrade={displayedDataGrade}
+              className={mobilePanel ? "pb-2" : undefined}
+            />
           )}
           <div
             className={cn(
@@ -1273,6 +1276,7 @@ export function CardModal({
             className={cn("w-full", mobileView !== "video" && "min-h-0 flex-1")}
           >
             <div
+              ref={mobilePanelRef}
               className={cn(
                 "mt-3 flex min-h-0 w-full flex-col overflow-hidden rounded-lg border border-white/15 shadow-2xl",
                 mobileView !== "video" && "flex-1",
@@ -1291,7 +1295,7 @@ export function CardModal({
                     </ModalActionButton>
                     <ModalActionButton compact grow {...transcriptToggle}>
                       <LuScrollText size={15} />
-                      Transcript
+                      <span className={flippable ? "max-[419px]:sr-only" : "max-[379px]:sr-only"}>Transcript</span>
                     </ModalActionButton>
                   </>
                 )}
@@ -1335,6 +1339,21 @@ type ReviewView = "transcript" | "video" | "data";
 type ReviewViews = Record<ReviewView, boolean>;
 
 const NO_REVIEW_VIEWS: ReviewViews = { transcript: false, video: false, data: false };
+
+function cardWidth(enlarged: boolean, mobilePanel: boolean): string {
+  if (enlarged) {
+    return "min(calc((90dvh - 150px) / 1.4), 34vw)";
+  }
+  if (mobilePanel) {
+    const overlayPadding = 24;
+    const panelGap = 12;
+    const panelMinHeight = 260;
+    const gradeStripHeight = 40;
+    const reservedHeight = overlayPadding + panelGap + panelMinHeight + gradeStripHeight + CARD_MAT_INSET;
+    return `min(320px, calc((100dvh - ${reservedHeight}px) / ${PREVIEW_RATIO} + ${CARD_MAT_INSET}px))`;
+  }
+  return "320px";
+}
 
 function panelWidth(enlarged: boolean, dataPanel: boolean): string {
   if (enlarged) {
@@ -1501,7 +1520,7 @@ function ModalActionButton({
       }}
       className={cn(
         "flex items-center gap-2 rounded-lg border text-[13px] font-medium text-text shadow-lg",
-        compact ? "px-3 py-1.5" : "px-4 py-2",
+        compact ? "h-9 px-3 max-[429px]:px-2.5" : "px-4 py-2",
         grow && "flex-1 justify-center",
         "transition-colors",
         !toggle && "border-white/40 hover:bg-white/10",

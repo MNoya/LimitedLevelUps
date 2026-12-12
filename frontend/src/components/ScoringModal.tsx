@@ -4,6 +4,7 @@ import { useLocation } from "react-router-dom";
 import { X } from "lucide-react";
 import { ScoringExplainer } from "./ScoringExplainer";
 import { useCloseModal } from "../lib/modal-history";
+import { useBodyScrollLock } from "../lib/use-body-scroll-lock";
 
 export const SCORING_HASH = "#about";
 
@@ -11,6 +12,7 @@ export function ScoringModalHost() {
   const location = useLocation();
   const open = location.hash === SCORING_HASH;
   const close = useCloseModal({ pathname: location.pathname, search: location.search });
+  useBodyScrollLock(open);
 
   useEffect(() => {
     if (!open) {
@@ -22,12 +24,7 @@ export function ScoringModalHost() {
       }
     };
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [open, close]);
 
   if (!open) {

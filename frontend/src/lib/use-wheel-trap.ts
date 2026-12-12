@@ -44,7 +44,7 @@ function scrollsWithin(target: EventTarget | null, shell: HTMLElement): boolean 
   return false;
 }
 
-function findScrollable(shell: HTMLElement): HTMLElement | null {
+export function findScrollable(shell: HTMLElement): HTMLElement | null {
   for (const node of shell.querySelectorAll<HTMLElement>("*")) {
     if (canScrollY(node)) {
       return node;

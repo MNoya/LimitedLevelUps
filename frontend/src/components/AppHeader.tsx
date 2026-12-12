@@ -1,10 +1,22 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ChevronDown, LogOut, User } from "lucide-react";
-import { GiCardPick, GiRoundTable, Gift, Hammer, House, MdVideoLibrary, Rocket, TbListNumbers, Trophy } from "./Icons";
+import {
+  GiCardPick,
+  GiRoundTable,
+  Gift,
+  Hammer,
+  House,
+  Megaphone,
+  MdVideoLibrary,
+  Rocket,
+  TbListNumbers,
+  Trophy,
+} from "./Icons";
 import { DiscordIcon } from "./BrandIcons";
 import { ALogo, AWordmark, SetGlyph } from "./Brand";
 import { cn } from "../lib/utils";
+import { useBodyScrollLock } from "../lib/use-body-scroll-lock";
 import { useIsMobile } from "../lib/use-is-mobile";
 import { useAuth } from "../auth/useAuth";
 import {
@@ -19,7 +31,8 @@ import { p0p1DevEnabled, p0p1Now, useP0P1DevPreset } from "../data/p0p1DevState"
 import { deriveP0P1Phase } from "../data/useP0P1Ballot";
 import type { P0P1Phase } from "../data/p0p1Results";
 import { WRAPPED_IN_NAV, WRAPPED_YEAR } from "../data/wrapped";
-import { UpdatesButton } from "./UpdatesButton";
+import { UpdatesButton, WhatsNewDot } from "./UpdatesButton";
+import { useWhatsNewUnseen } from "../data/whatsNew";
 import {
   fantasyEventPath,
   fantasyNavEvent,
@@ -93,10 +106,18 @@ const NAV: NavItem[] = [
 
 const HOME_ITEM: NavItem = { label: "HOME", icon: House, to: "/", match: (p) => p === "/" };
 
+const WHATS_NEW_ITEM: NavItem = {
+  label: "WHAT'S NEW",
+  icon: Megaphone,
+  menuBadge: WhatsNewMenuBadge,
+  to: "/whats-new",
+  match: (p) => p.startsWith("/whats-new"),
+};
+
 const NAV_ITEM_CLASS = "h-12 px-5 inline-flex items-center no-underline border transition-colors whitespace-nowrap";
 
 const MENU_ROW_CLASS =
-  "flex items-center gap-4 min-h-[54px] px-5 font-display text-[17px] tracking-[0.14em] border-b border-border transition-colors";
+  "flex items-center gap-4 min-h-[var(--menu-row-h,54px)] px-5 font-display text-[17px] tracking-[0.14em] border-b border-border transition-colors";
 
 export function AppHeader({
   subtitle = "LEADERBOARD",
@@ -130,15 +151,7 @@ export function AppHeader({
     setMenuOpen(false);
   }, [loc.pathname]);
 
-  // Lock body scroll while the slide-in menu is open.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [menuOpen]);
+  useBodyScrollLock(menuOpen);
 
   // Show as many leading nav tabs as share the row with brand + auth; the rest
   // spill into the menu. So adding categories never needs a hand-tuned breakpoint.
@@ -188,6 +201,8 @@ export function AppHeader({
   }, [isMobile, subtitle]);
 
   const hasMenu = isMobile || visibleCount < nav.length;
+  const updatesInMenu = useIsMobile(420);
+  const whatsNewUnseen = useWhatsNewUnseen();
 
   useEffect(() => {
     if (!hasMenu) setMenuOpen(false);
@@ -202,7 +217,7 @@ export function AppHeader({
       )}
       style={fill && !isMobile ? { paddingRight: "calc(2.5rem + var(--app-scrollbar, 0px))" } : undefined}
     >
-      <div ref={brandRef} className={cn("flex items-center shrink-0", isMobile ? "gap-3 pl-2" : "gap-6 pl-[13px]")}>
+      <div ref={brandRef} className={cn("flex items-center", isMobile ? "min-w-0 gap-3 pl-2" : "shrink-0 gap-6 pl-[13px]")}>
         <Link
           to={brandHref}
           aria-label="Limited Level-Ups home"
@@ -219,7 +234,7 @@ export function AppHeader({
             {phoneTitle}
           </Link>
         ) : (
-          <Link to={titleHref ?? brandHref} className="no-underline">
+          <Link to={titleHref ?? brandHref} className="min-w-0 no-underline">
             <AWordmark size={isMobile ? "sm" : "lg"} subtitle={subtitle} subtitleShort={subtitleShort} />
           </Link>
         )}
@@ -245,7 +260,7 @@ export function AppHeader({
         LOG IN
       </span>
 
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         {!isMobile && visibleCount > 0 && (
           <nav className="flex gap-2 font-display text-[19px] tracking-[0.14em]">
             {nav.slice(0, visibleCount).map((n) => {
@@ -278,7 +293,7 @@ export function AppHeader({
             })}
           </nav>
         )}
-        <UpdatesButton />
+        {!updatesInMenu && <UpdatesButton />}
         {!isMobile && <DesktopAuth />}
 
         {hasMenu && (
@@ -288,18 +303,19 @@ export function AppHeader({
             aria-label={menuOpen ? "Close menu" : "Open menu"}
             aria-expanded={menuOpen}
             className={cn(
-              "w-12 h-12 border flex items-center justify-center cursor-pointer transition-colors",
+              "relative w-12 h-12 border flex items-center justify-center cursor-pointer transition-colors",
               menuOpen ? "border-green text-green bg-surface" : "border-border2 text-muted bg-transparent",
             )}
           >
             <span className="text-[28px] leading-none">{menuOpen ? "×" : "≡"}</span>
+            {updatesInMenu && whatsNewUnseen && !menuOpen && <WhatsNewDot />}
           </button>
         )}
       </div>
 
       {hasMenu && menuOpen && (
         <MobileMenu
-          items={isMobile ? [HOME_ITEM, ...nav] : nav.slice(visibleCount)}
+          items={isMobile ? [HOME_ITEM, ...nav, ...(updatesInMenu ? [WHATS_NEW_ITEM] : [])] : nav.slice(visibleCount)}
           includeAuth={isMobile}
           pathname={loc.pathname}
           onClose={() => setMenuOpen(false)}
@@ -413,6 +429,10 @@ function MobileMenu({
 }) {
   const { user, loading, signIn, signOut } = useAuth();
   const { path: myProfilePath } = useMyProfilePath(user?.discordId);
+  const authRows = includeAuth && !loading ? (user ? 2 : 1) : 0;
+  const fitRowsToScreen = includeAuth
+    ? ({ "--menu-row-h": fittedMenuRowHeight(items.length + authRows) } as React.CSSProperties)
+    : undefined;
 
   const avatarEl =
     user &&
@@ -440,6 +460,7 @@ function MobileMenu({
             : "right-10 mt-1 w-[300px] border border-border2 shadow-2xl [&>*:last-child]:border-b-0",
         )}
         role="menu"
+        style={fitRowsToScreen}
       >
         {includeAuth &&
           !loading &&
@@ -592,6 +613,14 @@ function WrappedBadge({ active }: { active: boolean }) {
   return <span className={cn(navPillClass(active), "left-1/2 -translate-x-1/2")}>{WRAPPED_YEAR}</span>;
 }
 
+function WhatsNewMenuBadge({ active }: { active: boolean }) {
+  const unseen = useWhatsNewUnseen();
+  if (!unseen || active) {
+    return null;
+  }
+  return <span aria-hidden className="ml-3 h-2.5 w-2.5 rounded-full bg-green" />;
+}
+
 function WrappedMenuBadge({ active }: { active: boolean }) {
   return (
     <span
@@ -686,4 +715,9 @@ function navPillClass(active: boolean): string {
     "font-sans font-bold tracking-wide",
     active ? "bg-bg text-green" : "bg-green text-bg",
   );
+}
+
+function fittedMenuRowHeight(rows: number): string {
+  const headerHeight = 56;
+  return `clamp(40px, calc((100dvh - ${headerHeight}px) / ${rows}), 54px)`;
 }

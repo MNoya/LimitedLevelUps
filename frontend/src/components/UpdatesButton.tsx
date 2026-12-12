@@ -75,9 +75,7 @@ export const UpdatesButton = () => {
         )}
       >
         <Megaphone size={22} />
-        {unseen && !open && (
-          <span aria-hidden className="absolute top-1 right-1 h-3 w-3 rounded-full border-2 border-bg bg-green" />
-        )}
+        {unseen && !open && <WhatsNewDot />}
       </button>
       {open && (
         <div className="absolute right-0 top-full z-50 pt-2">
@@ -110,3 +108,7 @@ export const UpdatesButton = () => {
     </div>
   );
 };
+
+export function WhatsNewDot() {
+  return <span aria-hidden className="absolute top-1 right-1 h-3 w-3 rounded-full border-2 border-bg bg-green" />;
+}

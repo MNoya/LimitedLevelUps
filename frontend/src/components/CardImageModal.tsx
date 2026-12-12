@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { useBodyScrollLock } from "../lib/use-body-scroll-lock";
 
 export function CardImageModal({
   src, alt, onError, onClose,
 }: { src: string; alt: string; onError: () => void; onClose: () => void }) {
+  useBodyScrollLock();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -11,11 +13,7 @@ export function CardImageModal({
       }
     };
     document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   return createPortal(

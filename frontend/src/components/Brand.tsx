@@ -36,13 +36,18 @@ export function AWordmark({
 }) {
   if (size === "sm") {
     return (
-      <div className="flex items-center font-display whitespace-nowrap" style={{ gap: 10 }}>
+      <div
+        className="flex min-w-0 flex-wrap items-center overflow-hidden font-display whitespace-nowrap"
+        style={{ columnGap: 10, height: 18 }}
+      >
         <span className="text-text leading-none" style={{ fontSize: 18, letterSpacing: "0.07em" }}>
           LIMITED LEVEL-UPS
         </span>
-        <span className="bg-border2 shrink-0" style={{ width: 1, height: 16 }} />
-        <span className="text-green leading-none" style={{ fontSize: 15, letterSpacing: "0.14em" }}>
-          {subtitleShort ?? subtitle}
+        <span className="flex h-full items-center" style={{ gap: 10 }}>
+          <span className="bg-border2 shrink-0" style={{ width: 1, height: 16 }} />
+          <span className="text-green leading-none" style={{ fontSize: 15, letterSpacing: "0.14em" }}>
+            {subtitleShort ?? subtitle}
+          </span>
         </span>
       </div>
     );
