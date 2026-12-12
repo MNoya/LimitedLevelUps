@@ -35,8 +35,6 @@ from bot.services.pod_format import (
 from bot.services.pod_format_select import (
     WRITE_IN_VALUE, format_options,
 )
-from bot.services.pod_pairing_select import SELECT_PLACEHOLDER as PAIRING_PLACEHOLDER
-from bot.services.pod_pairing_select import pairing_options
 from bot.services.ping_roles import announce_pod_grant
 from bot.services.pod_roles import find_role, grant_pod_drafters
 from bot.services.pod_schedule import CHAT_ANNOUNCE_MARKER, POD_QUEUE_ROLE_NAME
@@ -427,19 +425,17 @@ async def _apply_queue_presets(event_id: str, presets) -> None:
 class DraftLauncherView(discord.ui.View):
     """Ephemeral /draft panel that rebuilds on each choice so every control shows the current selection"""
 
-    def __init__(self, *, set_code: str | None = None, pairing_mode: str | None = None,
+    def __init__(self, *, set_code: str | None = None,
                  pick_timer: int | None = None, scheduled_time: datetime | None = None,
                  ping_on_creation: bool = False, description: str | None = None) -> None:
         super().__init__(timeout=300)
         self.set_code = set_code
-        self.pairing_mode = pairing_mode
         self.pick_timer = pick_timer
         self.scheduled_time = scheduled_time
         self.ping_on_creation = ping_on_creation
         self.description = description
         self.add_item(_LauncherSetSelect(set_code, row=0))
         self.add_item(_LauncherWhenSelect(scheduled_time, row=1))
-        self.add_item(_LauncherPairingSelect(pairing_mode, row=2))
         self.add_item(_LauncherCreationPingButton(ping_on_creation, row=4))
         self.add_item(_LauncherTimerButton(pick_timer, row=4))
         self.add_item(_LauncherDescriptionButton(description, row=4))
@@ -452,8 +448,7 @@ class DraftLauncherView(discord.ui.View):
 
     async def rerender(self, interaction: discord.Interaction) -> None:
         await interaction.response.edit_message(view=DraftLauncherView(
-            set_code=self.set_code, pairing_mode=self.pairing_mode,
-            pick_timer=self.pick_timer, scheduled_time=self.scheduled_time,
+            set_code=self.set_code, pick_timer=self.pick_timer, scheduled_time=self.scheduled_time,
             ping_on_creation=self.ping_on_creation, description=self.description,
         ))
 
@@ -570,16 +565,6 @@ class _LauncherWhenModal(discord.ui.Modal, title="Schedule a Pod"):
         await self.launcher.rerender(interaction)
 
 
-class _LauncherPairingSelect(discord.ui.Select):
-    def __init__(self, current: str | None, row: int | None = None) -> None:
-        super().__init__(placeholder=PAIRING_PLACEHOLDER, options=pairing_options(current),
-                         min_values=1, max_values=1, row=row)
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        self.view.pairing_mode = self.values[0]
-        await self.view.rerender(interaction)
-
-
 class _LauncherCreationPingButton(discord.ui.Button):
     def __init__(self, ping_on_creation: bool, row: int | None = None) -> None:
         label = "Notify: On" if ping_on_creation else "Notify: Off"
@@ -653,18 +638,18 @@ class _LauncherStartButton(discord.ui.Button):
             content=LAUNCHER_SCHEDULING if scheduled else LAUNCHER_OPENING, view=None)
         if scheduled:
             await _schedule_pod(
-                interaction, view.set_code, view.pairing_mode, view.pick_timer,
+                interaction, view.set_code, view.pick_timer,
                 view.scheduled_time, view.ping_on_creation, view.description,
             )
             return
         await _open_queue(
-            interaction, view.set_code, view.pairing_mode, view.pick_timer,
+            interaction, view.set_code, view.pick_timer,
             view.ping_on_creation, view.description,
         )
 
 
 async def _open_queue(
-    interaction: discord.Interaction, set_code: str | None, pairing_mode: str | None,
+    interaction: discord.Interaction, set_code: str | None,
     pick_timer: int | None, ping_on_creation: bool, description: str | None,
 ) -> None:
     """Post the public queue card from the launcher and wire its signal, carrying the chosen set and
@@ -683,7 +668,7 @@ async def _open_queue(
         guild_id=str(interaction.guild_id or ""), channel_id=str(interaction.channel_id),
         message_id=str(message.id), signal_date=datetime.now(SCHEDULE_TZ).date(),
         opened_by=str(interaction.user.id),
-        set_code=set_code, pairing_mode=pairing_mode, pick_timer=pick_timer,
+        set_code=set_code, pick_timer=pick_timer,
         notify_role=role, description=description,
     )
     await _open_discussion_thread(message, set_code, description, interaction.user, signal_id)
@@ -782,7 +767,7 @@ async def _remove_from_discussion_thread(
 
 
 async def _schedule_pod(
-    interaction: discord.Interaction, set_code: str | None, pairing_mode: str | None,
+    interaction: discord.Interaction, set_code: str | None,
     pick_timer: int | None, when: datetime, ping_on_creation: bool, description: str | None,
 ) -> None:
     """Post a scheduled RSVP card for a future pod with the launcher's presets and the opener as the first Yes"""
@@ -798,7 +783,7 @@ async def _schedule_pod(
     event_id = await post_scheduled_card(
         interaction.client, channel, set_code=resolved_set, event_time=when, name=name,
         preseed_yes=opener, ping_role=False, notify_role_name=role, description=description,
-        pairing_mode=pairing_mode, pick_timer=pick_timer, format_locked=True,
+        pick_timer=pick_timer, format_locked=True,
         opener=interaction.user,
     )
     if event_id is None:
