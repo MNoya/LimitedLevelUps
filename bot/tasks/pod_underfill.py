@@ -572,7 +572,7 @@ def _nudge_ping_roles(
     channel: discord.abc.Messageable, event_time: datetime, set_code: str | None, yes_count: int, floor: int,
     aim: int, hours_before: int,
 ) -> list[discord.Role]:
-    """The slot role and any practice role a fresh nudge pings when the pod is close to its floor or aim"""
+    """The practice or slot role a fresh nudge pings when the pod is close to its floor or aim"""
     if hours_before not in settings.pod_underfill_ping_hours_set:
         return []
     chasing = floor if yes_count < floor else aim
@@ -580,13 +580,9 @@ def _nudge_ping_roles(
     if needed <= 0 or needed > settings.pod_underfill_ping_close_gap:
         return []
     guild = getattr(channel, "guild", None)
-    role_names = (pod_ping_role_name(event_time), practice_role_name(set_code, event_time))
-    roles = []
-    for role_name in role_names:
-        role = find_role(guild, role_name) if role_name else None
-        if role is not None:
-            roles.append(role)
-    return roles
+    role_name = practice_role_name(set_code, event_time) or pod_ping_role_name(event_time)
+    role = find_role(guild, role_name)
+    return [role] if role is not None else []
 
 
 def claim_last_call_ping_sync(signal_id: str) -> bool:

@@ -78,10 +78,10 @@ def test_nudge_ping_role_resolves_the_role_owning_the_pod_time(monkeypatch, even
 
 
 @pytest.mark.parametrize("set_code, role_names", [
-    ("TRK", ["Late Pod", "ALC Practice"]),
+    ("TRK", ["ALC Practice"]),
     ("DSK", ["Late Pod"]),
 ])
-def test_nudge_for_a_practice_pod_also_pings_the_practice_role(monkeypatch, set_code, role_names):
+def test_nudge_for_a_practice_pod_pings_only_the_practice_role(monkeypatch, set_code, role_names):
     monkeypatch.setattr(settings, "pod_underfill_ping_hours", "1")
     channel = _channel("Late Pod", "ALC Practice")
 

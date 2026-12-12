@@ -1854,20 +1854,27 @@ def _gathering_pod_name(bucket_key: str, slot_time: datetime | None) -> str:
 def _fire_announcement(
     guild: discord.Guild | None, slot_time: datetime, set_code: str,
 ) -> str | None:
-    """The slot, format and practice role ping on a fired slot's card when it fires close to draft time, else None"""
+    """The role ping on a fired slot's card when it fires close to draft time, else None"""
     window = timedelta(hours=max(settings.pod_underfill_check_hours_tuple))
     if slot_time - datetime.now(timezone.utc) > window:
         return None
+    roles = _fire_ping_roles(guild, slot_time, set_code)
+    if not roles:
+        return None
+    mention = " ".join(role.mention for role in roles)
+    return SLOT_FIRE_PING.format(unix=int(slot_time.timestamp()), mention=mention)
+
+
+def _fire_ping_roles(guild: discord.Guild | None, slot_time: datetime, set_code: str) -> list[discord.Role]:
+    practice_name = practice_role_name(set_code, slot_time)
+    if practice_name is not None:
+        practice_role = find_role(guild, practice_name)
+        return [practice_role] if practice_role is not None else []
     slot_role = find_role(guild, slot_role_name_for_event_time(slot_time) or "")
     if slot_role is None:
-        return None
+        return []
     format_role = find_role(guild, _format_role_name(set_code))
-    practice_role = find_role(guild, practice_role_name(set_code, slot_time) or "")
-    mentions = [slot_role.mention]
-    for role in (format_role, practice_role):
-        if role is not None:
-            mentions.append(role.mention)
-    return SLOT_FIRE_PING.format(unix=int(slot_time.timestamp()), mention=" ".join(mentions))
+    return [slot_role, format_role] if format_role is not None else [slot_role]
 
 
 async def _launch_slot(bot: commands.Bot, state, message_id: str, announce: bool = True) -> None:
