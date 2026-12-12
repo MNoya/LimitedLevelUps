@@ -2134,7 +2134,7 @@ async def launch_from_signal(
             return event.id, chose_pairing
 
     event_id, chose_pairing = await asyncio.to_thread(_create)
-    await add_organizer_on_duty(thread, event_id)
+    await add_organizer_on_duty(bot, thread, event_id)
     await asyncio.to_thread(link_event_sync, signal_id, event_id)
     if open_now and anchor is not None:
         await asyncio.to_thread(record_pod_card_sync, event_id, str(channel.id), str(anchor.id))

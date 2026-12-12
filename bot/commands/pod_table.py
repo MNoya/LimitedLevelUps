@@ -116,7 +116,7 @@ async def materialize_table(
         draftmancer_emoji=emojis.get("draftmancer"), event_name=event_name,
     ))
     thread = await starter.create_thread(name=event_name, reason="Pod table")
-    await add_organizer_on_duty(thread, event_id)
+    await add_organizer_on_duty(bot, thread, event_id)
 
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
