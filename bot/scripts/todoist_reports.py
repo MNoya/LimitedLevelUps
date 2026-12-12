@@ -1,7 +1,9 @@
-"""List the Discord reports waiting for triage, or close one out with a comment
+"""Move Discord reports along the board: list the new ones, start one, post findings, ship it
 
 python -m bot.scripts.todoist_reports list
-python -m bot.scripts.todoist_reports finish <task_id> <comment_file>
+python -m bot.scripts.todoist_reports start <task_id>
+python -m bot.scripts.todoist_reports comment <task_id> <comment_file>
+python -m bot.scripts.todoist_reports ship <task_id> <comment_file>
 """
 
 from __future__ import annotations
@@ -18,7 +20,6 @@ from bot.config import OWNER_DISCORD_ID, USER_AGENT, settings
 from bot.listeners.todo_reaction import REPORT_LABEL
 
 API_URL = "https://api.todoist.com/api/v1"
-INVESTIGATED_LABEL = "investigated"
 DISCORD_API_URL = "https://discord.com/api/v10"
 JUMP_URL_PATTERN = re.compile(r"discord\.com/channels/\d+/(\d+)/(\d+)")
 
@@ -27,21 +28,30 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
-    finish = commands.add_parser("finish")
-    finish.add_argument("task_id")
-    finish.add_argument("comment_file", type=Path)
+    commands.add_parser("start").add_argument("task_id")
+    for name in ("comment", "ship"):
+        command = commands.add_parser(name)
+        command.add_argument("task_id")
+        command.add_argument("comment_file", type=Path)
     args = parser.parse_args()
 
     if settings.todoist_api_token is None:
         sys.exit("TODOIST_API_TOKEN is not set in .env")
     client = TodoistClient(settings.todoist_api_token.get_secret_value())
     if args.command == "list":
-        reports = client.untriaged_reports()
+        reports = client.new_reports()
         add_discord_context(reports)
         print(json.dumps(reports, indent=2, ensure_ascii=False))
+    elif args.command == "start":
+        client.move(args.task_id, settings.todoist_in_progress_section_id)
+        print(f"moved {args.task_id} to In Progress")
+    elif args.command == "comment":
+        client.comment(args.task_id, args.comment_file.read_text())
+        print(f"commented on {args.task_id}")
     else:
-        client.finish(args.task_id, args.comment_file.read_text())
-        print(f"commented on {args.task_id} and labelled it {INVESTIGATED_LABEL}")
+        client.comment(args.task_id, args.comment_file.read_text())
+        client.move(args.task_id, settings.todoist_shipped_section_id)
+        print(f"commented on {args.task_id} and moved it to Shipped")
 
 
 class TodoistClient:
@@ -49,18 +59,19 @@ class TodoistClient:
         self.http = requests.Session()
         self.http.headers["Authorization"] = f"Bearer {token}"
 
-    def untriaged_reports(self) -> list[dict]:
+    def new_reports(self) -> list[dict]:
         reports = []
         for task in self._tasks_labelled(REPORT_LABEL):
-            if INVESTIGATED_LABEL in task["labels"]:
+            if task["section_id"] != settings.todoist_section_id:
                 continue
             reports.append({"id": task["id"], "title": task["content"], "description": task["description"]})
         return reports
 
-    def finish(self, task_id: str, comment: str) -> None:
+    def move(self, task_id: str, section_id: str) -> None:
+        self._post(f"tasks/{task_id}/move", {"section_id": section_id})
+
+    def comment(self, task_id: str, comment: str) -> None:
         self._post("comments", {"task_id": task_id, "content": comment})
-        task = self._get(f"tasks/{task_id}")
-        self._post(f"tasks/{task_id}", {"labels": [*task["labels"], INVESTIGATED_LABEL]})
 
     def _tasks_labelled(self, label: str) -> list[dict]:
         tasks = []

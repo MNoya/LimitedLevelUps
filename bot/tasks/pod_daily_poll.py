@@ -115,7 +115,7 @@ from bot.services.pod_launcher_copy import (
     SAVE_BUTTON_LABEL,
 )
 from bot.services.pod_reminder_copy import SLOT_FIRE_PING
-from bot.services.pod_practice import practice_on, practice_role_name
+from bot.services.pod_practice import practice_for_pod, practice_on, practice_role_name
 from bot.services.pod_roles import find_role, role_mention
 from bot.services.pod_signals import (
     OFF_GRID_SLOTS,
@@ -141,7 +141,7 @@ from bot.services.pod_signals import (
     time_key_of,
 )
 from bot.services.pod_drafts import TABLE_SUFFIX_RE
-from bot.services.pod_slot import pod_display_name
+from bot.services.pod_slot import pod_display_name, pod_slot_label
 from bot.tasks.practice_pods import post_due_practice_pods
 from bot.services.pod_staging import pod_index, pod_is_numbered
 from bot.services.pod_tournament import (
@@ -838,7 +838,7 @@ def _pod_header_label(slot: pod_launch.LauncherSlot, guild: discord.Guild | None
     """The words the pod's own button carries, linking to its coordination card once it has one. A pod split
     into a second table keeps that table's ordinal, which is otherwise the only thing telling two tables of
     one format at one time apart."""
-    label = _named_pod_label(slot.bucket_key, slot.set_code)
+    label = _slot_label(slot)
     index = _table_ordinal(slot.thread_name or "")
     if index:
         label = f"{label} {ordinal(index)}"
@@ -1103,10 +1103,10 @@ def _slot_item(
     if slot.committed:
         if not slot.card_message_id or _later_table_holds_the_button(slot, key_slots):
             return None
-        return SlotSignUpButton(slot.bucket_key, _named_pod_label(slot.bucket_key, slot.set_code))
+        return SlotSignUpButton(slot.bucket_key, _slot_label(slot))
     if _slot_closed(slot):
         return None
-    return SlotJoinButton(slot.bucket_key)
+    return SlotJoinButton(slot.bucket_key, _slot_label(slot))
 
 
 def _later_table_holds_the_button(
@@ -1136,6 +1136,13 @@ def _later_table_holds_the_button(
 def _slot_table_index(slot: pod_launch.LauncherSlot) -> int:
     """Which table of its signup this pod is; a pod that never split is the first one."""
     return _table_ordinal(slot.thread_name or "") or 1
+
+
+def _slot_label(slot: pod_launch.LauncherSlot) -> str:
+    """A practice pod reads as the practice it is before it fires, `Early ALC Practice`, the name it fires into"""
+    if slot.slot_time is not None and practice_for_pod(slot.set_code, slot.slot_time) is not None:
+        return pod_slot_label(slot.slot_time, slot.set_code)
+    return _named_pod_label(slot.bucket_key, slot.set_code)
 
 
 def _named_pod_label(bucket_key: str, set_code: str | None = None) -> str:
@@ -1473,9 +1480,9 @@ class SlotJoinButton(
     prefix is the one this button carried when it was a toggle, so boards posted before it split into
     Sign Up and Leave keep dispatching."""
 
-    def __init__(self, bucket_key: str) -> None:
+    def __init__(self, bucket_key: str, label: str | None = None) -> None:
         super().__init__(discord.ui.Button(
-            label=_named_pod_label(bucket_key), style=discord.ButtonStyle.success,
+            label=label or _named_pod_label(bucket_key), style=discord.ButtonStyle.success,
             custom_id=f"{SLOT_TOGGLE_PREFIX}:{bucket_key}", emoji=_slot_button_emoji(bucket_key),
         ))
         self.bucket_key = bucket_key

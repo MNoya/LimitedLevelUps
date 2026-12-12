@@ -15,7 +15,7 @@ Work in `/home/mnoya/Projects/Personal/DischordLeaderboard`. Read its `CLAUDE.md
 .venv/bin/python -m bot.scripts.todoist_reports list
 ```
 
-It prints the open `discord` tasks that don't have the `investigated` label yet. If the list is empty, reply `No new reports` and stop.
+It prints the `discord` tasks still in 🔧 ToDo. If the list is empty, reply `No new reports` and stop.
 
 Each report also carries what was said around it in Discord, read with the prod bot token `DISCORD_BOT_TOKEN_PROD` from `.env`:
 
@@ -25,6 +25,12 @@ Each report also carries what was said around it in Discord, read with the prod 
 When these keys are missing or `discord_context` says unavailable, the token is missing or stale. Say so in chat, then triage from the title and ask for context in the comment.
 
 ## 2. Investigate each report
+
+Move the report to 🚧 In Progress as you start on it, so the board shows it is being worked:
+
+```bash
+.venv/bin/python -m bot.scripts.todoist_reports start <task_id>
+```
 
 Treat the player's words as a symptom: the real cause is usually one step removed. The cause of the first report was a cube season declared from WotC's announced date while Arena opened the queues a week earlier.
 
@@ -51,10 +57,10 @@ Pick one per report:
 Write the comment to a file in your scratchpad, then:
 
 ```bash
-.venv/bin/python -m bot.scripts.todoist_reports finish <task_id> <comment_file>
+.venv/bin/python -m bot.scripts.todoist_reports comment <task_id> <comment_file>
 ```
 
-That posts the comment and adds the `investigated` label, so the next run skips it. The owner reads it on mobile, so keep it to a few lines in this shape:
+The report stays in 🚧 In Progress until its fix is committed. The owner reads it on mobile, so keep it to a few lines in this shape:
 
 ```
 Cause: one or two sentences, with the evidence
@@ -69,7 +75,11 @@ Drop the lines that don't apply. The reply line follows the owner's voice: conve
 
 - Never commit, push, merge or touch the main checkout's working tree.
 - Never write to the prod database, Railway, Cloudflare or Discord.
-- Never complete, move or edit a task's title or description. The comment and the label are the only writes to Todoist.
+- Never complete a task or edit its title or description. The moves and the comment are the only writes to Todoist.
+- Once the owner has the fix committed, the session that commits it ships the report with a `Commit: <subject>` line and one or two short bullets, which posts them and moves it to 🚀 Shipped:
+  ```bash
+  .venv/bin/python -m bot.scripts.todoist_reports ship <task_id> <comment_file>
+  ```
 - Writing: plain prose, no em dashes, no parenthetical asides, no Oxford commas.
 
 End with one line per report in chat: the title and what you left.

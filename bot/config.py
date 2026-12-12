@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     todoist_api_token: SecretStr | None = None
     todoist_project_id: str = "6ggP9wcmmh5P4vVC"
     todoist_section_id: str = "6ggV2M5VQx4QFFJj"
+    todoist_in_progress_section_id: str = "6h7WrWmWGr9r74VC"
+    todoist_shipped_section_id: str = "6gh2h786cfjVvQGC"
 
     @property
     def tracker_discord_ids_set(self) -> frozenset[str]:

@@ -90,7 +90,7 @@ from bot.services.pod_signals import (
     poll_buckets_for,
     slot_event_time,
 )
-from bot.services.pod_practice import PRACTICE_RUNS
+from bot.services.pod_practice import PRACTICE_RUNS, practice_on
 from bot.services.pod_slot import pod_display_name
 from bot.services.pod_team_vote import find_team_vote_card, rerender_gathering
 from bot.sets import active_set_code
@@ -344,7 +344,8 @@ async def setup(bot: commands.Bot) -> None:
         signups, and the handoff (retired On This Day history plus the fresh next-day card), plus the
         next-day Play Again prompt, whose button is live and joins the soonest open slot of that name, and the
         busiest board with a Bonus column in both placements, before Early and after Late, two Bonus
-        pods of different formats as their own columns and the weekly ALC Practice pod's column. A pod
+        pods of different formats as their own columns, the weekly ALC Practice pod's column and a practice
+        day's slot labelled as ALC Practice. A pod
         that started leaves the live board, so the point to check is that each column reads as the slot still
         open rather than as the day behind it; the winners only surface on the retired card, which lists
         every table a split made. The embeds are fixtures: no signals, threads, or jobs. Reuses the
@@ -479,6 +480,17 @@ async def setup(bot: commands.Bot) -> None:
                               fired=True, locked=False, count=_ROLL_COUNT_SMALL),
                 early_today(count=_ROLL_COUNT_FULL),
                 late_today(count=_ROLL_COUNT_SMALL),
+            ])
+
+        if want("J"):
+            practice_day, practice = _next_practice_day(today)
+            practice_early = bucket_for_slot(practice_day, early.slot_key)
+            practice_late = bucket_for_slot(practice_day, late.slot_key)
+            await show("J. On a practice day the practice format's slot reads Early ALC Practice before it fires", [
+                _rolling_slot(practice_early, slot_event_time(practice_day, practice_early.key),
+                              set_code=practice.format_code, count=_ROLL_COUNT_SMALL),
+                _rolling_slot(practice_late, slot_event_time(practice_day, practice_late.key),
+                              set_code=pod_format.PEASANT_CODE, offset=6, count=_ROLL_COUNT_SMALL),
             ])
 
     @test_group.command(name="launcher")
@@ -917,6 +929,19 @@ def _posted_or_skipped(value: bool) -> str:
     return "posted" if value else "skipped"
 
 
+
+
+def _next_practice_day(day: date):
+    """The first practice day from `day` on, with the format it practices"""
+    for offset in range(PRACTICE_LOOKAHEAD_DAYS):
+        candidate = day + timedelta(days=offset)
+        practice = practice_on(candidate)
+        if practice is not None:
+            return candidate, practice
+    raise commands.CommandError("No practice day in the next two weeks")
+
+
+PRACTICE_LOOKAHEAD_DAYS = 14
 
 
 def _alc_weekly_pod(day: date):

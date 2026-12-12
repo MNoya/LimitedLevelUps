@@ -9,6 +9,7 @@ import discord
 from discord.ext import commands
 
 from bot.config import OWNER_DISCORD_ID, settings
+from bot.discord_helpers import message_caption
 from bot.services import todoist
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ class TodoReactionListener(commands.Cog):
         try:
             await todoist.create_task(
                 settings.todoist_api_token.get_secret_value(),
-                task_title(message.content, len(message.attachments)),
+                task_title(message_caption(message) or "", len(message.attachments)),
                 f"Reported by: {message.author.name}\n\n{message.jump_url}",
                 settings.todoist_project_id,
                 settings.todoist_section_id,
