@@ -11,9 +11,9 @@ import {
 } from "react";
 import { RotateCcw } from "lucide-react";
 import type { CardImages } from "../../data/cardImages";
+import { SET_POLL_YEAR } from "../../data/setPollMeta";
 import {
   POLL_SETS,
-  SET_POLL_YEAR,
   TIERS,
   scoreColor,
   tierOfScore,

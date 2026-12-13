@@ -48,6 +48,7 @@ import {
 import { skeletonsFor } from "../frontend/src/data/skeletons";
 import { WHATS_NEW_DESCRIPTION, WHATS_NEW_TITLE } from "../frontend/src/data/whatsNewMeta";
 import { FIRST_WRAPPED_YEAR, WRAPPED_YEAR } from "../frontend/src/data/wrapped";
+import { SET_POLL_PATH, SET_POLL_TITLE, SET_POLL_YEAR } from "../frontend/src/data/setPollMeta";
 import { scryfallWebp } from "../frontend/src/data/scryfallImage";
 import { SET_ROWS_QUERY, type SetRow, restGet, restRows, toSetSummary } from "./_shared/public-data";
 import {
@@ -411,7 +412,8 @@ const resolveRoute = async (
     return dailySealedRoute(rest[0]);
   }
   if (section === "set-of-the-year") {
-    return resolved(page("Set of the Year", "Rank the sets of 2026"), "/set-of-the-year");
+    const description = `Make your personal tier list and check how the community ranked the sets of ${SET_POLL_YEAR}`;
+    return resolved(page(SET_POLL_TITLE, description), SET_POLL_PATH);
   }
   if (section === "wheel-of-fortune") {
     const wheelArt: ImageIntent = { kind: "asset", path: "/games/wheel-of-fortune/og-image.gif" };

@@ -11,7 +11,8 @@ import { cn } from "../lib/utils";
 import { DAILY_SEALED_BLURB } from "../data/dailySealed";
 import { fantasyEventPath, proPlayHomeEvent } from "../components/fantasy/fantasyEvents";
 import { TROPHY_GAME_TITLE, WHEEL_GAME_TITLE } from "../data/draftGames";
-import { POLL_SETS, SET_POLL_PATH } from "../data/setPoll";
+import { POLL_SETS } from "../data/setPoll";
+import { SET_POLL_PATH, SET_POLL_TITLE } from "../data/setPollMeta";
 import { SetGlyph } from "../components/Brand";
 
 interface Tool {
@@ -41,7 +42,7 @@ export function ToolsPage() {
   );
   const tools: Tool[] = [
     {
-      title: "Set of the Year",
+      title: SET_POLL_TITLE,
       blurb: "Make your personal tier list and check how the community ranked this year's sets",
       Icon: ListOrdered,
       to: SET_POLL_PATH,

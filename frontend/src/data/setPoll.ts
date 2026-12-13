@@ -1,7 +1,5 @@
 import { useSyncExternalStore } from "react";
-
-export const SET_POLL_YEAR = 2026;
-export const SET_POLL_PATH = "/set-of-the-year";
+import { SET_POLL_YEAR } from "./setPollMeta";
 
 export interface PollSet {
   code: string;

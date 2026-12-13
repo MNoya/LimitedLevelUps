@@ -6,13 +6,13 @@ import { DEV_AUTH_USER } from "./devAuth";
 import { supabase } from "./supabase";
 import {
   POLL_SETS,
-  SET_POLL_YEAR,
   TIERS,
   communityResults,
   mockVoterCount,
   type Ballot,
   type CommunityResult,
 } from "./setPoll";
+import { SET_POLL_YEAR } from "./setPollMeta";
 
 export interface PollStatus {
   voters: number;
@@ -45,15 +45,20 @@ export function useBallotSync({
   order,
   replace,
   open,
+  status,
+  statusUpdatedAt,
 }: {
   ballot: Ballot;
   order: string[];
   replace: (scores: Ballot, order: string[]) => void;
   open: boolean;
-}) {
+  status: PollStatus | undefined;
+  statusUpdatedAt: number;
+}): PollStatus | undefined {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [serverVote, setServerVote] = useState<ServerVote | null>(null);
   const saved = useRef<string | null>(null);
   const userId = user?.id ?? null;
 
@@ -71,6 +76,8 @@ export function useBallotSync({
           replace(server.scores, server.order);
         }
         saved.current = signature(server.scores, server.order);
+        const voted = hasVote(server.scores);
+        setServerVote({ userId, voted, votedBefore: voted, changedAt: 0 });
         setLoadedFor(userId);
       },
       () => undefined,
@@ -92,6 +99,7 @@ export function useBallotSync({
       saveBallot(ballot, order).then(
         () => {
           saved.current = next;
+          recordSavedVote(setServerVote, userId, hasVote(ballot));
           queryClient.invalidateQueries({ queryKey: STATUS_KEY });
           queryClient.invalidateQueries({ queryKey: RESULTS_KEY });
         },
@@ -100,6 +108,18 @@ export function useBallotSync({
     }, SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [ballot, order, userId, loadedFor, open]);
+
+  if (!status || !open || !serverVote || serverVote.userId !== userId) {
+    return status;
+  }
+  return { ...status, voters: votersWithOwnBallot(status, statusUpdatedAt, serverVote, hasVote(ballot)) };
+}
+
+interface ServerVote {
+  userId: string;
+  voted: boolean;
+  votedBefore: boolean;
+  changedAt: number;
 }
 
 const STATUS_KEY = ["set-poll-status", SET_POLL_YEAR];
@@ -208,6 +228,31 @@ const saveBallot = async (ballot: Ballot, order: string[]): Promise<void> => {
       .in("set_code", removed);
     if (error) throw error;
   }
+};
+
+const hasVote = (ballot: Ballot) => Object.values(ballot).some(Boolean);
+
+const recordSavedVote = (
+  setServerVote: (update: (previous: ServerVote | null) => ServerVote | null) => void,
+  userId: string,
+  voted: boolean,
+) =>
+  setServerVote((previous) => {
+    if (!previous || previous.userId !== userId || previous.voted === voted) {
+      return previous;
+    }
+    return { userId, voted, votedBefore: previous.voted, changedAt: Date.now() };
+  });
+
+const votersWithOwnBallot = (
+  status: PollStatus,
+  statusUpdatedAt: number,
+  serverVote: ServerVote,
+  votedLocally: boolean,
+) => {
+  const statusSawChange = statusUpdatedAt >= serverVote.changedAt;
+  const countedByServer = statusSawChange ? serverVote.voted : serverVote.votedBefore;
+  return status.voters - Number(countedByServer) + Number(votedLocally);
 };
 
 const signature = (ballot: Ballot, order: string[]) =>

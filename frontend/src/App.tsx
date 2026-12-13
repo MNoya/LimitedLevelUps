@@ -20,7 +20,7 @@ import {
 import { preloadGuildLogos } from "./data/guild-art";
 import { startPagePreloadOnIntent } from "./lib/preload-pages";
 import { POD_HEAD_TO_HEAD_PATH } from "./data/podPageMeta";
-import { SET_POLL_PATH } from "./data/setPoll";
+import { SET_POLL_PATH } from "./data/setPollMeta";
 
 // Browser routes. The leaderboard is one section of the site, mounted at the
 // lowercase /leaderboard; set codes stay uppercase under it.

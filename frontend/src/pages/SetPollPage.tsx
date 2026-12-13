@@ -23,9 +23,16 @@ export function SetPollPage() {
   const { user, signIn } = useAuth();
   const images = useSetArt();
   const statusQuery = usePollStatus();
-  const status = statusQuery.data;
-  const open = !status || Date.now() < status.closesAt.getTime();
-  useBallotSync({ ballot, order, replace, open });
+  const fetchedStatus = statusQuery.data;
+  const open = !fetchedStatus || Date.now() < fetchedStatus.closesAt.getTime();
+  const status = useBallotSync({
+    ballot,
+    order,
+    replace,
+    open,
+    status: fetchedStatus,
+    statusUpdatedAt: statusQuery.dataUpdatedAt,
+  });
 
   const phase = useSetPollPhase();
   const complete = ballotComplete(ballot);
@@ -114,7 +121,8 @@ function communityNotice({
     return statusFailed ? { kind: "error", onRetry: retry } : { kind: "loading" };
   }
   if (!status.unlocked) {
-    return { kind: "locked", voters: status.voters, unlockAt: status.minVoters };
+    const unlockPending = status.voters >= status.minVoters;
+    return unlockPending ? { kind: "loading" } : { kind: "locked", voters: status.voters, unlockAt: status.minVoters };
   }
   if (!fetchedResults) {
     return resultsFailed ? { kind: "error", onRetry: retry } : { kind: "loading" };

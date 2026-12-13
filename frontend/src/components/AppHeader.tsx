@@ -33,7 +33,7 @@ import type { P0P1Phase } from "../data/p0p1Results";
 import { WRAPPED_IN_NAV, WRAPPED_YEAR } from "../data/wrapped";
 import { UpdatesButton, WhatsNewDot } from "./UpdatesButton";
 import { useWhatsNewUnseen } from "../data/whatsNew";
-import { SET_POLL_PATH } from "../data/setPoll";
+import { SET_POLL_PATH } from "../data/setPollMeta";
 import {
   fantasyEventPath,
   fantasyNavEvent,

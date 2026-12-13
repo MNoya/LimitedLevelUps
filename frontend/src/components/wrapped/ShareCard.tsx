@@ -12,7 +12,7 @@ import {
 import { Link } from "react-router-dom";
 import { Copy, ImageDown, Link2, ListOrdered, RotateCcw, UserRound } from "lucide-react";
 import { PLAYER_BASE } from "../../data/utils";
-import { SET_POLL_PATH, SET_POLL_YEAR } from "../../data/setPoll";
+import { SET_POLL_PATH, SET_POLL_YEAR } from "../../data/setPollMeta";
 import { ImageBuildCancelled, asLosslessWebp, canCopyImages, deferredBlob } from "../../lib/share-image";
 import { postWrappedToDiscord, type DiscordPostResult } from "../../data/wrappedShare";
 import { DiscordIcon } from "../BrandIcons";
