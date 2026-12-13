@@ -27,6 +27,7 @@ from bot.models import (
 )
 from bot.services import pod_format
 from bot.services import pod_format_interest
+from bot.services.pod_practice import practice_for_pod
 from bot.services.pod_schedule import NUM_RE, highest_event_number
 from bot.services.pod_slot import next_collision_index, pod_display_name, pod_event_date
 from bot.sets import release_day_start, seed_for_code
@@ -1748,29 +1749,13 @@ def capture_deck_screenshot(
     colors: str | None = None,
     force: bool = False,
 ) -> str | None:
-    """Capture (or overwrite) a participant's deck screenshot. Returns event_id on capture.
-
-    `force` is the camera-react override that bypasses the record-lock and post-championship guards.
-
-    Gating:
-      - The final round must have started. Decks are asked for at round 3, and the images a thread
-        carries through rounds 1 and 2 are rarely decks. Mock pods never run rounds, so draft
-        completion (socket_status draft_done/complete) opens the slot for them instead.
-      - A stored caption that already matches the record-pattern locks the slot; a new image with
-        no record-pattern is ignored. A new image WITH a record-pattern overwrites unconditionally
-        (latest-record-wins).
-      - Once the championship has posted, a participant with a deck already on file is done — new
-        images are ignored unless the caption carries a record pattern (intentional replacement).
-      - Otherwise last-wins.
-
-    `colors` (parsed from the caption by the caller) backfills deck_colors only when the player
-    hasn't already reported them — an explicit color report always wins over a caption guess.
-    """
     row = session.execute(
         select(
             PodDraftParticipant,
             PodDraftEvent.id,
             PodDraftEvent.kind,
+            PodDraftEvent.set_code,
+            PodDraftEvent.event_time,
             PodDraftEvent.current_round,
             PodDraftEvent.socket_status,
             PodDraftEvent.championship_posted_at,
@@ -1784,9 +1769,11 @@ def capture_deck_screenshot(
     ).first()
     if row is None:
         return None
-    participant, event_id, kind, current_round, socket_status, championship_posted_at = row
-    if kind == "mock":
-        deck_slot_open = socket_status in FINALIZED_STATUSES
+    participant, event_id, kind, set_code, event_time, current_round, socket_status, championship_posted_at = row
+    draft_finished = socket_status in FINALIZED_STATUSES or current_round is not None
+    is_practice = kind != "mock" and practice_for_pod(set_code, event_time) is not None
+    if kind == "mock" or is_practice:
+        deck_slot_open = draft_finished
     else:
         deck_slot_open = current_round is not None and current_round >= TOTAL_ROUNDS
     if not deck_slot_open:

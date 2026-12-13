@@ -32,6 +32,7 @@ from bot.services.pod_drafts import (
     set_participant_deck_colors,
     upsert_participant,
 )
+from bot.services.pod_practice import PACIFIC
 from bot.services.pod_schedule import SCHEDULE_TZ
 
 
@@ -781,6 +782,39 @@ def test_capture_deck_screenshot_gating(
     else:
         assert result is None
         assert stored.deck_screenshot_url == existing_url
+
+
+@pytest.mark.parametrize(
+    "current_round, existing_url, new_caption, captured",
+    [
+        (None, None, None, False),
+        (1, None, "list:", True),
+        (2, "https://cdn.test/old.png", "deck and write up", True),
+    ],
+    ids=["during-draft-ignored", "first-image-after-draft", "later-post-replaces"],
+)
+def test_practice_pod_opens_deck_slot_after_draft(session, current_round, existing_url, new_caption, captured):
+    player = _seed_player(session, discord_id="903", username="alc", display_name="Alc")
+    event = PodDraftEvent(
+        event_date=date(2026, 12, 13), event_time=datetime(2026, 12, 13, 8, tzinfo=PACIFIC),
+        set_code="FRA", name="FRA Dec 13 ALC Practice", draftmancer_session="alc-sess",
+        discord_thread_id="alc-thread", socket_status="connected", current_round=current_round,
+    )
+    session.add(event)
+    session.flush()
+    session.add(PodDraftParticipant(
+        event_id=event.id, player_id=player.id, display_name="Alc", deck_screenshot_url=existing_url,
+    ))
+    session.flush()
+
+    result = capture_deck_screenshot(session, "alc-thread", "903", "https://cdn.test/new.png", new_caption)
+
+    stored = session.execute(
+        select(PodDraftParticipant).where(PodDraftParticipant.event_id == event.id)
+    ).scalar_one()
+    expected_url = "https://cdn.test/new.png" if captured else existing_url
+    assert (result == event.id) is captured
+    assert stored.deck_screenshot_url == expected_url
 
 
 @pytest.mark.parametrize(
