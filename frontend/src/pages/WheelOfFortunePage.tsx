@@ -67,6 +67,7 @@ import {
   PIXEL_TOOLTIP,
   WAITING_PIXEL_BUTTON,
 } from "../components/draftGames/pixelStyles";
+import { WHEEL_OF_FORTUNE_TITLE } from "../data/pageTitles";
 
 const WHEEL_PATH = "/wheel-of-fortune";
 const SKELETON_CARDS = 14;
@@ -135,7 +136,7 @@ export function WheelOfFortunePage() {
 
   return (
     <PageShell
-      subtitle="WHEEL OF FORTUNE"
+      {...WHEEL_OF_FORTUNE_TITLE}
       titleHref="/wheel-of-fortune"
       subtitleShort={MINI_GAMES_HEADER}
       phoneTitle={play ? <WheelTitle scale={2} interactive={false} /> : undefined}

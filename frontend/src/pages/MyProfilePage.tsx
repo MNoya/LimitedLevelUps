@@ -8,6 +8,7 @@ import { CtaPill } from "../components/CtaPill";
 import { Footer } from "../components/Footer";
 import { useMyProfilePath } from "../data/hooks";
 import { SITE_LINKS } from "../data/site";
+import { MY_PROFILE_TITLE } from "../data/pageTitles";
 
 export function MyProfilePage() {
   const { user, loading, signIn } = useAuth();
@@ -57,7 +58,7 @@ export function MyProfilePage() {
 function ProfileShell({ children }: { children?: ReactNode }) {
   return (
     <div className="bg-bg text-text min-h-screen flex flex-col page-fade">
-      <AppHeader subtitle="" />
+      <AppHeader {...MY_PROFILE_TITLE} />
       <main className="flex-1 flex flex-col items-center justify-center text-center px-5 gap-6 md:gap-7">
         {children}
       </main>

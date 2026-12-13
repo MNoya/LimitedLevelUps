@@ -18,9 +18,24 @@ import {
   PRO_PLAY_BASE,
 } from "./components/fantasy/fantasyEvents";
 import { preloadGuildLogos } from "./data/guild-art";
-import { startPagePreloadOnIntent } from "./lib/preload-pages";
+import { registerPage, registeredTitleFor, startPagePreloadOnIntent } from "./lib/page-registry";
 import { POD_HEAD_TO_HEAD_PATH } from "./data/podPageMeta";
 import { SET_POLL_PATH } from "./data/setPollMeta";
+import {
+  ABOUT_TITLE,
+  DAILY_SEALED_TITLE,
+  HALL_OF_FAME_TITLE,
+  MY_PROFILE_TITLE,
+  P0P1_TITLE,
+  PLAYER_PROFILE_TITLE,
+  POD_DRAFT_BREAKDOWN_TITLE,
+  SCORING_LAB_TITLE,
+  SET_POLL_TITLE,
+  TROPHY_MAGE_TITLE,
+  WHATS_NEW_PAGE_TITLE,
+  WHEEL_OF_FORTUNE_TITLE,
+  type PageTitle,
+} from "./data/pageTitles";
 
 // Browser routes. The leaderboard is one section of the site, mounted at the
 // lowercase /leaderboard; set codes stay uppercase under it.
@@ -35,31 +50,98 @@ import { SET_POLL_PATH } from "./data/setPollMeta";
 // Archetype scoping happens via the inline picker on the leaderboard page,
 // not as a separate route. Set codes are 2–4 uppercase letters.
 
-const EpisodesPage = lazyPage(() => import("./pages/EpisodesPage"), "EpisodesPage");
-const CommunityPage = lazyPage(() => import("./pages/CommunityPage"), "CommunityPage");
-const PlayerPage = lazyPage(() => import("./pages/PlayerPage"), "PlayerPage");
-const MyProfilePage = lazyPage(() => import("./pages/MyProfilePage"), "MyProfilePage");
-const PodGuidePage = lazyPage(() => import("./pages/PodGuidePage"), "PodGuidePage");
-const PodHeadToHeadListPage = lazyPage(() => import("./pages/PodHeadToHeadListPage"), "PodHeadToHeadListPage");
-const PodHeadToHeadPage = lazyPage(() => import("./pages/PodHeadToHeadPage"), "PodHeadToHeadPage");
-const HallOfFamePage = lazyPage(() => import("./pages/HallOfFamePage"), "HallOfFamePage");
-const HallOfFameSetPage = lazyPage(() => import("./pages/HallOfFameSetPage"), "HallOfFameSetPage");
-const AboutPage = lazyPage(() => import("./pages/AboutPage"), "AboutPage");
-const WhatsNewPage = lazyPage(() => import("./pages/WhatsNewPage"), "WhatsNewPage");
-const ScoringLabPage = lazyPage(() => import("./pages/ScoringLabPage"), "ScoringLabPage");
-const TierListPage = lazyPage(() => import("./pages/TierListPage"), "TierListPage");
-const PodCardDataPage = lazyPage(() => import("./pages/PodCardDataPage"), "PodCardDataPage");
-const P0P1Page = lazyPage(() => import("./pages/P0P1Page"), "P0P1Page");
-const CraftToolPage = lazyPage(() => import("./pages/CraftToolPage"), "CraftToolPage");
-const DailySealedPage = lazyPage(() => import("./pages/DailySealedPage"), "DailySealedPage");
-const SetPollPage = lazyPage(() => import("./pages/SetPollPage"), "SetPollPage");
-const ToolsPage = lazyPage(() => import("./pages/ToolsPage"), "ToolsPage");
-const TrophyMageLabPage = lazyPage(() => import("./pages/TrophyMageLabPage"), "TrophyMageLabPage");
-const WheelOfFortunePage = lazyPage(() => import("./pages/WheelOfFortunePage"), "WheelOfFortunePage");
-const WheelQuickPage = lazyPage(() => import("./pages/WheelQuickPage"), "WheelQuickPage");
-const BannerLab = lazyPage(() => import("./pages/BannerLab"), "BannerLab");
-const PodsRoute = lazyPage(() => import("./pages/PodDraftsPage"), "PodsRoute");
-const PodDraftLogRoute = lazyPage(() => import("./pages/PodPage"), "PodDraftLogRoute");
+const EpisodesPage = lazyPage(() => import("./pages/EpisodesPage"), "EpisodesPage", /^\/episodes(\/|$)/);
+const CommunityPage = lazyPage(() => import("./pages/CommunityPage"), "CommunityPage", /^\/community$/);
+const PlayerPage = lazyPage(
+  () => import("./pages/PlayerPage"),
+  "PlayerPage",
+  /^\/player\/(?!profile$)/,
+  PLAYER_PROFILE_TITLE,
+);
+const MyProfilePage = lazyPage(
+  () => import("./pages/MyProfilePage"),
+  "MyProfilePage",
+  /^\/player\/profile$/,
+  MY_PROFILE_TITLE,
+);
+const PodGuidePage = lazyPage(() => import("./pages/PodGuidePage"), "PodGuidePage", /^\/pods\/guide$/);
+const PodHeadToHeadListPage = lazyPage(
+  () => import("./pages/PodHeadToHeadListPage"),
+  "PodHeadToHeadListPage",
+  new RegExp(`^${POD_HEAD_TO_HEAD_PATH}$`),
+);
+const PodHeadToHeadPage = lazyPage(
+  () => import("./pages/PodHeadToHeadPage"),
+  "PodHeadToHeadPage",
+  new RegExp(`^${POD_HEAD_TO_HEAD_PATH}/`),
+);
+const HallOfFamePage = lazyPage(
+  () => import("./pages/HallOfFamePage"),
+  "HallOfFamePage",
+  new RegExp(`^${HALL_OF_FAME_PATH}$`),
+  HALL_OF_FAME_TITLE,
+);
+const HallOfFameSetPage = lazyPage(
+  () => import("./pages/HallOfFameSetPage"),
+  "HallOfFameSetPage",
+  new RegExp(`^${HALL_OF_FAME_PATH}/`),
+  POD_DRAFT_BREAKDOWN_TITLE,
+);
+const AboutPage = lazyPage(() => import("./pages/AboutPage"), "AboutPage", /^\/(leaderboard\/)?about$/, ABOUT_TITLE);
+const WhatsNewPage = lazyPage(
+  () => import("./pages/WhatsNewPage"),
+  "WhatsNewPage",
+  /^\/whats-new$/,
+  WHATS_NEW_PAGE_TITLE,
+);
+const ScoringLabPage = lazyPage(
+  () => import("./pages/ScoringLabPage"),
+  "ScoringLabPage",
+  /^\/leaderboard\/scoring-lab$/,
+  SCORING_LAB_TITLE,
+);
+const TierListPage = lazyPage(() => import("./pages/TierListPage"), "TierListPage", /^\/tier-list(\/|$)/);
+const PodCardDataPage = lazyPage(
+  () => import("./pages/PodCardDataPage"),
+  "PodCardDataPage",
+  /^\/pods\/[^/]+\/data(\/|$)/,
+);
+const P0P1Page = lazyPage(() => import("./pages/P0P1Page"), "P0P1Page", /^\/p0p1(\/|$)/, P0P1_TITLE);
+const CraftToolPage = lazyPage(() => import("./pages/CraftToolPage"), "CraftToolPage", /^\/tools\/craft(\/|$)/);
+const DailySealedPage = lazyPage(
+  () => import("./pages/DailySealedPage"),
+  "DailySealedPage",
+  /^\/daily-sealed(\/|$)/,
+  DAILY_SEALED_TITLE,
+);
+const SetPollPage = lazyPage(
+  () => import("./pages/SetPollPage"),
+  "SetPollPage",
+  new RegExp(`^${SET_POLL_PATH}$`),
+  SET_POLL_TITLE,
+);
+const ToolsPage = lazyPage(() => import("./pages/ToolsPage"), "ToolsPage", /^\/tools$/);
+const TrophyMageLabPage = lazyPage(
+  () => import("./pages/TrophyMageLabPage"),
+  "TrophyMageLabPage",
+  /^\/(tools\/)?trophy-mage(\/|$)/,
+  TROPHY_MAGE_TITLE,
+);
+const WheelOfFortunePage = lazyPage(
+  () => import("./pages/WheelOfFortunePage"),
+  "WheelOfFortunePage",
+  /^\/wheel-of-fortune(\/(?!quick$)|$)/,
+  WHEEL_OF_FORTUNE_TITLE,
+);
+const WheelQuickPage = lazyPage(
+  () => import("./pages/WheelQuickPage"),
+  "WheelQuickPage",
+  /^\/wheel-of-fortune\/quick$/,
+  WHEEL_OF_FORTUNE_TITLE,
+);
+const BannerLab = lazyPage(() => import("./pages/BannerLab"), "BannerLab", /^\/banner$/);
+const PodsRoute = lazyPage(() => import("./pages/PodDraftsPage"), "PodsRoute", /^\/pods(\/|$)/);
+const PodDraftLogRoute = lazyPage(() => import("./pages/PodPage"), "PodDraftLogRoute", /^\/pods\/[^/]+\/[^/]+/);
 
 export function App() {
   useEffect(() => {
@@ -156,7 +238,13 @@ export const appRoutes = () => (
   </>
 );
 
-function lazyPage<Module, Name extends keyof Module>(load: () => Promise<Module>, name: Name) {
+function lazyPage<Module, Name extends keyof Module>(
+  load: () => Promise<Module>,
+  name: Name,
+  path: RegExp,
+  title?: PageTitle,
+) {
+  registerPage({ path, load, title });
   return lazy(() => load().then((module) => ({ default: module[name] as ComponentType<any> })));
 }
 
@@ -164,12 +252,12 @@ const RouteFallback = () => {
   const { pathname } = useLocation();
   return (
     <div className="bg-bg text-text min-h-screen flex flex-col">
-      <AppHeader subtitle={sectionLabelFor(pathname)} />
+      <AppHeader {...(registeredTitleFor(pathname) ?? { subtitle: sectionLabelFor(pathname) })} />
     </div>
   );
 };
 
-const WrappedPage = lazy(() => import("./pages/WrappedPage").then((module) => ({ default: module.WrappedPage })));
+const WrappedPage = lazyPage(() => import("./pages/WrappedPage"), "WrappedPage", /^\/wrapped(\/|$)/);
 
 const WrappedRoute = () => (
   <Suspense fallback={<div className="fixed inset-0 bg-[#0b0e14]" />}>

@@ -50,6 +50,7 @@ import {
 import { useCardStats, type CardStatsLookup } from "../data/tierList";
 import { cn } from "../lib/utils";
 import type { ArtifactCard } from "../types/leaderboard";
+import { WHEEL_OF_FORTUNE_TITLE } from "../data/pageTitles";
 
 interface Candidate {
   card: number;
@@ -97,7 +98,7 @@ export function WheelQuickPage() {
     code === ALL_SETS_CODE ? "All Sets" : (sets.find((set) => set.code === code)?.name ?? code);
   return (
     <PageShell
-      subtitle="WHEEL OF FORTUNE"
+      {...WHEEL_OF_FORTUNE_TITLE}
       titleHref="/wheel-of-fortune"
       subtitleShort={MINI_GAMES_HEADER}
       phoneTitle={<WheelTitle scale={2} interactive={false} />}

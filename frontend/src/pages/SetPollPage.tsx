@@ -17,6 +17,7 @@ import {
   useSetPollPhase,
   type SetPollPhase,
 } from "../data/setPollDevState";
+import { SET_POLL_TITLE } from "../data/pageTitles";
 
 export function SetPollPage() {
   const { ballot, order, placeAt, clearScore, reset, replace } = useBallot();
@@ -63,7 +64,7 @@ export function SetPollPage() {
   const askSignIn = complete && !user && !!supabase;
 
   return (
-    <PageShell subtitle="SET OF THE YEAR" fillPhone>
+    <PageShell {...SET_POLL_TITLE} fillPhone>
       <Container className="wrapped-story flex min-h-0 flex-1 flex-col py-3 lg:py-8">
         <TierBoard
           ballot={ballot}

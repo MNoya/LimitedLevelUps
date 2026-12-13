@@ -31,6 +31,7 @@ import { slotsForSet, isWideBallot, resolveAllContestChips, resolveFeaturedConte
 import type { Card, SlotDefinition, SlotKey } from "../types/p0p1";
 import { SITE_LINKS } from "../data/site";
 import { NotFoundPage } from "./NotFoundPage";
+import { P0P1_TITLE } from "../data/pageTitles";
 
 export function P0P1Page() {
   const { setCode: routeSetCode } = useParams<{ setCode?: string }>();
@@ -71,9 +72,7 @@ export function P0P1Page() {
   const currentContest = resolveFeaturedContest(p0p1Now(featured?.scoringDate));
   const isCurrentContest = !currentContest || !featured || currentContest.code === featured.code;
   const allContests = resolveAllContestChips(p0p1Now(featured?.scoringDate));
-  const visibleContests = canPreviewPre
-    ? allContests
-    : allContests.filter((c) => c.status !== "pre");
+  const visibleContests = canPreviewPre ? allContests : allContests.filter((c) => c.status !== "pre");
   const contestHref = (code: string) =>
     currentContest && code === currentContest.code ? "/p0p1" : `/p0p1/${code.toLowerCase()}`;
 
@@ -95,10 +94,10 @@ export function P0P1Page() {
   useEffect(() => {
     const el = stripRef.current;
     if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setRosterStuck(entry.intersectionRatio < 1),
-      { threshold: [1], rootMargin: `-${Math.round(heroHeight) + 1}px 0px 0px 0px` },
-    );
+    const observer = new IntersectionObserver(([entry]) => setRosterStuck(entry.intersectionRatio < 1), {
+      threshold: [1],
+      rootMargin: `-${Math.round(heroHeight) + 1}px 0px 0px 0px`,
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, [heroHeight]);
@@ -110,7 +109,10 @@ export function P0P1Page() {
       img.src = c.imageArtCrop;
       return img;
     });
-    return () => preloaded.forEach((img) => { img.src = ""; });
+    return () =>
+      preloaded.forEach((img) => {
+        img.src = "";
+      });
   }, [cards]);
 
   if (!featured) return <NotFoundPage />;
@@ -138,7 +140,7 @@ export function P0P1Page() {
   if (phase === "comingSoon") {
     return (
       <div className="bg-bg text-text min-h-screen flex flex-col page-fade">
-        <AppHeader subtitle="P0 P1 Challenge" subtitleShort="P0 P1" />
+        <AppHeader {...P0P1_TITLE} />
         <P0P1Hero
           featured={featured}
           contests={visibleContests}
@@ -155,7 +157,9 @@ export function P0P1Page() {
           isCurrent={isCurrentContest}
         />
         <main className="flex-1 flex items-center justify-center px-10 py-24">
-          <span className="font-display tracking-[0.12em] text-muted" style={{ fontSize: 48 }}>COMING SOON</span>
+          <span className="font-display tracking-[0.12em] text-muted" style={{ fontSize: 48 }}>
+            COMING SOON
+          </span>
         </main>
       </div>
     );
@@ -204,7 +208,7 @@ export function P0P1Page() {
 
   return (
     <div className="bg-bg text-text min-h-screen flex flex-col page-fade">
-      <AppHeader subtitle="P0 P1 Challenge" subtitleShort="P0 P1" />
+      <AppHeader {...P0P1_TITLE} />
       {featured && (
         <P0P1Hero
           featured={featured}
@@ -278,7 +282,8 @@ export function P0P1Page() {
             <ResultsSkeleton setCode={featured?.code} />
           )
         ) : phase === "postVoting" ? (
-          pickStats && pickStats.length > 0 && (
+          pickStats &&
+          pickStats.length > 0 && (
             <PostVotingStats
               pickStats={pickStats}
               cardsByName={cardsByName}
@@ -444,9 +449,7 @@ function RosterTile({
       </div>
       {!compact && (
         <div className="px-2 pt-2 pb-1.5 shrink-0">
-          <div className="text-subtle text-[13px] tracking-[0.1em] font-display truncate min-w-0 mb-1">
-            {tileLabel}
-          </div>
+          <div className="text-subtle text-[13px] tracking-[0.1em] font-display truncate min-w-0 mb-1">{tileLabel}</div>
           {card ? (
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="text-text text-[14px] truncate min-w-0">{card.name}</span>

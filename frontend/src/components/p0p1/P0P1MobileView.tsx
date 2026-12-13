@@ -28,6 +28,7 @@ import { groupBySlot, findExtremes, classifyYourPick, pickPctLabel } from "../..
 import { SITE_LINKS } from "../../data/site";
 import { p0p1Now } from "../../data/p0p1DevState";
 import type { Card, P0P1PickStat, SlotDefinition, SlotKey } from "../../types/p0p1";
+import { P0P1_TITLE } from "../../data/pageTitles";
 
 type Ballot = ReturnType<typeof useP0P1Ballot>;
 
@@ -83,7 +84,7 @@ export function P0P1MobileSelector({
 
   return (
     <div className="bg-bg text-text min-h-screen flex flex-col page-fade">
-      <AppHeader subtitle="P0 P1 Challenge" subtitleShort="P0 P1" />
+      <AppHeader {...P0P1_TITLE} />
 
       <main className={`flex-1 flex flex-col w-full px-3 pt-3 ${loginBarVisible ? "pb-24" : "pb-4"}`}>
         <MobileIntro
@@ -168,7 +169,8 @@ export function P0P1MobileSelector({
                 />
               ) : null
             ) : phase === "postVoting" ? (
-              pickStats && pickStats.length > 0 && (
+              pickStats &&
+              pickStats.length > 0 && (
                 <>
                   {ballotReady && didNotVote && <MobileDidNotVoteLine />}
                   <PostVotingStats
@@ -228,7 +230,10 @@ export function P0P1MobileSelector({
             <div className="h-2 w-full bg-surface2 animate-pulse mb-3 rounded-full" />
             <div className={`grid ${mobileChipCols} gap-1.5`}>
               {Array.from({ length: contestSlots.length }, (_, i) => (
-                <div key={i} className="aspect-[5/4] landscape:aspect-auto landscape:h-14 bg-surface2 animate-pulse border border-border2" />
+                <div
+                  key={i}
+                  className="aspect-[5/4] landscape:aspect-auto landscape:h-14 bg-surface2 animate-pulse border border-border2"
+                />
               ))}
             </div>
           </>
@@ -237,7 +242,11 @@ export function P0P1MobileSelector({
 
       <SiteFooter />
 
-      <MobileLoginBar show={loginBarVisible} signIn={signIn} text={!isPastDeadline ? "LOG IN TO SUBMIT PICKS" : "LOG IN TO VIEW YOUR PICKS"} />
+      <MobileLoginBar
+        show={loginBarVisible}
+        signIn={signIn}
+        text={!isPastDeadline ? "LOG IN TO SUBMIT PICKS" : "LOG IN TO VIEW YOUR PICKS"}
+      />
 
       <GoToTopButton
         onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
@@ -271,11 +280,8 @@ function MobileChip({
     const { most, least } = findExtremes(slotStats);
     classification = classifyYourPick(yourStat, most, least);
   }
-  const stateColor = classification?.state === "most"
-    ? "text-cyan"
-    : classification?.state === "rogue"
-    ? "text-magenta"
-    : "text-white";
+  const stateColor =
+    classification?.state === "most" ? "text-cyan" : classification?.state === "rogue" ? "text-magenta" : "text-white";
 
   return (
     <button
@@ -298,7 +304,9 @@ function MobileChip({
         </span>
       )}
       {yourStat && classification && (
-        <div className={`absolute bottom-0 left-0 right-0 text-center font-num tabular-nums text-[10px] py-0.5 bg-bg/75 ${stateColor}`}>
+        <div
+          className={`absolute bottom-0 left-0 right-0 text-center font-num tabular-nums text-[10px] py-0.5 bg-bg/75 ${stateColor}`}
+        >
           {pickPctLabel(yourStat.pickPct)}
         </div>
       )}
@@ -366,12 +374,7 @@ function MobileIntro({
     <section className="bg-surface border border-border rounded-xl p-4 mb-3 flex flex-col gap-2.5">
       <div className="flex w-full items-center gap-3">
         {contests && contests.length > 1 && contestHref ? (
-          <P0P1ContestDropdown
-            contests={contests}
-            activeCode={setCode}
-            hrefFor={contestHref}
-            isMobile
-          />
+          <P0P1ContestDropdown contests={contests} activeCode={setCode} hrefFor={contestHref} isMobile />
         ) : (
           <div className="flex items-center gap-1 shrink-0">
             <SetGlyph code={setCode} size={34} />
@@ -391,7 +394,13 @@ function MobileIntro({
           className="flex flex-col items-end gap-1 shrink-0 bg-transparent border-0 p-0 cursor-pointer"
         >
           <div className="flex items-center gap-2">
-            <CountdownStacked deadline={votingDeadline} scoringDate={scoringDate} opensAt={opensAt} phase={phase} isCurrent={isCurrent} />
+            <CountdownStacked
+              deadline={votingDeadline}
+              scoringDate={scoringDate}
+              opensAt={opensAt}
+              phase={phase}
+              isCurrent={isCurrent}
+            />
             <ChevronDown size={22} className={`shrink-0 text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
           </div>
           {isPastDeadline && (
@@ -403,7 +412,12 @@ function MobileIntro({
       </div>
       {open && (
         <p className="text-subtle text-[13.5px] leading-[1.5]">
-          <P0P1IntroText phase={phase} dateRange={dateRange} setName={featured?.name ?? ""} setCode={featured?.code ?? ""} />
+          <P0P1IntroText
+            phase={phase}
+            dateRange={dateRange}
+            setName={featured?.name ?? ""}
+            setCode={featured?.code ?? ""}
+          />
         </p>
       )}
     </section>
@@ -494,7 +508,6 @@ function CountdownStacked({
       </div>
     );
   }
-
 
   if (scoringDate) {
     const scoringDiff = scoringDate.getTime() - now;

@@ -15,6 +15,7 @@ import { useGuideHash, useNoScrollGutter } from "../components/draftGames/wheel/
 import { MINI_GAMES_HEADER, clearSavedDaysOnRequest, gameDayKey, useWheelSets } from "../data/draftGames";
 import { TROPHY_DAILY_ROUNDS, useDailyTrophyRounds, useFreePlayTrophyRounds } from "../data/trophyMage";
 import { cn } from "../lib/utils";
+import { TROPHY_MAGE_TITLE } from "../data/pageTitles";
 
 const REVIEW_PARAM = "review";
 const ROUND_PARAM = "round";
@@ -109,7 +110,7 @@ export function TrophyMageLabPage() {
 
   return (
     <PageShell
-      subtitle="TROPHY MAGE"
+      {...TROPHY_MAGE_TITLE}
       titleHref="/trophy-mage"
       subtitleShort={MINI_GAMES_HEADER}
       phoneTitle={play ? <TrophyTitle scale={2} interactive={false} /> : undefined}

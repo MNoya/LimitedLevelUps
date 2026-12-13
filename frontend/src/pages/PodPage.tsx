@@ -58,6 +58,7 @@ import {
 } from "../data/setChampionship";
 import { TabButton } from "../components/TabButton";
 import type { PodEventParticipantRow, PodEventSummary, PodSeat } from "../types/leaderboard";
+import { POD_DRAFT_BREAKDOWN_TITLE } from "../data/pageTitles";
 
 const TABLE_MAX_WIDE = 720;
 const TABLE_MAX_SHRUNK = 700;
@@ -252,7 +253,7 @@ export function PodPage({
       nextAriaLabel="Next pod"
     />
   ) : (
-    <AppHeader subtitle="POD DRAFT BREAKDOWN" />
+    <AppHeader {...POD_DRAFT_BREAKDOWN_TITLE} />
   );
 
   useEffect(() => {

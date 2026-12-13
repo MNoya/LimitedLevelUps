@@ -31,6 +31,7 @@ import {
 import { isCubeCode, playerPath } from "../data/utils";
 import { useIsMobile, useSetVisibleCap } from "../lib/use-is-mobile";
 import type { SetSummary } from "../types/leaderboard";
+import { SCORING_LAB_TITLE } from "../data/pageTitles";
 
 export const ScoringLabPage = () => {
   const isMobile = useIsMobile();
@@ -72,7 +73,7 @@ export const ScoringLabPage = () => {
 
   return (
     <div className="bg-bg text-text min-h-screen flex flex-col page-fade">
-      <AppHeader subtitle="SCORING LAB" />
+      <AppHeader {...SCORING_LAB_TITLE} />
       <div className="px-5 md:px-6 xl:px-10 py-5 border-b border-border bg-surface flex flex-col gap-4">
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
           <h1 className="font-display text-[18px] md:text-[22px] text-text tracking-[0.18em]">

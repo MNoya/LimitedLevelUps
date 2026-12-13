@@ -49,13 +49,52 @@ import { ArenaRankIcon } from "../components/ArenaRankIcon";
 import { GoToTopButton } from "../components/GoToTopButton";
 import { Tooltip } from "../components/Tooltip";
 
-import { useAvailableFormats, useColorChips, useCubeSeasons, useDraftEvents, useLeaderboard, useLifetimeDraftEvents, useLifetimeStats, usePlayerIdentity, usePlayerLifetimeProfile, usePlayerProfile, usePlayerSlugByDiscordId, usePodEvents, usePodSetCodes, useSets } from "../data/hooks";
+import {
+  useAvailableFormats,
+  useColorChips,
+  useCubeSeasons,
+  useDraftEvents,
+  useLeaderboard,
+  useLifetimeDraftEvents,
+  useLifetimeStats,
+  usePlayerIdentity,
+  usePlayerLifetimeProfile,
+  usePlayerProfile,
+  usePlayerSlugByDiscordId,
+  usePodEvents,
+  usePodSetCodes,
+  useSets,
+} from "../data/hooks";
 import { withMtgoSets } from "../data/mtgoSets";
-import { CUBE_VARIANTS, cubeBoardCode, cubeBoardForRoute, cubeForBoard, setsWithCubeBoards } from "../data/cubeVariants";
+import {
+  CUBE_VARIANTS,
+  cubeBoardCode,
+  cubeBoardForRoute,
+  cubeForBoard,
+  setsWithCubeBoards,
+} from "../data/cubeVariants";
 import { podBoardCode, podBoardWindowFor, withCustomPodBoards } from "../data/podFormats";
 import { AXIS_ALL, MIN_BOARD_SEASONS, POD_SEASON_PARAM, seasonsPlayed } from "../data/podSeasons";
 import { aggregate as scoreAggregate, computeScore, type ScoringStatRow } from "../data/scoring";
-import { canonicalSetCode, colorsOf, CUBE_BASE, eventDate, eventDisplayLabel, fmtShortDate, formatTag, isCubeCode, isFlashbackEvent, isRealSeasonSet, isSoup, lastUpdated, lcqCashPrize, leaderboardPath, playerPath, prettyFormat, winPct } from "../data/utils";
+import {
+  canonicalSetCode,
+  colorsOf,
+  CUBE_BASE,
+  eventDate,
+  eventDisplayLabel,
+  fmtShortDate,
+  formatTag,
+  isCubeCode,
+  isFlashbackEvent,
+  isRealSeasonSet,
+  isSoup,
+  lastUpdated,
+  lcqCashPrize,
+  leaderboardPath,
+  playerPath,
+  prettyFormat,
+  winPct,
+} from "../data/utils";
 import { ACTIVE_SET_CODE } from "../data/constants";
 import {
   colorsDisplayName,
@@ -90,6 +129,7 @@ import type {
   SetPlayed,
   SetSummary,
 } from "../types/leaderboard";
+import { PLAYER_PROFILE_TITLE } from "../data/pageTitles";
 
 // ─── Page entry ────────────────────────────────────────────────────────────
 
@@ -107,11 +147,17 @@ export function PlayerPage() {
   const liveSetCode = sets?.find((s) => s.isActive)?.code;
   // Bare /player/<slug> is the set-agnostic lifetime view; a set in the path scopes to that set.
   const lifetime = !params.setCode;
-  const routeSet = (params.setCode ? canonicalSetCode(params.setCode, sets) : undefined) ?? liveSetCode ?? ACTIVE_SET_CODE;
+  const routeSet =
+    (params.setCode ? canonicalSetCode(params.setCode, sets) : undefined) ?? liveSetCode ?? ACTIVE_SET_CODE;
   const setCode = cubeBoardForRoute(routeSet, cubeSeasons) ?? routeSet;
   const awaitingCubeBoard = setCode === CUBE_BASE && !cubeSeasons;
   const perSetEnabled = !lifetime && !awaitingCubeBoard;
-  const { data: profile, isLoading: isLoadingProfile, isFetching, error } = usePlayerProfile(slug, setCode, perSetEnabled);
+  const {
+    data: profile,
+    isLoading: isLoadingProfile,
+    isFetching,
+    error,
+  } = usePlayerProfile(slug, setCode, perSetEnabled);
   const { data: events, isFetching: isFetchingEvents } = useDraftEvents(slug, setCode, perSetEnabled);
   const isLoading = isLoadingProfile || awaitingCubeBoard;
   const [topSearchParams] = useSearchParams();
@@ -120,13 +166,25 @@ export function PlayerPage() {
   const lifetimeSeason = topSearchParams.get("season") ?? "ALL";
   const seasonWindow = useMemo(() => resolveSeasonWindow(lifetimeSeason, sets), [lifetimeSeason, sets]);
   const lifetimeProfile = usePlayerLifetimeProfile(slug, lifetime);
-  const lifetimeEvents = useLifetimeDraftEvents(slug, lifetime, lifetimeFormat, lifetimeColors, seasonWindow?.start, seasonWindow?.endExclusive);
-  const lifetimeRows = useMemo(
-    () => (lifetimeEvents.data?.pages ?? []).flat(),
-    [lifetimeEvents.data],
+  const lifetimeEvents = useLifetimeDraftEvents(
+    slug,
+    lifetime,
+    lifetimeFormat,
+    lifetimeColors,
+    seasonWindow?.start,
+    seasonWindow?.endExclusive,
   );
-  const needAggregate = lifetime && (lifetimeFormat !== "ALL" || lifetimeColors !== "ALL") && !!lifetimeEvents.hasNextPage;
-  const lifetimeFilteredStats = useLifetimeStats(slug, needAggregate, lifetimeFormat, lifetimeColors, seasonWindow?.start, seasonWindow?.endExclusive);
+  const lifetimeRows = useMemo(() => (lifetimeEvents.data?.pages ?? []).flat(), [lifetimeEvents.data]);
+  const needAggregate =
+    lifetime && (lifetimeFormat !== "ALL" || lifetimeColors !== "ALL") && !!lifetimeEvents.hasNextPage;
+  const lifetimeFilteredStats = useLifetimeStats(
+    slug,
+    needAggregate,
+    lifetimeFormat,
+    lifetimeColors,
+    seasonWindow?.start,
+    seasonWindow?.endExclusive,
+  );
   const { data: identity } = usePlayerIdentity(slug, !lifetime && !isLoading && !profile);
   const showLoadingBar = (isFetching || isFetchingEvents) && !isLoading;
   // Sibling navigation needs the leaderboard rows so we know who's adjacent
@@ -148,10 +206,7 @@ export function PlayerPage() {
     if (setCode !== params.setCode) {
       const search = new URLSearchParams(topSearchParams);
       search.delete("season");
-      navigate(
-        { pathname: playerPath(slug, setCode), search: search.toString() },
-        { replace: true },
-      );
+      navigate({ pathname: playerPath(slug, setCode), search: search.toString() }, { replace: true });
     }
   }, [params.setCode, setCode, slug, navigate, topSearchParams, setListsLoaded, unknownSet]);
 
@@ -232,11 +287,7 @@ export function PlayerPage() {
   if (error) {
     return (
       <div className="bg-bg text-text min-h-screen page-fade">
-        {isMobile ? (
-          <MobilePlayerHeader sibling={sibling} qs={perSetQs()} />
-        ) : (
-          <AppHeader subtitle="PLAYER PROFILE" />
-        )}
+        {isMobile ? <MobilePlayerHeader sibling={sibling} qs={perSetQs()} /> : <AppHeader {...PLAYER_PROFILE_TITLE} />}
         <ErrorState error={error as Error} compact={isMobile} />
       </div>
     );
@@ -245,11 +296,7 @@ export function PlayerPage() {
   if (isLoading) {
     return (
       <div className="bg-bg text-text min-h-screen page-fade">
-        {isMobile ? (
-          <MobilePlayerHeader sibling={sibling} qs={perSetQs()} />
-        ) : (
-          <AppHeader subtitle="PLAYER PROFILE" />
-        )}
+        {isMobile ? <MobilePlayerHeader sibling={sibling} qs={perSetQs()} /> : <AppHeader {...PLAYER_PROFILE_TITLE} />}
         {isMobile ? <MobileSkeleton setCode={setCode} /> : <DesktopSkeleton />}
       </div>
     );
@@ -285,7 +332,10 @@ export function PlayerPage() {
 
 const LIFETIME_ALL_SEASONS = "ALL";
 
-function resolveSeasonWindow(seasonCode: string, sets: SetSummary[] | undefined): { start: string; endExclusive: string } | null {
+function resolveSeasonWindow(
+  seasonCode: string,
+  sets: SetSummary[] | undefined,
+): { start: string; endExclusive: string } | null {
   if (seasonCode === LIFETIME_ALL_SEASONS) return null;
   const set = sets?.find((s) => s.code === seasonCode);
   if (!set || !set.startDate || !set.endDate) return null;
@@ -296,7 +346,10 @@ function resolveSeasonWindow(seasonCode: string, sets: SetSummary[] | undefined)
 
 function seasonOptions(sets: SetSummary[] | undefined): FilterOption[] {
   const real = (sets ?? []).filter(isRealSeasonSet).sort((a, b) => b.startDate.localeCompare(a.startDate));
-  return [{ value: LIFETIME_ALL_SEASONS, label: "ALL SEASONS" }, ...real.map((s) => ({ value: s.code, label: `${s.code} SEASON` }))];
+  return [
+    { value: LIFETIME_ALL_SEASONS, label: "ALL SEASONS" },
+    ...real.map((s) => ({ value: s.code, label: `${s.code} SEASON` })),
+  ];
 }
 
 const renderSeasonOption = (opt: FilterOption) => {
@@ -343,12 +396,15 @@ function LifetimePlayer({
   const colorsFilter = searchParams.get("colors") ?? "ALL";
   const seasonFilter = searchParams.get("season") ?? "ALL";
   const setParam = (key: "format" | "colors" | "season", v: string) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (v === "ALL") next.delete(key);
-      else next.set(key, v);
-      return next;
-    }, { replace: true });
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (v === "ALL") next.delete(key);
+        else next.set(key, v);
+        return next;
+      },
+      { replace: true },
+    );
   };
   const seasonOpts = useMemo(() => seasonOptions(sets), [sets]);
   const colorOptions = useMemo<FilterOption[]>(
@@ -363,7 +419,7 @@ function LifetimePlayer({
   if (error) {
     return (
       <div className="bg-bg text-text min-h-screen page-fade">
-        {isMobile ? <LifetimeMobileHeader backTo={leaderboardTo} /> : <AppHeader subtitle="PLAYER PROFILE" />}
+        {isMobile ? <LifetimeMobileHeader backTo={leaderboardTo} /> : <AppHeader {...PLAYER_PROFILE_TITLE} />}
         <ErrorState error={error} compact={isMobile} />
       </div>
     );
@@ -371,9 +427,13 @@ function LifetimePlayer({
   if (isLoading || !profile) {
     return (
       <div className="bg-bg text-text min-h-screen page-fade">
-        {isMobile ? <LifetimeMobileHeader backTo={leaderboardTo} /> : <AppHeader subtitle="PLAYER PROFILE" />}
+        {isMobile ? <LifetimeMobileHeader backTo={leaderboardTo} /> : <AppHeader {...PLAYER_PROFILE_TITLE} />}
         {isLoading ? (
-          isMobile ? <LifetimeMobileSkeleton /> : <LifetimeSkeleton />
+          isMobile ? (
+            <LifetimeMobileSkeleton />
+          ) : (
+            <LifetimeSkeleton />
+          )
         ) : (
           <div className="p-20 text-center text-muted font-display tracking-[0.2em]">PLAYER NOT FOUND</div>
         )}
@@ -388,7 +448,13 @@ function LifetimePlayer({
   const base = seasonFilter !== "ALL" ? (seasonRow ?? { trophies: 0, events: 0, wins: 0, losses: 0 }) : profile;
   const filteredStrip = filteredStats ?? statsFromEvents(events);
   const stats: StatStripStats = filtersActive
-    ? { trophies: filteredStrip.trophies, events: filteredStrip.events, wins: filteredStrip.wins, losses: filteredStrip.losses, score: 0 }
+    ? {
+        trophies: filteredStrip.trophies,
+        events: filteredStrip.events,
+        wins: filteredStrip.wins,
+        losses: filteredStrip.losses,
+        score: 0,
+      }
     : { trophies: base.trophies, events: base.events, wins: base.wins, losses: base.losses, score: 0 };
   const wp = winPct(stats.wins, stats.losses);
   const trophiesLabel = profile.selfReportedEvents.some((e) => e.isTrophy) ? "17L TROPHIES" : "TROPHIES";
@@ -434,11 +500,29 @@ function LifetimePlayer({
           </div>
         </section>
         <div className="flex items-stretch border-b border-border bg-surface h-11">
-          <LeftPaneTab active={mobileTab === "sets"} onClick={() => setMobileTab("sets")} className="flex-1 justify-center">SET HISTORY</LeftPaneTab>
-          <LeftPaneTab active={mobileTab === "events"} onClick={() => setMobileTab("events")} className="flex-1 justify-center">EVENT LOG</LeftPaneTab>
+          <LeftPaneTab
+            active={mobileTab === "sets"}
+            onClick={() => setMobileTab("sets")}
+            className="flex-1 justify-center"
+          >
+            SET HISTORY
+          </LeftPaneTab>
+          <LeftPaneTab
+            active={mobileTab === "events"}
+            onClick={() => setMobileTab("events")}
+            className="flex-1 justify-center"
+          >
+            EVENT LOG
+          </LeftPaneTab>
         </div>
         {mobileTab === "sets" ? (
-          <LifetimeSetsPanel setsPlayed={setsPlayed} recencyEvents={recencyEvents} sets={sets} slug={profile.slug} isMobile />
+          <LifetimeSetsPanel
+            setsPlayed={setsPlayed}
+            recencyEvents={recencyEvents}
+            sets={sets}
+            slug={profile.slug}
+            isMobile
+          />
         ) : (
           <LifetimeEventLog
             events={events}
@@ -465,7 +549,7 @@ function LifetimePlayer({
 
   return (
     <div className="bg-bg text-text min-h-screen page-fade">
-      <AppHeader subtitle="PLAYER PROFILE" />
+      <AppHeader {...PLAYER_PROFILE_TITLE} />
       <section
         className="px-[clamp(16px,2.2vw,32px)] pt-5 pb-7 border-b border-border"
         style={{ background: "linear-gradient(180deg, #14181f 0%, #0a0c10 100%)" }}
@@ -492,13 +576,16 @@ function LifetimePlayer({
           </div>
           <div className="ml-auto flex items-stretch gap-4 min-w-0">
             <ManualTrophiesBlock trophies={profile.selfReportedEvents} />
-            {stats.events > 0 && (
-              <StatStrip stats={stats} wp={wp} showPoints={false} trophiesLabel={trophiesLabel} />
-            )}
+            {stats.events > 0 && <StatStrip stats={stats} wp={wp} showPoints={false} trophiesLabel={trophiesLabel} />}
           </div>
         </div>
       </section>
-      <div className="grid" style={{ gridTemplateColumns: setsPlayed.length > 0 ? "clamp(360px, 32vw, 460px) minmax(0, 1fr)" : "minmax(0, 1fr)" }}>
+      <div
+        className="grid"
+        style={{
+          gridTemplateColumns: setsPlayed.length > 0 ? "clamp(360px, 32vw, 460px) minmax(0, 1fr)" : "minmax(0, 1fr)",
+        }}
+      >
         {setsPlayed.length > 0 && (
           <LifetimeSetsPanel setsPlayed={setsPlayed} recencyEvents={recencyEvents} sets={sets} slug={profile.slug} />
         )}
@@ -617,12 +704,42 @@ function LifetimeSetsPanel({
   const grid = "minmax(0,1fr) 64px 52px 45px";
 
   return (
-    <section className={cn(isMobile ? "pt-0 pb-5 px-[18px] border-b border-border" : "pb-6 px-5 border-r border-border")}>
-      <div className="grid items-center h-[42px] gap-x-2 px-5 -mx-5 border-b border-border2" style={{ gridTemplateColumns: grid }}>
-        <SetSortHeader label="SET NAME" active={sortKey === "set"} dir={dir} onClick={() => onSort("set")} align="left" primary />
-        <SetSortHeader label="TROPHIES" active={sortKey === "trophies"} dir={dir} onClick={() => onSort("trophies")} align="right" />
-        <SetSortHeader label="EVENTS" active={sortKey === "events"} dir={dir} onClick={() => onSort("events")} align="right" />
-        <SetSortHeader label="WIN %" active={sortKey === "winrate"} dir={dir} onClick={() => onSort("winrate")} align="right" />
+    <section
+      className={cn(isMobile ? "pt-0 pb-5 px-[18px] border-b border-border" : "pb-6 px-5 border-r border-border")}
+    >
+      <div
+        className="grid items-center h-[42px] gap-x-2 px-5 -mx-5 border-b border-border2"
+        style={{ gridTemplateColumns: grid }}
+      >
+        <SetSortHeader
+          label="SET NAME"
+          active={sortKey === "set"}
+          dir={dir}
+          onClick={() => onSort("set")}
+          align="left"
+          primary
+        />
+        <SetSortHeader
+          label="TROPHIES"
+          active={sortKey === "trophies"}
+          dir={dir}
+          onClick={() => onSort("trophies")}
+          align="right"
+        />
+        <SetSortHeader
+          label="EVENTS"
+          active={sortKey === "events"}
+          dir={dir}
+          onClick={() => onSort("events")}
+          align="right"
+        />
+        <SetSortHeader
+          label="WIN %"
+          active={sortKey === "winrate"}
+          dir={dir}
+          onClick={() => onSort("winrate")}
+          align="right"
+        />
       </div>
       <div className="flex flex-col">
         {sorted.map((sp) => (
@@ -638,11 +755,22 @@ function LifetimeSetsPanel({
                 <span className="font-display text-[18px] leading-none tracking-[0.04em] shrink-0">
                   {setFor(sp.setCode)?.shortCode ?? sp.setCode}
                 </span>
-                <FitText text={shortSetName(nameFor(sp.setCode))} className="font-display text-muted tracking-[0.03em]" max={12} min={9} />
+                <FitText
+                  text={shortSetName(nameFor(sp.setCode))}
+                  className="font-display text-muted tracking-[0.03em]"
+                  max={12}
+                  min={9}
+                />
               </span>
             </span>
             {sp.trophies > 0 ? (
-              <TrophyCount count={sp.trophies} size="md" display fixedDigits={2} className="text-subtle justify-self-end" />
+              <TrophyCount
+                count={sp.trophies}
+                size="md"
+                display
+                fixedDigits={2}
+                className="text-subtle justify-self-end"
+              />
             ) : (
               <span className="font-display text-[17px] text-dim leading-none justify-self-end">—</span>
             )}
@@ -811,7 +939,9 @@ function LifetimeEventLog({
   );
   const empty = events.length === 0 && (
     <div className="p-6 text-center text-muted font-display tracking-[0.2em] col-span-full">
-      {formatFilter === "ALL" && colorsFilter === "ALL" && seasonFilter === "ALL" ? "NO EVENTS RECORDED" : "NO EVENTS MATCH FILTER"}
+      {formatFilter === "ALL" && colorsFilter === "ALL" && seasonFilter === "ALL"
+        ? "NO EVENTS RECORDED"
+        : "NO EVENTS MATCH FILTER"}
     </div>
   );
 
@@ -822,11 +952,15 @@ function LifetimeEventLog({
           <div className="flex items-baseline gap-2.5">
             <SectionLabel size={14}>EVENT LOG</SectionLabel>
             {events.length > 0 && (
-              <span className="font-display text-[13px] tracking-[0.14em] text-subtle whitespace-nowrap">{countLabel}</span>
+              <span className="font-display text-[13px] tracking-[0.14em] text-subtle whitespace-nowrap">
+                {countLabel}
+              </span>
             )}
           </div>
           {updated && (
-            <span className="font-display text-[13px] tracking-[0.14em] text-muted shrink-0 whitespace-nowrap">UPDATED {updated}</span>
+            <span className="font-display text-[13px] tracking-[0.14em] text-muted shrink-0 whitespace-nowrap">
+              UPDATED {updated}
+            </span>
           )}
         </div>
         <div className="mb-2 grid grid-cols-3 gap-2">
@@ -864,7 +998,14 @@ function LifetimeEventLog({
         </div>
         <div className="flex flex-col border-t border-border2 -mx-[18px] px-[18px]">
           {events.map((e) => (
-            <EventLogRow key={e.eventId} event={e} variant="mobile" playerDisplayName={playerDisplayName} setColumn setHref={playerPath(slug, e.setCode)} />
+            <EventLogRow
+              key={e.eventId}
+              event={e}
+              variant="mobile"
+              playerDisplayName={playerDisplayName}
+              setColumn
+              setHref={playerPath(slug, e.setCode)}
+            />
           ))}
         </div>
         {empty}
@@ -879,12 +1020,16 @@ function LifetimeEventLog({
         <div className="flex items-baseline gap-2.5 shrink-0">
           <SectionLabel size={14}>EVENT LOG</SectionLabel>
           {events.length > 0 && (
-            <span className="font-display text-[13px] tracking-[0.14em] text-subtle whitespace-nowrap">{countLabel}</span>
+            <span className="font-display text-[13px] tracking-[0.14em] text-subtle whitespace-nowrap">
+              {countLabel}
+            </span>
           )}
         </div>
         <div className="flex items-center gap-2 min-w-0">
           {updated && (
-            <span className="font-display text-[13px] tracking-[0.14em] text-muted shrink-0 whitespace-nowrap mr-1">UPDATED {updated}</span>
+            <span className="font-display text-[13px] tracking-[0.14em] text-muted shrink-0 whitespace-nowrap mr-1">
+              UPDATED {updated}
+            </span>
           )}
           <FilterDropdown
             value={seasonFilter}
@@ -924,7 +1069,15 @@ function LifetimeEventLog({
         style={{ gridTemplateColumns: "40px 22px 70px max-content 1fr 24px auto" }}
       >
         {events.map((e) => (
-          <EventLogRow key={e.eventId} event={e} variant="desktop" playerDisplayName={playerDisplayName} setColumn setHref={playerPath(slug, e.setCode)} compact={compact} />
+          <EventLogRow
+            key={e.eventId}
+            event={e}
+            variant="desktop"
+            playerDisplayName={playerDisplayName}
+            setColumn
+            setHref={playerPath(slug, e.setCode)}
+            compact={compact}
+          />
         ))}
         {empty}
         {loadMore}
@@ -944,33 +1097,24 @@ function TopLoadingBar() {
   );
 }
 
-function useUrlFilters(): [
-  string,
-  (v: string) => void,
-  string,
-  (v: string) => void,
-  string,
-] {
+function useUrlFilters(): [string, (v: string) => void, string, (v: string) => void, string] {
   const [searchParams, setSearchParams] = useSearchParams();
   const formatFilter = searchParams.get("format") ?? "ALL";
   const colorsFilter = searchParams.get("colors") ?? "ALL";
   const update = (key: "format" | "colors", value: string) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (value === "ALL") next.delete(key);
-      else next.set(key, value);
-      return next;
-    }, { replace: true });
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === "ALL") next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace: true },
+    );
   };
   const navParams = new URLSearchParams(searchParams);
   navParams.delete("season");
-  return [
-    formatFilter,
-    (v) => update("format", v),
-    colorsFilter,
-    (v) => update("colors", v),
-    navParams.toString(),
-  ];
+  return [formatFilter, (v) => update("format", v), colorsFilter, (v) => update("colors", v), navParams.toString()];
 }
 
 function useSharedDeck(selfReportedEvents: SelfReportedEvent[]) {
@@ -997,15 +1141,8 @@ function useSharedDeck(selfReportedEvents: SelfReportedEvent[]) {
   return { shotTrophy, trophyHref, selectTrophy, closeTrophy };
 }
 
-function MobilePlayerHeader({
-  sibling,
-  qs = "",
-}: {
-  sibling: SiblingNav;
-  qs?: string;
-}) {
-  const toFor = (s: string | null) =>
-    s ? { pathname: playerPath(s, sibling.setCode), search: qs } : null;
+function MobilePlayerHeader({ sibling, qs = "" }: { sibling: SiblingNav; qs?: string }) {
+  const toFor = (s: string | null) => (s ? { pathname: playerPath(s, sibling.setCode), search: qs } : null);
   return (
     <MobilePageHeader
       backTo={boardTo(sibling.setCode, qs)}
@@ -1048,11 +1185,7 @@ function NoSetData({
   );
   return (
     <div className="bg-bg text-text min-h-screen page-fade">
-      {isMobile ? (
-        <MobilePlayerHeader sibling={sibling} qs={qs} />
-      ) : (
-        <AppHeader subtitle="PLAYER PROFILE" />
-      )}
+      {isMobile ? <MobilePlayerHeader sibling={sibling} qs={qs} /> : <AppHeader {...PLAYER_PROFILE_TITLE} />}
       <section
         className={cn("border-b border-border", isMobile ? "px-[18px] pt-4 pb-8" : "px-8 pt-5 pb-7")}
         style={{ background: "linear-gradient(180deg, #14181f 0%, #0a0c10 100%)" }}
@@ -1085,9 +1218,7 @@ function NoSetData({
           </>
         ) : (
           <div className="flex items-end gap-7">
-            {identity && (
-              <AAvatar displayName={identity.displayName} avatarUrl={identity.avatarUrl} size={120} green />
-            )}
+            {identity && <AAvatar displayName={identity.displayName} avatarUrl={identity.avatarUrl} size={120} green />}
             <div className="shrink-0">
               {identity && (
                 <h1
@@ -1105,9 +1236,7 @@ function NoSetData({
           </div>
         )}
       </section>
-      <div className="p-20 text-center text-muted font-display tracking-[0.2em]">
-        NO {setCode} EVENTS RECORDED
-      </div>
+      <div className="p-20 text-center text-muted font-display tracking-[0.2em]">NO {setCode} EVENTS RECORDED</div>
     </div>
   );
 }
@@ -1297,7 +1426,9 @@ function LifetimeSkeleton() {
         className="px-[clamp(16px,2.2vw,32px)] pt-5 pb-7 border-b border-border"
         style={{ background: "linear-gradient(180deg, #14181f 0%, #0a0c10 100%)" }}
       >
-        <div className="h-5 mb-4 flex items-center"><SkeletonBox className="w-[165px] h-3" /></div>
+        <div className="h-5 mb-4 flex items-center">
+          <SkeletonBox className="w-[165px] h-3" />
+        </div>
         <div className="flex items-end gap-7">
           <SkeletonIdentity ranked={false} />
           <SkeletonStatStrip tileWidths={[96, 96, 125, 96]} className="ml-auto" />
@@ -1305,10 +1436,19 @@ function LifetimeSkeleton() {
       </section>
       <div className="grid" style={{ gridTemplateColumns: "clamp(360px, 32vw, 460px) minmax(0, 1fr)" }}>
         <section className="pb-6 px-5 border-r border-border">
-          <div className="h-[42px] flex items-center px-5 -mx-5 border-b border-border2"><SkeletonBox className="w-20 h-3" /></div>
+          <div className="h-[42px] flex items-center px-5 -mx-5 border-b border-border2">
+            <SkeletonBox className="w-20 h-3" />
+          </div>
           {Array.from({ length: 13 }).map((_, i) => (
-            <div key={i} className="grid items-center gap-x-2 min-h-[44px] px-2 -mx-2 border-b border-border" style={{ gridTemplateColumns: "minmax(0,1fr) 64px 52px 45px" }}>
-              <span className="flex items-center gap-2"><SkeletonBox className="w-[22px] h-[22px] rounded-full" /><SkeletonBox className="w-28 h-3" /></span>
+            <div
+              key={i}
+              className="grid items-center gap-x-2 min-h-[44px] px-2 -mx-2 border-b border-border"
+              style={{ gridTemplateColumns: "minmax(0,1fr) 64px 52px 45px" }}
+            >
+              <span className="flex items-center gap-2">
+                <SkeletonBox className="w-[22px] h-[22px] rounded-full" />
+                <SkeletonBox className="w-28 h-3" />
+              </span>
               <SkeletonBox className="w-8 h-3 justify-self-end" />
               <SkeletonBox className="w-6 h-3 justify-self-end" />
               <SkeletonBox className="w-9 h-3 justify-self-end" />
@@ -1318,10 +1458,17 @@ function LifetimeSkeleton() {
         <section className="pb-6 px-5 min-w-0">
           <div className="h-[42px] flex items-center justify-between px-5 -mx-5 border-b border-border2">
             <SkeletonBox className="w-40 h-3" />
-            <div className="flex gap-2"><SkeletonBox className="w-36 h-8" /><SkeletonBox className="w-36 h-8" /></div>
+            <div className="flex gap-2">
+              <SkeletonBox className="w-36 h-8" />
+              <SkeletonBox className="w-36 h-8" />
+            </div>
           </div>
           {Array.from({ length: 13 }).map((_, i) => (
-            <div key={i} className="grid items-center gap-x-2 min-h-[44px] px-2 -mx-2 border-b border-border" style={{ gridTemplateColumns: "40px 22px 70px max-content 1fr 24px auto" }}>
+            <div
+              key={i}
+              className="grid items-center gap-x-2 min-h-[44px] px-2 -mx-2 border-b border-border"
+              style={{ gridTemplateColumns: "40px 22px 70px max-content 1fr 24px auto" }}
+            >
               <SkeletonBox className="w-[18px] h-[18px] mx-auto" />
               <span />
               <SkeletonBox className="w-12 h-3" />
@@ -1340,31 +1487,50 @@ function LifetimeSkeleton() {
 function LifetimeMobileSkeleton() {
   return (
     <>
-      <section className="px-[18px] pt-5 pb-4 border-b border-border" style={{ background: "linear-gradient(180deg, #14181f 0%, #0a0c10 100%)" }}>
+      <section
+        className="px-[18px] pt-5 pb-4 border-b border-border"
+        style={{ background: "linear-gradient(180deg, #14181f 0%, #0a0c10 100%)" }}
+      >
         <div className="flex items-center">
           <SkeletonAvatar size={84} />
-          <div className="flex-1 min-w-0 ml-3 flex items-center min-h-[84px]"><SkeletonBox className="w-40 h-9" /></div>
+          <div className="flex-1 min-w-0 ml-3 flex items-center min-h-[84px]">
+            <SkeletonBox className="w-40 h-9" />
+          </div>
           <SkeletonBox className="w-[92px] h-[38px] shrink-0" />
         </div>
         <div className="mt-[18px] grid grid-cols-4 gap-[5px]">
-          {[0, 1, 2, 3].map((i) => <SkeletonBox key={i} className="h-12" />)}
+          {[0, 1, 2, 3].map((i) => (
+            <SkeletonBox key={i} className="h-12" />
+          ))}
         </div>
       </section>
       <div className="flex items-stretch border-b border-border bg-surface h-11">
         {[0, 1].map((i) => (
-          <div key={i} className="flex-1 flex items-center justify-center"><SkeletonBox className="w-24 h-3" /></div>
+          <div key={i} className="flex-1 flex items-center justify-center">
+            <SkeletonBox className="w-24 h-3" />
+          </div>
         ))}
       </div>
       <section className="pt-0 pb-5 px-[18px]">
-        <div className="grid items-center h-[42px] gap-x-2 px-5 -mx-5 border-b border-border2" style={{ gridTemplateColumns: "minmax(0,1fr) 64px 52px 45px" }}>
+        <div
+          className="grid items-center h-[42px] gap-x-2 px-5 -mx-5 border-b border-border2"
+          style={{ gridTemplateColumns: "minmax(0,1fr) 64px 52px 45px" }}
+        >
           <SkeletonBox className="w-20 h-3" />
           <SkeletonBox className="w-12 h-3 justify-self-end" />
           <SkeletonBox className="w-10 h-3 justify-self-end" />
           <SkeletonBox className="w-9 h-3 justify-self-end" />
         </div>
         {Array.from({ length: 11 }).map((_, i) => (
-          <div key={i} className="grid items-center gap-x-2 min-h-[44px] px-2 -mx-2 border-b border-border" style={{ gridTemplateColumns: "minmax(0,1fr) 64px 52px 45px" }}>
-            <span className="flex items-center gap-2"><SkeletonBox className="w-[22px] h-[22px] rounded-full" /><SkeletonBox className="w-24 h-3" /></span>
+          <div
+            key={i}
+            className="grid items-center gap-x-2 min-h-[44px] px-2 -mx-2 border-b border-border"
+            style={{ gridTemplateColumns: "minmax(0,1fr) 64px 52px 45px" }}
+          >
+            <span className="flex items-center gap-2">
+              <SkeletonBox className="w-[22px] h-[22px] rounded-full" />
+              <SkeletonBox className="w-24 h-3" />
+            </span>
             <SkeletonBox className="w-7 h-3 justify-self-end" />
             <SkeletonBox className="w-5 h-3 justify-self-end" />
             <SkeletonBox className="w-8 h-3 justify-self-end" />
@@ -1439,8 +1605,7 @@ function Desktop({
   sets: SetSummary[] | undefined;
   setHref: (code: string) => To;
 }) {
-  const [formatFilter, setFormatFilter, colorsFilter, setColorsFilter, qs] =
-    useUrlFilters();
+  const [formatFilter, setFormatFilter, colorsFilter, setColorsFilter, qs] = useUrlFilters();
 
   const { chips: colorChips, otherCombos } = useColorChips(profile.setCode);
   const cube = isCubeCode(profile.setCode);
@@ -1481,16 +1646,16 @@ function Desktop({
       }
       return true;
     },
-    [formatFilter, colorsFilter, otherSet, cube]
+    [formatFilter, colorsFilter, otherSet, cube],
   );
 
   // filtered = real 17lands events, the basis for the scored stat strip. displayRows adds the
   // self-reported trophies as synthetic rows for the log only, so counts/score stay untouched.
-  const filtered = useMemo(
-    () => events.filter((e) => matchesFilters(e.colors, e.format)),
-    [events, matchesFilters]
+  const filtered = useMemo(() => events.filter((e) => matchesFilters(e.colors, e.format)), [events, matchesFilters]);
+  const displayRows = useMemo(
+    () => mergeTrophyRows(filtered, profile, matchesFilters),
+    [filtered, profile, matchesFilters],
   );
-  const displayRows = useMemo(() => mergeTrophyRows(filtered, profile, matchesFilters), [filtered, profile, matchesFilters]);
   const { shotTrophy, trophyHref, selectTrophy, closeTrophy } = useSharedDeck(profile.selfReportedEvents);
 
   const filtersActive = formatFilter !== "ALL" || colorsFilter !== "ALL";
@@ -1508,7 +1673,13 @@ function Desktop({
       scoreAggregate(
         profile.formatBreakdown
           .filter((b) => b.formatLabel !== "Pod")
-          .map((b) => ({ label: b.formatLabel, events: b.events, wins: b.wins, losses: b.losses, trophies: b.trophies })),
+          .map((b) => ({
+            label: b.formatLabel,
+            events: b.events,
+            wins: b.wins,
+            losses: b.losses,
+            trophies: b.trophies,
+          })),
       ).confidence,
     [profile.formatBreakdown],
   );
@@ -1520,12 +1691,34 @@ function Desktop({
     formatFilter !== "ALL" && popoverBreakdown.length > 0 ? popoverBreakdown.map((b) => b.formatLabel) : null;
   const stats: StatStripStats = useMemo(() => {
     if (!filtersActive) {
-      return { trophies: profile.trophies, events: profile.events, wins: profile.wins, losses: profile.losses, score: profile.score };
+      return {
+        trophies: profile.trophies,
+        events: profile.events,
+        wins: profile.wins,
+        losses: profile.losses,
+        score: profile.score,
+      };
     }
     const counts = statsFromEvents(filtered);
     const filteredTrophyCount = displayRows.length - filtered.length;
-    return { trophies: counts.trophies + filteredTrophyCount, events: counts.events, wins: counts.wins, losses: counts.losses, score: pointsTotal };
-  }, [filtersActive, filtered, displayRows, pointsTotal, profile.trophies, profile.events, profile.wins, profile.losses, profile.score]);
+    return {
+      trophies: counts.trophies + filteredTrophyCount,
+      events: counts.events,
+      wins: counts.wins,
+      losses: counts.losses,
+      score: pointsTotal,
+    };
+  }, [
+    filtersActive,
+    filtered,
+    displayRows,
+    pointsTotal,
+    profile.trophies,
+    profile.events,
+    profile.wins,
+    profile.losses,
+    profile.score,
+  ]);
   const wp = winPct(stats.wins, stats.losses);
   const ranked = profile.rank > 0;
   const hasBreakdown = profile.events > 0 || profile.selfReportedEvents.length > 0;
@@ -1535,8 +1728,11 @@ function Desktop({
   const { search } = useLocation();
   const profilePath = playerPath(profile.slug, profile.setCode);
   const tabTo = (tab: typeof leftPane): To => ({ pathname: `${profilePath}/${tab}`, search });
-  const { accounts: trackerAccounts, accountId: trackerAccount, setAccountId: setTrackerAccount } =
-    useTrackerAccounts(trackerMode);
+  const {
+    accounts: trackerAccounts,
+    accountId: trackerAccount,
+    setAccountId: setTrackerAccount,
+  } = useTrackerAccounts(trackerMode);
   const [pointsModalOpen, setPointsModalOpen] = useState(false);
   const pointsBtnRef = useRef<HTMLButtonElement>(null);
   const headerRowRef = useRef<HTMLDivElement>(null);
@@ -1545,7 +1741,7 @@ function Desktop({
 
   return (
     <div className="bg-bg text-text min-h-screen page-fade">
-      <AppHeader subtitle="PLAYER PROFILE" />
+      <AppHeader {...PLAYER_PROFILE_TITLE} />
 
       <section
         className="px-[clamp(16px,2.2vw,32px)] pt-5 pb-7 border-b border-border"
@@ -1604,12 +1800,17 @@ function Desktop({
 
       <div
         className={cn("grid", trackerMode && "grid-cols-1 min-[1128px]:grid-cols-[480px_minmax(0,1fr)]")}
-        style={trackerMode ? undefined : { gridTemplateColumns: hasBreakdown ? "clamp(360px, 32vw, 460px) minmax(0, 1fr)" : "minmax(0, 1fr)" }}
+        style={
+          trackerMode
+            ? undefined
+            : { gridTemplateColumns: hasBreakdown ? "clamp(360px, 32vw, 460px) minmax(0, 1fr)" : "minmax(0, 1fr)" }
+        }
       >
         {trackerMode ? (
           <div className="border-b border-border min-[1128px]:border-b-0 min-[1128px]:border-r">
-            <div className={cn("flex items-center gap-2 border-b border-border bg-surface pl-8 pr-4",
-                               TRACKER_HEADER_H)}>
+            <div
+              className={cn("flex items-center gap-2 border-b border-border bg-surface pl-8 pr-4", TRACKER_HEADER_H)}
+            >
               <LeftPaneTab active={leftPane === "breakdown"} to={tabTo("breakdown")}>
                 BREAKDOWN
               </LeftPaneTab>
@@ -1627,31 +1828,48 @@ function Desktop({
             {leftPane === "collection" ? (
               <Collection slug={profile.slug} setCode={profile.setCode} accountId={trackerAccount} narrow />
             ) : (
-              <BreakdownPanel breakdown={profile.formatBreakdown} totalScore={profile.score} events={events} selfReported={profile.selfReportedEvents} showPoints={ranked} lockedFormats={lockedFormats} bordered={false} />
+              <BreakdownPanel
+                breakdown={profile.formatBreakdown}
+                totalScore={profile.score}
+                events={events}
+                selfReported={profile.selfReportedEvents}
+                showPoints={ranked}
+                lockedFormats={lockedFormats}
+                bordered={false}
+              />
             )}
           </div>
-        ) : hasBreakdown && (
-          <BreakdownPanel breakdown={profile.formatBreakdown} totalScore={profile.score} events={events} selfReported={profile.selfReportedEvents} showPoints={ranked} lockedFormats={lockedFormats} />
+        ) : (
+          hasBreakdown && (
+            <BreakdownPanel
+              breakdown={profile.formatBreakdown}
+              totalScore={profile.score}
+              events={events}
+              selfReported={profile.selfReportedEvents}
+              showPoints={ranked}
+              lockedFormats={lockedFormats}
+            />
+          )
         )}
         {trackerMode ? (
           <DraftLog slug={profile.slug} setCode={profile.setCode} accountId={trackerAccount} />
         ) : (
-        <DraftLogDesktop
-          events={events}
-          filtered={filtered}
-          rows={displayRows}
-          summary={eventLogSummaryParts(events.length, profile.selfReportedEvents, displayRows.length, filtersActive)}
-          trophyHref={trophyHref}
-          formatFilter={formatFilter}
-          setFormatFilter={setFormatFilter}
-          colorsFilter={colorsFilter}
-          setColorsFilter={setColorsFilter}
-          colorOptions={colorOptions}
-          formatOptions={formatOptions}
-          setEndDate={sets?.find((s) => s.code === profile.setCode)?.endDate ?? null}
-          playerDisplayName={profile.displayName}
-          updated={profile.lastCalculatedAt ? lastUpdated(profile.lastCalculatedAt) : null}
-        />
+          <DraftLogDesktop
+            events={events}
+            filtered={filtered}
+            rows={displayRows}
+            summary={eventLogSummaryParts(events.length, profile.selfReportedEvents, displayRows.length, filtersActive)}
+            trophyHref={trophyHref}
+            formatFilter={formatFilter}
+            setFormatFilter={setFormatFilter}
+            colorsFilter={colorsFilter}
+            setColorsFilter={setColorsFilter}
+            colorOptions={colorOptions}
+            formatOptions={formatOptions}
+            setEndDate={sets?.find((s) => s.code === profile.setCode)?.endDate ?? null}
+            playerDisplayName={profile.displayName}
+            updated={profile.lastCalculatedAt ? lastUpdated(profile.lastCalculatedAt) : null}
+          />
         )}
       </div>
 
@@ -1678,8 +1896,16 @@ function Desktop({
 }
 
 function ProfileSeasonSelector({
-  setCode, hrefFor, variant, className,
-}: { setCode: string; hrefFor: (code: string) => To; variant: "hero" | "mobile"; className?: string }) {
+  setCode,
+  hrefFor,
+  variant,
+  className,
+}: {
+  setCode: string;
+  hrefFor: (code: string) => To;
+  variant: "hero" | "mobile";
+  className?: string;
+}) {
   const { data: cubeSeasons } = useCubeSeasons();
   const { data: sets } = useSets();
   const podWindow = podBoardWindowFor(setCode);
@@ -1703,11 +1929,14 @@ function ProfileSeasonSelector({
     label: "ALL SEASONS",
     icon: <CalendarRange size={20} className="text-white shrink-0" />,
   };
-  const options = [allSeasons, ...boardSeasons.map(({ season }): BoardWindowOption => ({
-    value: podBoardCode(podWindow.board, season.code),
-    label: `${season.code} SEASON`,
-    glyph: season.code,
-  }))];
+  const options = [
+    allSeasons,
+    ...boardSeasons.map(({ season }): BoardWindowOption => ({
+      value: podBoardCode(podWindow.board, season.code),
+      label: `${season.code} SEASON`,
+      glyph: season.code,
+    })),
+  ];
   return (
     <div className={className}>
       <BoardWindowSelector value={setCode} options={options} hrefFor={hrefFor} variant={variant} />
@@ -1764,17 +1993,35 @@ function useScaleStatsToFit(rowRef: React.RefObject<HTMLElement>, statsRef: Reac
 }
 
 function LeftPaneTab({
-  active, onClick, to, children, className,
-}: { active: boolean; onClick?: () => void; to?: To; children: React.ReactNode; className?: string }) {
+  active,
+  onClick,
+  to,
+  children,
+  className,
+}: {
+  active: boolean;
+  onClick?: () => void;
+  to?: To;
+  children: React.ReactNode;
+  className?: string;
+}) {
   const cls = cn(
     "font-display text-[14px] tracking-[0.18em] px-4 h-full inline-flex items-center border-b-2 -mb-px",
     active ? "text-green border-green" : "text-muted border-transparent hover:text-text",
     className,
   );
   if (to) {
-    return <Link to={to} className={cls}>{children}</Link>;
+    return (
+      <Link to={to} className={cls}>
+        {children}
+      </Link>
+    );
   }
-  return <button type="button" onClick={onClick} className={cls}>{children}</button>;
+  return (
+    <button type="button" onClick={onClick} className={cls}>
+      {children}
+    </button>
+  );
 }
 
 /** The tracker is private, so it only ever opens on the allowlisted user's own profile */
@@ -1919,15 +2166,7 @@ function StatStrip({
     },
     {
       label: "RECORD",
-      value: (
-        <Record
-          mono
-          wins={stats.wins}
-          losses={stats.losses}
-          separatorMargin={4}
-          className={valueCls}
-        />
-      ),
+      value: <Record mono wins={stats.wins} losses={stats.losses} separatorMargin={4} className={valueCls} />,
     },
     {
       label: "WIN %",
@@ -1956,7 +2195,8 @@ function StatStrip({
       style={{
         flex: "0 1 720px",
         gridTemplateColumns: (showPoints ? [1, 1, 1.3, 1, 1.05] : [1, 1, 1.3, 1])
-          .map((weight) => `minmax(max-content, ${weight}fr)`).join(" "),
+          .map((weight) => `minmax(max-content, ${weight}fr)`)
+          .join(" "),
       }}
     >
       {tiles.map((t, i) => {
@@ -2047,8 +2287,7 @@ function DraftLogDesktop({
   const compact = useIsMobile(1240);
   const filterHref = useSearchParamHref("ALL");
   const sectionRef = useRef<HTMLElement>(null);
-  const scrollToTop = () =>
-    sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const scrollToTop = () => sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
     <section ref={sectionRef} className="pb-6 px-5 min-w-0">
@@ -2102,8 +2341,7 @@ function DraftLogDesktop({
           const prev = rows[i - 1];
           const next = rows[i + 1];
           const showBoundary = !isFB && !!prev && isFlashbackEvent(prev.finishedAt, setEndDate);
-          const hideBottomBorder =
-            isFB && !!next && !isFlashbackEvent(next.finishedAt, setEndDate);
+          const hideBottomBorder = isFB && !!next && !isFlashbackEvent(next.finishedAt, setEndDate);
           return (
             <React.Fragment key={e.eventId}>
               {showBoundary && <FlashbackDivider variant="desktop" />}
@@ -2131,18 +2369,9 @@ function DraftLogDesktop({
 
 function FormatTagPill({ tag }: { tag: { label: string; tone: "midweek" | "open" | "alchemy" } }) {
   if (tag.tone === "alchemy") {
-    return (
-      <img
-        src={`${import.meta.env.BASE_URL}alchemy.png`}
-        alt={tag.label}
-        className="h-6 w-auto object-contain"
-      />
-    );
+    return <img src={`${import.meta.env.BASE_URL}alchemy.png`} alt={tag.label} className="h-6 w-auto object-contain" />;
   }
-  const toneCls =
-    tag.tone === "midweek"
-      ? "border-[#a86bff] text-[#a86bff]"
-      : "border-[#ffc63a] text-[#ffc63a]";
+  const toneCls = tag.tone === "midweek" ? "border-[#a86bff] text-[#a86bff]" : "border-[#ffc63a] text-[#ffc63a]";
   return (
     <span
       className={cn(
@@ -2267,7 +2496,13 @@ function ManualTrophiesBlock({
   const pairs = counts.map(({ bucket, count }) => (
     <span key={bucket} className={cn("inline-flex items-center", mobile ? "gap-1" : "gap-1.5")}>
       {PLATFORM_ICONS[bucket] ? (
-        <img src={PLATFORM_ICONS[bucket]} alt={bucket} style={{ height: iconSize }} className="w-auto shrink-0" draggable={false} />
+        <img
+          src={PLATFORM_ICONS[bucket]}
+          alt={bucket}
+          style={{ height: iconSize }}
+          className="w-auto shrink-0"
+          draggable={false}
+        />
       ) : (
         <span className="font-display text-muted text-[12px] tracking-[0.12em]">{bucket}</span>
       )}
@@ -2332,13 +2567,16 @@ function EventLogRow({
   const trophy = e.trophy ?? null;
   const href = e.externalUrl ?? null;
   const isPod = e.format === "PodDraft";
-  const podSlug = isPod ? e.podEventSlug ?? null : null;
+  const podSlug = isPod ? (e.podEventSlug ?? null) : null;
   const podLinkTo = podSlug
     ? `/pods/${podSlug}${playerDisplayName ? `?player=${encodeURIComponent(playerDisplayName)}` : ""}`
     : null;
   const rowInternal = isPod && !!podSlug;
   const rowExternal = !isPod && !!href;
-  const linkClass = (rowInternal || rowExternal || trophy) ? "group cursor-pointer transition-colors hover:bg-surface2 no-underline text-inherit" : "";
+  const linkClass =
+    rowInternal || rowExternal || trophy
+      ? "group cursor-pointer transition-colors hover:bg-surface2 no-underline text-inherit"
+      : "";
   const podWithoutDeck = isPod && !e.colors;
   const formatLabel = trophy
     ? (trophy.format ?? trophyFormatLabel(trophy.record)).toUpperCase()
@@ -2375,12 +2613,12 @@ function EventLogRow({
             <SetGlyph code={e.setCode} size={18} className="text-white/85" />
           </span>
         )}
-        <span className="text-right pr-1">
-          {e.isTrophy && <Trophy size={18} color="#ffc63a" />}
-        </span>
+        <span className="text-right pr-1">{e.isTrophy && <Trophy size={18} color="#ffc63a" />}</span>
         <span className="text-[13px] text-muted text-center">{fmtShortDate(eventDate(e))}</span>
         <span className="flex items-center gap-2 min-w-0 pr-4">
-          <span className="font-display text-[16px] tracking-[0.08em] whitespace-nowrap">{highlightEventLabel(formatLabel)}</span>
+          <span className="font-display text-[16px] tracking-[0.08em] whitespace-nowrap">
+            {highlightEventLabel(formatLabel)}
+          </span>
           {e.isTrophy && isArenaChampionshipFormat(e.format) && <ArenaChampBadge size={36} box={22} />}
           <span className="flex-1 flex items-center justify-center">
             {cashPrize && <CashPrizePill amount={cashPrize} />}
@@ -2394,25 +2632,28 @@ function EventLogRow({
               {podSlug && <PodEventButton />}
             </span>
           ) : (
-          <span className="grid items-center gap-x-2 min-w-0" style={{ gridTemplateColumns: "100px 96px minmax(0, 100px) auto 1fr" }}>
-            {podWithoutDeck ? (
-              <span className="text-[13px] text-muted" style={{ gridColumn: "1 / 4" }}>
-                Deck not submitted
-              </span>
-            ) : (
-              <>
-                <Pips colors={e.colors} size={14} />
-                <span
-                  className="text-[13px] text-muted whitespace-nowrap"
-                  style={deckSplash ? undefined : { gridColumn: "span 2" }}
-                >
-                  {deckName}
+            <span
+              className="grid items-center gap-x-2 min-w-0"
+              style={{ gridTemplateColumns: "100px 96px minmax(0, 100px) auto 1fr" }}
+            >
+              {podWithoutDeck ? (
+                <span className="text-[13px] text-muted" style={{ gridColumn: "1 / 4" }}>
+                  Deck not submitted
                 </span>
-                {deckSplash && <span className="text-[13px] text-muted">{deckSplash}</span>}
-              </>
-            )}
-            {podSlug && <PodEventButton />}
-          </span>
+              ) : (
+                <>
+                  <Pips colors={e.colors} size={14} />
+                  <span
+                    className="text-[13px] text-muted whitespace-nowrap"
+                    style={deckSplash ? undefined : { gridColumn: "span 2" }}
+                  >
+                    {deckName}
+                  </span>
+                  {deckSplash && <span className="text-[13px] text-muted">{deckSplash}</span>}
+                </>
+              )}
+              {podSlug && <PodEventButton />}
+            </span>
           )
         ) : (
           deckContent
@@ -2471,11 +2712,7 @@ function EventLogRow({
         )}
       </>
     );
-    const cls = cn(
-      "grid gap-x-3 py-[6px] px-2 -mx-2 items-center col-span-full",
-      borderCls,
-      linkClass,
-    );
+    const cls = cn("grid gap-x-3 py-[6px] px-2 -mx-2 items-center col-span-full", borderCls, linkClass);
     const style = { gridTemplateColumns: "subgrid" };
     if (trophy && trophyHref) {
       return (
@@ -2485,7 +2722,11 @@ function EventLogRow({
       );
     }
     if (rowInternal && podLinkTo) {
-      return <Link to={podLinkTo} className={cls} style={style}>{inner}</Link>;
+      return (
+        <Link to={podLinkTo} className={cls} style={style}>
+          {inner}
+        </Link>
+      );
     }
     if (rowExternal) {
       return (
@@ -2495,34 +2736,37 @@ function EventLogRow({
       );
     }
     if (setHref) {
-      return <Link to={setHref} className={cls} style={style}>{inner}</Link>;
+      return (
+        <Link to={setHref} className={cls} style={style}>
+          {inner}
+        </Link>
+      );
     }
-    return <div className={cls} style={style}>{inner}</div>;
+    return (
+      <div className={cls} style={style}>
+        {inner}
+      </div>
+    );
   }
 
   // mobile
   const inner = (
     <>
-      <span>
-        {e.isTrophy && <Trophy size={16} color="#ffc63a" />}
-      </span>
+      <span>{e.isTrophy && <Trophy size={16} color="#ffc63a" />}</span>
       <div>
         <div className="flex items-center gap-1.5 flex-wrap">
           {setColumn && <SetGlyph code={e.setCode} size={16} className="text-white/85" />}
           {!podWithoutDeck && <Pips colors={e.colors} size={11} />}
-          <span className="font-display text-[13px] tracking-[0.08em]">
-            {highlightEventLabel(formatLabel)}
-          </span>
+          <span className="font-display text-[13px] tracking-[0.08em]">{highlightEventLabel(formatLabel)}</span>
           {e.isTrophy && isArenaChampionshipFormat(e.format) && <ArenaChampBadge size={28} box={16} />}
           {cashPrize && <CashPrizePill amount={cashPrize} className="mx-1.5" />}
           {tag && <FormatTagPill tag={tag} />}
         </div>
         <div className="mt-0.5">
           <span className="text-[11px] text-muted">
-            {[
-              podWithoutDeck ? "Deck not submitted" : formatDeckColors(e.colors),
-              fmtShortDate(eventDate(e)),
-            ].filter(Boolean).join(" · ")}
+            {[podWithoutDeck ? "Deck not submitted" : formatDeckColors(e.colors), fmtShortDate(eventDate(e))]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         </div>
       </div>
@@ -2530,60 +2774,32 @@ function EventLogRow({
         <span className="inline-flex items-center gap-1.5 text-dim group-hover:text-text transition-colors">
           <PlatformTag platform={trophy.platform} label={platformBucket(trophy.platform)} />
           <ImageIcon size={16} aria-hidden="true" />
-          <Record
-            mono
-            wins={e.wins}
-            losses={e.losses}
-            color={recordColor}
-            className="font-display text-[22px]"
-          />
+          <Record mono wins={e.wins} losses={e.losses} color={recordColor} className="font-display text-[22px]" />
         </span>
       ) : isPod ? (
         <span className="inline-flex items-center gap-2.5">
           {podSlug && <PodEventButton size="sm" />}
           {podLinkTo ? (
             <span className="inline-flex items-center gap-1.5 text-dim group-hover:text-text transition-colors">
-              <Record
-                mono
-                wins={e.wins}
-                losses={e.losses}
-                color={recordColor}
-                className="font-display text-[22px]"
-              />
+              <Record mono wins={e.wins} losses={e.losses} color={recordColor} className="font-display text-[22px]" />
               <ExternalLink size={16} aria-hidden="true" />
             </span>
           ) : (
-            <Record
-              mono
-              wins={e.wins}
-              losses={e.losses}
-              color={recordColor}
-              className="font-display text-[22px]"
-            />
+            <Record mono wins={e.wins} losses={e.losses} color={recordColor} className="font-display text-[22px]" />
           )}
         </span>
       ) : (
         <Tooltip label="View deck in 17lands">
           <span className="inline-flex items-center gap-1.5 text-dim group-hover:text-text transition-colors">
             <ArenaRankIcon endRank={e.endRank} size={18} className="mr-0.5" />
-            <Record
-              mono
-              wins={e.wins}
-              losses={e.losses}
-              color={recordColor}
-              className="font-display text-[22px]"
-            />
+            <Record mono wins={e.wins} losses={e.losses} color={recordColor} className="font-display text-[22px]" />
             {href && <ExternalLink size={16} aria-hidden="true" />}
           </span>
         </Tooltip>
       )}
     </>
   );
-  const cls = cn(
-    "grid gap-2.5 py-2.5 px-[18px] -mx-[18px] items-center",
-    borderCls,
-    linkClass,
-  );
+  const cls = cn("grid gap-2.5 py-2.5 px-[18px] -mx-[18px] items-center", borderCls, linkClass);
   const style = { gridTemplateColumns: "20px 1fr auto" };
   if (trophy && trophyHref) {
     return (
@@ -2612,9 +2828,17 @@ function EventLogRow({
     );
   }
   if (setHref) {
-    return <Link to={setHref} className={cls} style={style}>{inner}</Link>;
+    return (
+      <Link to={setHref} className={cls} style={style}>
+        {inner}
+      </Link>
+    );
   }
-  return <div className={cls} style={style}>{inner}</div>;
+  return (
+    <div className={cls} style={style}>
+      {inner}
+    </div>
+  );
 }
 
 // ─── Mobile ────────────────────────────────────────────────────────────────
@@ -2632,8 +2856,7 @@ function Mobile({
   sets: SetSummary[] | undefined;
   setHref: (code: string) => To;
 }) {
-  const [formatFilter, setFormatFilter, colorsFilter, setColorsFilter, qs] =
-    useUrlFilters();
+  const [formatFilter, setFormatFilter, colorsFilter, setColorsFilter, qs] = useUrlFilters();
   const filterHref = useSearchParamHref("ALL");
 
   const { chips: colorChips, otherCombos } = useColorChips(profile.setCode);
@@ -2675,16 +2898,16 @@ function Mobile({
       }
       return true;
     },
-    [formatFilter, colorsFilter, otherSet, cube]
+    [formatFilter, colorsFilter, otherSet, cube],
   );
 
   // filtered = real 17lands events, the basis for the scored stat strip. displayRows adds the
   // self-reported trophies as synthetic rows for the log only, so counts/score stay untouched.
-  const filtered = useMemo(
-    () => events.filter((e) => matchesFilters(e.colors, e.format)),
-    [events, matchesFilters]
+  const filtered = useMemo(() => events.filter((e) => matchesFilters(e.colors, e.format)), [events, matchesFilters]);
+  const displayRows = useMemo(
+    () => mergeTrophyRows(filtered, profile, matchesFilters),
+    [filtered, profile, matchesFilters],
   );
-  const displayRows = useMemo(() => mergeTrophyRows(filtered, profile, matchesFilters), [filtered, profile, matchesFilters]);
   const { shotTrophy, trophyHref, selectTrophy, closeTrophy } = useSharedDeck(profile.selfReportedEvents);
 
   const filtersActive = formatFilter !== "ALL" || colorsFilter !== "ALL";
@@ -2702,7 +2925,13 @@ function Mobile({
       scoreAggregate(
         profile.formatBreakdown
           .filter((b) => b.formatLabel !== "Pod")
-          .map((b) => ({ label: b.formatLabel, events: b.events, wins: b.wins, losses: b.losses, trophies: b.trophies })),
+          .map((b) => ({
+            label: b.formatLabel,
+            events: b.events,
+            wins: b.wins,
+            losses: b.losses,
+            trophies: b.trophies,
+          })),
       ).confidence,
     [profile.formatBreakdown],
   );
@@ -2714,24 +2943,48 @@ function Mobile({
     formatFilter !== "ALL" && popoverBreakdown.length > 0 ? popoverBreakdown.map((b) => b.formatLabel) : null;
   const stats: StatStripStats = useMemo(() => {
     if (!filtersActive) {
-      return { trophies: profile.trophies, events: profile.events, wins: profile.wins, losses: profile.losses, score: profile.score };
+      return {
+        trophies: profile.trophies,
+        events: profile.events,
+        wins: profile.wins,
+        losses: profile.losses,
+        score: profile.score,
+      };
     }
     const counts = statsFromEvents(filtered);
     const filteredTrophyCount = displayRows.length - filtered.length;
-    return { trophies: counts.trophies + filteredTrophyCount, events: counts.events, wins: counts.wins, losses: counts.losses, score: pointsTotal };
-  }, [filtersActive, filtered, displayRows, pointsTotal, profile.trophies, profile.events, profile.wins, profile.losses, profile.score]);
+    return {
+      trophies: counts.trophies + filteredTrophyCount,
+      events: counts.events,
+      wins: counts.wins,
+      losses: counts.losses,
+      score: pointsTotal,
+    };
+  }, [
+    filtersActive,
+    filtered,
+    displayRows,
+    pointsTotal,
+    profile.trophies,
+    profile.events,
+    profile.wins,
+    profile.losses,
+    profile.score,
+  ]);
   const wp = winPct(stats.wins, stats.losses);
   const ranked = profile.rank > 0;
   const hasBreakdown = profile.events > 0 || profile.selfReportedEvents.length > 0;
   const trackerMode = useOwnTrackerProfile(profile.slug);
-  const { accounts: trackerAccounts, accountId: trackerAccount, setAccountId: setTrackerAccount } =
-    useTrackerAccounts(trackerMode);
+  const {
+    accounts: trackerAccounts,
+    accountId: trackerAccount,
+    setAccountId: setTrackerAccount,
+  } = useTrackerAccounts(trackerMode);
   const [pointsModalOpen, setPointsModalOpen] = useState(false);
   const pointsBtnRef = useRef<HTMLButtonElement>(null);
 
   const eventLogRef = useRef<HTMLElement>(null);
-  const scrollToTop = () =>
-    eventLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const scrollToTop = () => eventLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
     <div className="bg-bg text-text min-h-screen page-fade">
@@ -2750,11 +3003,7 @@ function Mobile({
             >
               {profile.displayName.toUpperCase()}
             </h1>
-            <ManualTrophiesBlock
-              trophies={profile.selfReportedEvents}
-              mobile
-              className="absolute bottom-0 left-0"
-            />
+            <ManualTrophiesBlock trophies={profile.selfReportedEvents} mobile className="absolute bottom-0 left-0" />
           </div>
           <div className="flex flex-col items-end gap-1.5 font-display tracking-[0.18em] shrink-0">
             {ranked && (
@@ -2823,77 +3072,78 @@ function Mobile({
       )}
 
       {!trackerMode && (
-      <section ref={eventLogRef} className="py-4 px-[18px]">
-        <div className="flex items-center justify-between mb-2.5 gap-2">
-          <div className="flex items-baseline gap-2">
-            <SectionLabel size={12}>EVENT LOG</SectionLabel>
-            <span className="inline-flex items-baseline gap-x-2.5 font-display text-[11px] tracking-[0.12em] text-dim">
-              {eventLogSummaryParts(events.length, profile.selfReportedEvents, displayRows.length, filtersActive).map(
-                (part) => (
-                  <span key={part}>{part}</span>
-                ),
-              )}
-            </span>
+        <section ref={eventLogRef} className="py-4 px-[18px]">
+          <div className="flex items-center justify-between mb-2.5 gap-2">
+            <div className="flex items-baseline gap-2">
+              <SectionLabel size={12}>EVENT LOG</SectionLabel>
+              <span className="inline-flex items-baseline gap-x-2.5 font-display text-[11px] tracking-[0.12em] text-dim">
+                {eventLogSummaryParts(events.length, profile.selfReportedEvents, displayRows.length, filtersActive).map(
+                  (part) => (
+                    <span key={part}>{part}</span>
+                  ),
+                )}
+              </span>
+            </div>
+            {profile.lastCalculatedAt && (
+              <span className="font-display text-[11px] tracking-[0.12em] text-muted">
+                UPDATED {lastUpdated(profile.lastCalculatedAt)}
+              </span>
+            )}
           </div>
-          {profile.lastCalculatedAt && (
-            <span className="font-display text-[11px] tracking-[0.12em] text-muted">UPDATED {lastUpdated(profile.lastCalculatedAt)}</span>
+          <div className="flex items-stretch gap-2 mb-3">
+            <div className="flex-1 min-w-0 flex">
+              <FilterDropdown
+                value={formatFilter}
+                onChange={setFormatFilter}
+                hrefFor={(v) => filterHref("format", v)}
+                options={formatOptions}
+                variant="mobile"
+                renderValue={renderFormatOption}
+                renderOption={renderFormatOption}
+              />
+            </div>
+            <div className="flex-1 min-w-0 flex">
+              <FilterDropdown
+                value={colorsFilter}
+                onChange={setColorsFilter}
+                hrefFor={(v) => filterHref("colors", v)}
+                options={colorOptions}
+                align="right"
+                variant="mobile"
+                renderValue={renderColorOption}
+                renderOption={renderColorOption}
+              />
+            </div>
+          </div>
+          {(() => {
+            const mobileEndDate = sets?.find((s) => s.code === profile.setCode)?.endDate ?? null;
+            return displayRows.map((e, i) => {
+              const isFB = isFlashbackEvent(e.finishedAt, mobileEndDate);
+              const prev = displayRows[i - 1];
+              const next = displayRows[i + 1];
+              const showBoundary = !isFB && !!prev && isFlashbackEvent(prev.finishedAt, mobileEndDate);
+              const hideBottomBorder = isFB && !!next && !isFlashbackEvent(next.finishedAt, mobileEndDate);
+              return (
+                <React.Fragment key={e.eventId}>
+                  {showBoundary && <FlashbackDivider variant="mobile" />}
+                  <EventLogRow
+                    event={e}
+                    variant="mobile"
+                    hideBottomBorder={hideBottomBorder}
+                    playerDisplayName={profile.displayName}
+                    trophyHref={trophyHref}
+                  />
+                </React.Fragment>
+              );
+            });
+          })()}
+          {displayRows.length === 0 && (
+            <div className="p-6 text-center text-muted font-display tracking-[0.2em] text-[13px]">
+              NO EVENTS MATCH FILTER
+            </div>
           )}
-        </div>
-        <div className="flex items-stretch gap-2 mb-3">
-          <div className="flex-1 min-w-0 flex">
-            <FilterDropdown
-              value={formatFilter}
-              onChange={setFormatFilter}
-              hrefFor={(v) => filterHref("format", v)}
-              options={formatOptions}
-              variant="mobile"
-              renderValue={renderFormatOption}
-              renderOption={renderFormatOption}
-            />
-          </div>
-          <div className="flex-1 min-w-0 flex">
-            <FilterDropdown
-              value={colorsFilter}
-              onChange={setColorsFilter}
-              hrefFor={(v) => filterHref("colors", v)}
-              options={colorOptions}
-            align="right"
-              variant="mobile"
-              renderValue={renderColorOption}
-              renderOption={renderColorOption}
-            />
-          </div>
-        </div>
-        {(() => {
-          const mobileEndDate = sets?.find((s) => s.code === profile.setCode)?.endDate ?? null;
-          return displayRows.map((e, i) => {
-            const isFB = isFlashbackEvent(e.finishedAt, mobileEndDate);
-            const prev = displayRows[i - 1];
-            const next = displayRows[i + 1];
-            const showBoundary = !isFB && !!prev && isFlashbackEvent(prev.finishedAt, mobileEndDate);
-            const hideBottomBorder =
-              isFB && !!next && !isFlashbackEvent(next.finishedAt, mobileEndDate);
-            return (
-              <React.Fragment key={e.eventId}>
-                {showBoundary && <FlashbackDivider variant="mobile" />}
-                <EventLogRow
-                  event={e}
-                  variant="mobile"
-                  hideBottomBorder={hideBottomBorder}
-                  playerDisplayName={profile.displayName}
-                  trophyHref={trophyHref}
-                />
-              </React.Fragment>
-            );
-          });
-        })()}
-        {displayRows.length === 0 && (
-          <div className="p-6 text-center text-muted font-display tracking-[0.2em] text-[13px]">
-            NO EVENTS MATCH FILTER
-          </div>
-        )}
-        <GoToTopButton onClick={scrollToTop} compact />
-      </section>
+          <GoToTopButton onClick={scrollToTop} compact />
+        </section>
       )}
 
       <PointsBreakdown
@@ -2925,8 +3175,9 @@ type BreakdownTab = "format" | "deckColors" | "manaPips" | "collection" | "games
 const BREAKDOWN_TAB_STORAGE_KEY = "player-breakdown-tab";
 
 function isBreakdownTab(v: unknown): v is BreakdownTab {
-  return v === "format" || v === "deckColors" || v === "manaPips" || v === "collection" || v === "games"
-    || v === "dates";
+  return (
+    v === "format" || v === "deckColors" || v === "manaPips" || v === "collection" || v === "games" || v === "dates"
+  );
 }
 
 interface MobileTracker {
@@ -3018,8 +3269,12 @@ function MobileBreakdown({
       {/* The collection tab is long enough on its own, so the log sits under every other tab */}
       {tracker && activeTab !== "collection" && (
         <div className="pt-2 border-t border-border">
-          <DraftLog slug={tracker.slug} setCode={tracker.setCode} accountId={tracker.accountId}
-                    updatedAt={tracker.updatedAt} />
+          <DraftLog
+            slug={tracker.slug}
+            setCode={tracker.setCode}
+            accountId={tracker.accountId}
+            updatedAt={tracker.updatedAt}
+          />
           <GoToTopButton
             onClick={() => sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
             compact
@@ -3069,7 +3324,13 @@ function BreakdownTabButton({
   );
 }
 
-function MobileFormatTab({ breakdown, lockedFormats }: { breakdown: PlayerFormatBreakdown[]; lockedFormats?: string[] | null }) {
+function MobileFormatTab({
+  breakdown,
+  lockedFormats,
+}: {
+  breakdown: PlayerFormatBreakdown[];
+  lockedFormats?: string[] | null;
+}) {
   const formatBreakdown = useMemo(
     () => [...breakdown].sort((a, b) => b.scoreContribution - a.scoreContribution),
     [breakdown],
@@ -3077,8 +3338,7 @@ function MobileFormatTab({ breakdown, lockedFormats }: { breakdown: PlayerFormat
   const total = formatBreakdown.reduce((s, f) => s + f.scoreContribution, 0) || 1;
   const [hover, setHover] = useState<string | null>(null);
   const activeFmt = hover ?? lockedFormats ?? null;
-  const isActiveFmt = (label: string) =>
-    Array.isArray(activeFmt) ? activeFmt.includes(label) : activeFmt === label;
+  const isActiveFmt = (label: string) => (Array.isArray(activeFmt) ? activeFmt.includes(label) : activeFmt === label);
   return (
     <div className="flex items-center gap-3.5 min-h-[140px]">
       <DonutChart
@@ -3112,18 +3372,8 @@ function MobileFormatTab({ breakdown, lockedFormats }: { breakdown: PlayerFormat
             >
               {shortFormat(f.formatLabel)}
             </span>
-            <TrophyCount
-              count={f.trophies}
-              size="sm"
-              fixedDigits={2}
-              className="text-muted justify-self-end"
-            />
-            <Record
-              mono
-              wins={f.wins}
-              losses={f.losses}
-              className="font-num text-[13px] text-right text-muted"
-            />
+            <TrophyCount count={f.trophies} size="sm" fixedDigits={2} className="text-muted justify-self-end" />
+            <Record mono wins={f.wins} losses={f.losses} className="font-num text-[13px] text-right text-muted" />
             <span
               className={cn(
                 "font-display text-[13px] text-right",
@@ -3139,7 +3389,13 @@ function MobileFormatTab({ breakdown, lockedFormats }: { breakdown: PlayerFormat
   );
 }
 
-function MobileDeckColorsTab({ events, selfReported }: { events: PlayerDraftEvent[]; selfReported: SelfReportedEvent[] }) {
+function MobileDeckColorsTab({
+  events,
+  selfReported,
+}: {
+  events: PlayerDraftEvent[];
+  selfReported: SelfReportedEvent[];
+}) {
   const { comboCount, comboTrophies } = aggregate(events, selfReported);
   const comboEntries = Object.entries(comboCount).sort((a, b) => b[1] - a[1]);
   const comboTotal = comboEntries.reduce((s, [, n]) => s + n, 0) || 1;
@@ -3187,18 +3443,14 @@ function MobileDeckColorsTab({ events, selfReported }: { events: PlayerDraftEven
             style={{ gridTemplateColumns: "auto 1fr 38px 36px" }}
           >
             <Pips colors={code} size={11} />
-            <span className="font-display text-[13px] tracking-[0.06em]">
-              {colorsDisplayName(code)}
-            </span>
+            <span className="font-display text-[13px] tracking-[0.06em]">{colorsDisplayName(code)}</span>
             <TrophyCount
               count={comboTrophies[code] ?? 0}
               size="sm"
               fixedDigits={2}
               className="text-muted justify-self-end"
             />
-            <span className="font-num text-[13px] text-muted text-right">
-              ×{count}
-            </span>
+            <span className="font-num text-[13px] text-muted text-right">×{count}</span>
           </div>
         ))}
       </div>
@@ -3206,7 +3458,13 @@ function MobileDeckColorsTab({ events, selfReported }: { events: PlayerDraftEven
   );
 }
 
-function MobileManaPipsTab({ events, selfReported }: { events: PlayerDraftEvent[]; selfReported: SelfReportedEvent[] }) {
+function MobileManaPipsTab({
+  events,
+  selfReported,
+}: {
+  events: PlayerDraftEvent[];
+  selfReported: SelfReportedEvent[];
+}) {
   const { colorCount } = aggregate(events, selfReported);
   const colorTotal = Object.values(colorCount).reduce((a, b) => a + b, 0) || 1;
   const [hover, setHover] = useState<string | null>(null);
@@ -3239,12 +3497,8 @@ function MobileManaPipsTab({ events, selfReported }: { events: PlayerDraftEvent[
                 style={{ gridTemplateColumns: "auto 1fr 40px" }}
               >
                 <Pip c={c} size={11} />
-                <span className="font-display text-[13px] tracking-[0.06em]">
-                  {COLOR_NAMES[c]}
-                </span>
-                <span className="font-num text-[13px] text-muted text-right">
-                  {pct.toFixed(0)}%
-                </span>
+                <span className="font-display text-[13px] tracking-[0.06em]">{COLOR_NAMES[c]}</span>
+                <span className="font-num text-[13px] text-muted text-right">{pct.toFixed(0)}%</span>
               </div>
             );
           })}
@@ -3271,15 +3525,11 @@ function SiblingNavButtons({
     "cursor-pointer hover:text-text no-underline text-muted",
   );
   const disabledCls = "opacity-30 cursor-default pointer-events-none text-muted";
-  const toFor = (s: string | null) =>
-    s ? { pathname: playerPath(s, sibling.setCode), search: qs } : null;
+  const toFor = (s: string | null) => (s ? { pathname: playerPath(s, sibling.setCode), search: qs } : null);
   const prevTo = toFor(sibling.prevSlug);
   const nextTo = toFor(sibling.nextSlug);
   return (
-    <div
-      data-popover-keep-open
-      className={cn("flex items-center", compact ? "gap-3" : "gap-5")}
-    >
+    <div data-popover-keep-open className={cn("flex items-center", compact ? "gap-3" : "gap-5")}>
       {prevTo ? (
         <Link to={prevTo} className={baseCls} aria-label="Previous player">
           <ChevronLeft size={16} className="shrink-0" /> PREV

@@ -39,6 +39,7 @@ import {
 import { specialChampionship } from "../data/specialChampionships";
 import type { PodEventSummary } from "../types/leaderboard";
 import { PodPage } from "./PodPage";
+import { POD_DRAFT_BREAKDOWN_TITLE } from "../data/pageTitles";
 
 const UPCOMING_LABEL = "👑 SET CHAMPIONSHIP";
 
@@ -246,7 +247,7 @@ function ChampionshipShell({
 
   return (
     <div className="bg-bg text-text h-screen flex flex-col overflow-hidden">
-      <AppHeader subtitle="POD DRAFT BREAKDOWN" />
+      <AppHeader {...POD_DRAFT_BREAKDOWN_TITLE} />
       <main className="flex-1 flex flex-col px-3 md:px-6 pb-5 min-h-0">
         <div className="h-[64px] pt-5 pb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-4 shrink-0">
           <span className="flex items-center gap-4 min-w-0">

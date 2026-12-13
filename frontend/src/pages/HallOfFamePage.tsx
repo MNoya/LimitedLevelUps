@@ -22,6 +22,7 @@ import {
 import { SITE_LINKS } from "../data/site";
 import { stripDiscriminator } from "../data/utils";
 import type { PodChampionshipLinksRow, PodEventSummary, SetSummary } from "../types/leaderboard";
+import { HALL_OF_FAME_TITLE } from "../data/pageTitles";
 
 export function HallOfFamePage() {
   const { data: events } = useChampionshipEvents();
@@ -42,7 +43,7 @@ export function HallOfFamePage() {
     championships.find((event) => event.setCode === setCode && isChampionshipLive(event));
 
   return (
-    <PageShell subtitle="HALL OF FAME">
+    <PageShell {...HALL_OF_FAME_TITLE}>
       <Container className="py-8 md:py-12 flex flex-col gap-10">
         <span className="flex items-center gap-3">
           <h1 className="font-display text-text text-[34px] md:text-[48px] leading-[1.02] tracking-[0.01em]">
@@ -108,15 +109,7 @@ function ChampionshipInfoButton() {
     </span>
   );
   return (
-    <Tooltip
-      label={explainer}
-      side="bottom"
-      align="start"
-      open={open}
-      onOpenChange={setOpen}
-      interactive
-      hideArrow
-    >
+    <Tooltip label={explainer} side="bottom" align="start" open={open} onOpenChange={setOpen} interactive hideArrow>
       <button
         type="button"
         aria-label="About the Set Championship"

@@ -5,6 +5,7 @@ import { WhatsNewItemRow } from "../components/WhatsNewItemRow";
 import { cn } from "../lib/utils";
 import { WHATS_NEW_DESCRIPTION } from "../data/whatsNewMeta";
 import { WHATS_NEW_ENTRIES, markWhatsNewSeen, readSeenDate, type WhatsNewEntry } from "../data/whatsNew";
+import { WHATS_NEW_PAGE_TITLE } from "../data/pageTitles";
 
 export const WhatsNewPage = () => {
   const [seenBeforeVisit] = useState(readSeenDate);
@@ -13,7 +14,7 @@ export const WhatsNewPage = () => {
   }, []);
 
   return (
-    <PageShell subtitle="WHAT'S NEW">
+    <PageShell {...WHATS_NEW_PAGE_TITLE}>
       <Container className="pt-4 sm:pt-6 lg:pt-8 pb-10">
         <div className="mx-auto flex max-w-[820px] flex-col gap-4">
           <h1 className="sr-only">What's New</h1>

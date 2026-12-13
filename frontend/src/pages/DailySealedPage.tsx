@@ -47,6 +47,7 @@ import {
 } from "../data/dailySealedApi";
 import { useIsMobile } from "../lib/use-is-mobile";
 import { cn } from "../lib/utils";
+import { DAILY_SEALED_TITLE } from "../data/pageTitles";
 
 const NOTICE_MS = 2500;
 const SAVE_DELAY_MS = 1500;
@@ -79,7 +80,7 @@ export const DailySealedPage = () => {
 
   return (
     <PageShell
-      subtitle="DAILY SEALED"
+      {...DAILY_SEALED_TITLE}
       subtitleShort={headerFitsFullTitle ? undefined : "SEALED"}
       fill={!isMobile}
       footer={false}
