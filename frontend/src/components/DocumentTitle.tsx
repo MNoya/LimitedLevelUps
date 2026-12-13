@@ -12,6 +12,8 @@ import { proPlayTabLabel } from "./fantasy/eventLabels";
 import { POD_HEAD_TO_HEAD_TITLE } from "../data/podPageMeta";
 import { WRAPPED_YEAR } from "../data/wrapped";
 import { WHATS_NEW_TITLE } from "../data/whatsNewMeta";
+import { SET_POLL_PAGE_TITLE, SET_POLL_PATH } from "../data/setPollMeta";
+import { HALL_OF_FAME_PATH } from "../data/setChampionship";
 import FANTASY_EVENTS from "../../../fantasy_events.json";
 
 // Mirrors functions/_middleware.ts so the in-app tab title matches the crawler/unfurl title.
@@ -115,7 +117,7 @@ const episodeTitleForSlug = (slug: string, episodes: Episode[] | undefined): str
   return null;
 };
 
-const resolvePageTitle = (
+export const resolvePageTitle = (
   segments: string[],
   playerName: string | undefined,
   setCodes: Set<string>,
@@ -204,6 +206,12 @@ const resolvePageTitle = (
       return "Tools";
     }
     return rest[1] ? `${rest[1].toUpperCase()} Bulk Crafting` : "Bulk Crafting";
+  }
+  if (`/${section}` === HALL_OF_FAME_PATH) {
+    return rest[0] ? `${rest[0].toUpperCase()} Set Championship` : "Set Champions";
+  }
+  if (`/${section}` === SET_POLL_PATH) {
+    return SET_POLL_PAGE_TITLE;
   }
   if (section === "daily-sealed") {
     return "Daily Sealed";
