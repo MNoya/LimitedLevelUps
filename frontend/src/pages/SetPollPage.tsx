@@ -21,7 +21,7 @@ import { SET_POLL_TITLE } from "../data/pageTitles";
 
 export function SetPollPage() {
   const { ballot, order, skipped, placeAt, skip, clearScore, reset, replace } = useBallot();
-  const { user, signIn } = useAuth();
+  const { user, loading: authLoading, signIn } = useAuth();
   const images = useSetArt();
   const statusQuery = usePollStatus();
   const fetchedStatus = statusQuery.data;
@@ -61,7 +61,7 @@ export function SetPollPage() {
     return withOwnScores(notice ? [] : base, ballot);
   }, [visible, forcedResults, fetchedResults, notice, ballot]);
   const voters = forcedLocked ? LOCKED_PREVIEW.voters : (status?.voters ?? null);
-  const askSignIn = complete && !user && !!supabase;
+  const askSignIn = complete && !authLoading && !user && !!supabase;
 
   return (
     <PageShell {...SET_POLL_TITLE} fillPhone>
