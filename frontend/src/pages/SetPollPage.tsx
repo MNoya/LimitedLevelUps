@@ -6,6 +6,7 @@ import { TierBoard } from "../components/setPoll/TierBoard";
 import type { CommunityNotice } from "../components/setPoll/CommunityRanking";
 import { useAuth } from "../auth/useAuth";
 import { DevStatePanel } from "../components/DevStatePanel";
+import { SetTierListButton } from "../components/setPoll/SetTierListLinks";
 import { ballotComplete, communityResults, useBallot, withOwnScores, type CommunityResult } from "../data/setPoll";
 import { useBallotSync, usePollResults, usePollStatus, type PollStatus } from "../data/setPollApi";
 import { supabase } from "../data/supabase";
@@ -17,6 +18,8 @@ import {
   useSetPollPhase,
   type SetPollPhase,
 } from "../data/setPollDevState";
+import { useOwnPlayerSlug } from "../auth/useOwnPlayerSlug";
+import { setTiersPath } from "../data/setTiersMeta";
 import { SET_POLL_TITLE } from "../data/pageTitles";
 
 export function SetPollPage() {
@@ -62,6 +65,7 @@ export function SetPollPage() {
   }, [visible, forcedResults, fetchedResults, notice, ballot]);
   const voters = forcedLocked ? LOCKED_PREVIEW.voters : (status?.voters ?? null);
   const askSignIn = complete && !authLoading && !user && !!supabase;
+  const { slug: ownSlug } = useOwnPlayerSlug();
 
   return (
     <PageShell {...SET_POLL_TITLE} fillPhone>
@@ -79,6 +83,7 @@ export function SetPollPage() {
           notice={notice}
           onSignIn={askSignIn ? signIn : null}
           images={images}
+          headerAction={ownSlug ? <SetTierListButton path={setTiersPath(ownSlug)} /> : null}
         />
       </Container>
       <SetPollDevPanel />

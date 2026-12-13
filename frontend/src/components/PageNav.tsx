@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link, type To } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "./Icons";
 import { cn } from "../lib/utils";
@@ -104,16 +105,19 @@ export function MobilePageHeader({
   nextTo,
   prevAriaLabel,
   nextAriaLabel,
+  trailing = null,
 }: {
   backTo?: To;
   backOnClick?: () => void;
-  prevTo: To | null;
-  nextTo: To | null;
+  prevTo?: To | null;
+  nextTo?: To | null;
   prevAriaLabel?: string;
   nextAriaLabel?: string;
+  trailing?: ReactNode;
 }) {
+  const paged = prevTo !== undefined || nextTo !== undefined;
   return (
-    <header className="py-3 px-[18px] border-b border-border grid grid-cols-3 items-center">
+    <header className="relative py-3 px-[18px] border-b border-border grid grid-cols-3 items-center">
       <BackButton to={backTo} onClick={backOnClick} compact inline />
       <Link to="/" className="flex justify-center no-underline" aria-label="Home">
         <div className="flex items-center overflow-visible" style={{ height: 14 }}>
@@ -121,13 +125,17 @@ export function MobilePageHeader({
         </div>
       </Link>
       <div className="justify-self-end">
-        <PrevNextNav
-          prevTo={prevTo}
-          nextTo={nextTo}
-          prevAriaLabel={prevAriaLabel}
-          nextAriaLabel={nextAriaLabel}
-          compact
-        />
+        {paged ? (
+          <PrevNextNav
+            prevTo={prevTo ?? null}
+            nextTo={nextTo ?? null}
+            prevAriaLabel={prevAriaLabel}
+            nextAriaLabel={nextAriaLabel}
+            compact
+          />
+        ) : (
+          trailing
+        )}
       </div>
     </header>
   );

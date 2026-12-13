@@ -12,7 +12,7 @@ import { cn } from "../../lib/utils";
 import { MEDAL_COLOR } from "../p0p1/P0P1BallotScorecard";
 import { Tooltip } from "../Tooltip";
 import { SetGlyph } from "../Brand";
-import { DiscordIcon } from "../BrandIcons";
+import { DiscordSignInButton } from "../DiscordSignInButton";
 import { ScoreNumber, SetArt, SetWordmark } from "./parts";
 
 export const COMMUNITY_WIDTH = "lg:w-[54%] xl:w-[680px]";
@@ -45,7 +45,7 @@ export const CommunityColumn = memo(function CommunityColumn({
         className,
       )}
     >
-      {onSignIn ? <SignInToSubmit onSignIn={onSignIn} /> : null}
+      {onSignIn ? <DiscordSignInButton label="SIGN IN WITH DISCORD TO ADD YOUR VOTE" onSignIn={onSignIn} /> : null}
       {notice ? (
         <GrayedRanking notice={notice} />
       ) : (
@@ -68,19 +68,6 @@ export const CommunityColumn = memo(function CommunityColumn({
     </section>
   );
 });
-
-function SignInToSubmit({ onSignIn }: { onSignIn: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onSignIn}
-      className="flex shrink-0 items-center justify-center gap-3 rounded border border-[#5865F2] bg-[#5865F2] px-4 py-2.5 font-display text-[15px] tracking-[0.12em] text-white transition-[filter] hover:brightness-110 lg:text-[17px]"
-    >
-      <DiscordIcon size={20} />
-      SIGN IN WITH DISCORD TO ADD YOUR VOTE
-    </button>
-  );
-}
 
 function GrayedRanking({ notice }: { notice: CommunityNotice }) {
   return (

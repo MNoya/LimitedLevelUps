@@ -47,6 +47,7 @@ import { FitText } from "../components/FitText";
 import { aggregate, BreakdownPanel, COLOR_KEYS, COLOR_NAMES } from "../components/player/BreakdownPanel";
 import { ArenaRankIcon } from "../components/ArenaRankIcon";
 import { GoToTopButton } from "../components/GoToTopButton";
+import { SetTiersLink } from "../components/setTiers/SetTiersLink";
 import { Tooltip } from "../components/Tooltip";
 
 import {
@@ -498,6 +499,7 @@ function LifetimePlayer({
             <StatChip label="RECORD" value={recordChipValue(stats.wins, stats.losses)} />
             <StatChip label="WIN %" value={winRateChipValue(stats.wins, stats.losses, wp)} />
           </div>
+          <SetTiersLink slug={profile.slug} className="mt-3 w-full justify-center" />
         </section>
         <div className="flex items-stretch border-b border-border bg-surface h-11">
           <LeftPaneTab
@@ -572,6 +574,7 @@ function LifetimePlayer({
               ) : (
                 <span className="text-muted text-[22px]">ALL SETS</span>
               )}
+              <SetTiersLink slug={profile.slug} />
             </div>
           </div>
           <div className="ml-auto flex items-stretch gap-4 min-w-0">

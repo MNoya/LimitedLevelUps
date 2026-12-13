@@ -7,12 +7,15 @@ import { supabase } from "./supabase";
 import {
   POLL_SETS,
   TIERS,
+  ballotFromRows,
   communityResults,
   mockVoterCount,
   type Ballot,
+  type BallotRow,
   type CommunityResult,
 } from "./setPoll";
 import { SET_POLL_YEAR } from "./setPollMeta";
+import { PLAYER_SET_TIERS_QUERY } from "./setTiersMeta";
 
 export interface PollStatus {
   voters: number;
@@ -102,6 +105,7 @@ export function useBallotSync({
           recordSavedVote(setServerVote, userId, hasVote(ballot));
           queryClient.invalidateQueries({ queryKey: STATUS_KEY });
           queryClient.invalidateQueries({ queryKey: RESULTS_KEY });
+          queryClient.invalidateQueries({ queryKey: [PLAYER_SET_TIERS_QUERY] });
         },
         () => undefined,
       );
@@ -144,12 +148,6 @@ interface ResultRow {
   tier_c: number;
   tier_d: number;
   tier_f: number;
-}
-
-interface BallotRow {
-  set_code: string;
-  score: number;
-  position: number;
 }
 
 const fetchStatus = async (): Promise<PollStatus> => {
@@ -196,12 +194,7 @@ const fetchOwnBallot = async (): Promise<{ scores: Ballot; order: string[] }> =>
     .select("set_code,score,position")
     .eq("year", SET_POLL_YEAR);
   if (error) throw error;
-  const rows = ((data ?? []) as BallotRow[]).sort((a, b) => a.position - b.position);
-  const scores: Ballot = {};
-  for (const row of rows) {
-    scores[row.set_code] = row.score;
-  }
-  return { scores, order: rows.map((row) => row.set_code) };
+  return ballotFromRows((data ?? []) as BallotRow[]);
 };
 
 const saveBallot = async (ballot: Ballot, order: string[]): Promise<void> => {
@@ -258,7 +251,7 @@ const votersWithOwnBallot = (
 const signature = (ballot: Ballot, order: string[]) =>
   JSON.stringify(order.filter((code) => ballot[code]).map((code) => [code, ballot[code]]));
 
-const signedInUserId = async (): Promise<string> => {
+export const signedInUserId = async (): Promise<string> => {
   const userId = DEV_AUTH_USER?.id ?? (await supabase!.auth.getSession()).data.session?.user.id;
   if (!userId) throw new Error("Not authenticated");
   return userId;

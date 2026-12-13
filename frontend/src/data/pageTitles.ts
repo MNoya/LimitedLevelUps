@@ -12,6 +12,7 @@ export const P0P1_TITLE: PageTitle = { subtitle: "P0 P1 Challenge", subtitleShor
 export const PLAYER_PROFILE_TITLE: PageTitle = { subtitle: "PLAYER PROFILE" };
 export const SCORING_LAB_TITLE: PageTitle = { subtitle: "SCORING LAB" };
 export const SET_POLL_TITLE: PageTitle = { subtitle: "SET OF THE YEAR" };
+export const SET_TIERS_TITLE: PageTitle = { subtitle: "SET TIER LIST" };
 export const TROPHY_MAGE_TITLE: PageTitle = { subtitle: "TROPHY MAGE" };
 export const WHATS_NEW_PAGE_TITLE: PageTitle = { subtitle: "WHAT'S NEW" };
 export const WHEEL_OF_FORTUNE_TITLE: PageTitle = { subtitle: "WHEEL OF FORTUNE" };

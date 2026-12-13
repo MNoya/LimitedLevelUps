@@ -94,6 +94,21 @@ export function tierOfScore(score: number): Tier {
 
 export type Ballot = Record<string, number>;
 
+export interface BallotRow {
+  set_code: string;
+  score: number;
+  position: number;
+}
+
+export function ballotFromRows(rows: BallotRow[]): { scores: Ballot; order: string[] } {
+  const sorted = [...rows].sort((a, b) => a.position - b.position || a.set_code.localeCompare(b.set_code));
+  const scores: Ballot = {};
+  for (const row of sorted) {
+    scores[row.set_code] = row.score;
+  }
+  return { scores, order: sorted.map((row) => row.set_code) };
+}
+
 export function ratedCount(ballot: Ballot): number {
   let count = 0;
   for (const set of POLL_SETS) {
@@ -127,6 +142,18 @@ export function useBallot() {
     reset: ballotStore.reset,
     replace: ballotStore.replace,
   };
+}
+
+export function placeInOrder(order: string[], code: string, before: string | null, after: string | null): string[] {
+  const placed = order.filter((other) => other !== code);
+  let at = placed.length;
+  if (before !== null && placed.includes(before)) {
+    at = placed.indexOf(before);
+  } else if (after !== null && placed.includes(after)) {
+    at = placed.indexOf(after) + 1;
+  }
+  placed.splice(at, 0, code);
+  return placed;
 }
 
 export interface CommunityResult {
@@ -228,14 +255,7 @@ class BallotStore {
   get = () => this.current;
 
   placeAt = (code: string, score: number, before: string | null, after: string | null) => {
-    const order = this.current.order.filter((other) => other !== code);
-    let at = order.length;
-    if (before !== null && order.includes(before)) {
-      at = order.indexOf(before);
-    } else if (after !== null && order.includes(after)) {
-      at = order.indexOf(after) + 1;
-    }
-    order.splice(at, 0, code);
+    const order = placeInOrder(this.current.order, code, before, after);
     this.write({ ...this.current.scores, [code]: score }, order, this.withoutSkip(code));
   };
 

@@ -333,6 +333,21 @@ class SetPollBallot(Base):
     )
 
 
+class SetTier(Base):
+    __tablename__ = "set_tiers"
+
+    user_id    = Column(UUID(as_uuid=True), nullable=False)
+    set_code   = Column(Text, nullable=False)
+    score      = Column(SmallInteger, nullable=False)
+    position   = Column(SmallInteger, nullable=False, server_default="0")
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        PrimaryKeyConstraint("user_id", "set_code"),
+        CheckConstraint("score IN (10, 8, 6, 4, 2, 1, 0)", name="set_tiers_score"),
+    )
+
+
 class TrackerCollection(Base):
     __tablename__ = "tracker_collection"
 

@@ -295,19 +295,12 @@ export function AppHeader({
         {!isMobile && <DesktopAuth />}
 
         {hasMenu && (
-          <button
-            type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            className={cn(
-              "relative w-12 h-12 border flex items-center justify-center cursor-pointer transition-colors",
-              menuOpen ? "border-green text-green bg-surface" : "border-border2 text-muted bg-transparent",
-            )}
-          >
-            <span className="text-[28px] leading-none">{menuOpen ? "×" : "≡"}</span>
-            {updatesInMenu && whatsNewUnseen && !menuOpen && <WhatsNewDot />}
-          </button>
+          <MenuToggle
+            open={menuOpen}
+            onToggle={() => setMenuOpen((o) => !o)}
+            dot={updatesInMenu && whatsNewUnseen}
+            sizeClass="w-12 h-12 text-[28px]"
+          />
         )}
       </div>
 
@@ -321,6 +314,62 @@ export function AppHeader({
         />
       )}
     </header>
+  );
+}
+
+export function PhoneMenuButton() {
+  const loc = useLocation();
+  const [open, setOpen] = useState(false);
+  const items = useMemo(() => [HOME_ITEM, ...navItemsFor(loc.pathname)], [loc.pathname]);
+  const whatsNewUnseen = useWhatsNewUnseen();
+
+  useEffect(() => {
+    setOpen(false);
+  }, [loc.pathname]);
+
+  useBodyScrollLock(open);
+
+  return (
+    <>
+      <MenuToggle
+        open={open}
+        onToggle={() => setOpen((o) => !o)}
+        dot={whatsNewUnseen}
+        sizeClass="w-7 h-7 -my-[7px] text-[22px]"
+      />
+      {open && (
+        <MobileMenu items={items} includeWhatsNew includeAuth pathname={loc.pathname} onClose={() => setOpen(false)} />
+      )}
+    </>
+  );
+}
+
+function MenuToggle({
+  open,
+  onToggle,
+  dot,
+  sizeClass,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  dot: boolean;
+  sizeClass: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={open ? "Close menu" : "Open menu"}
+      aria-expanded={open}
+      className={cn(
+        "relative border flex items-center justify-center cursor-pointer transition-colors",
+        sizeClass,
+        open ? "border-green text-green bg-surface" : "border-border2 text-muted bg-transparent",
+      )}
+    >
+      <span className="leading-none">{open ? "×" : "≡"}</span>
+      {dot && !open && <WhatsNewDot />}
+    </button>
   );
 }
 

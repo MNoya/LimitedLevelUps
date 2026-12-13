@@ -415,6 +415,11 @@ const resolveRoute = async (
   if (section === "daily-sealed") {
     return dailySealedRoute(rest[0]);
   }
+  if (section === SET_TIER_LIST_SEGMENT && rest.length === 0) {
+    const boardShot: ImageIntent = { kind: "asset", path: "/whats-new-images/set-tier-list.webp" };
+    const meta = { ...page("Set Tier List", SET_TIER_LIST_DESCRIPTION, boardShot), largeImage: true };
+    return resolved(meta, `/${SET_TIER_LIST_SEGMENT}`);
+  }
   if (section === "set-of-the-year") {
     const description = `Make your personal tier list and check how the community ranked the sets of ${SET_POLL_YEAR}`;
     const tierListShot: ImageIntent = { kind: "asset", path: "/whats-new-images/set-of-the-year.webp" };
@@ -511,6 +516,7 @@ const matchesAppRoute = (segments: string[]): boolean => {
     "/daily-sealed",
     "/daily-sealed/:day",
     "/set-of-the-year",
+    "/set-tier-list",
     "/wheel-of-fortune",
     "/wheel-of-fortune/:play",
     "/pro-play",
@@ -535,9 +541,20 @@ const playerRoute = async (rawSlug: string, rawSetCode: string | undefined): Pro
   const slug = rawSlug.toLowerCase();
   const player = await lookupPlayer(slug);
   const name = player.status === "found" ? player.name : slugToName(slug);
+  if (rawSetCode?.toLowerCase() === SET_TIER_LIST_SEGMENT) {
+    const meta = {
+      ...playerMeta(name, slug),
+      ogTitle: `${name}'s Set Tier List`,
+      description: "All sets ranked",
+    };
+    return resolved(meta, `/player/${slug}/${SET_TIER_LIST_SEGMENT}`, player.status === "missing");
+  }
   const canonicalPath = rawSetCode ? `/player/${slug}/${rawSetCode.toUpperCase()}` : `/player/${slug}`;
   return resolved(playerMeta(name, slug), canonicalPath, player.status === "missing");
 };
+
+const SET_TIER_LIST_SEGMENT = "set-tier-list";
+const SET_TIER_LIST_DESCRIPTION = "Rank every set on Arena and more!";
 
 const LEADERBOARD_SUBPAGES: Record<string, RouteMeta> = {
   about: page("About", "Learn how the community leaderboard works"),

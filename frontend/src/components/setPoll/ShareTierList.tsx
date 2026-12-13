@@ -13,27 +13,52 @@ import { setLogoSrc } from "../wrapped/parts";
 import { DisplayUrl } from "../wrapped/shareCanvas";
 import { TILE_ASPECT, fitTileHeight } from "./tileFit";
 
-export interface ShareRow {
+interface ShareRow<S extends ShareSet> {
   tier: Tier;
-  sets: PollSet[];
+  sets: S[];
+}
+
+export interface ShareSet {
+  code: string;
+}
+
+export interface ShareCardSpec<S extends ShareSet> {
+  owner: Voter | null;
+  title: ReactNode;
+  anonymousTitle?: ReactNode;
+  url: string;
+  fileName: string;
+  tileAspect: number;
+  skipCaption: ReactNode;
+  oneLinePerTier: boolean;
+  ready: boolean;
+  renderTile: (set: S, height: number) => ReactNode;
 }
 
 export interface TierListImage {
   stage: ReactNode;
   blob: Blob | null;
   failed: boolean;
+  fileName: string;
+  aspect: number;
 }
 
-export function useTierListImage(rows: ShareRow[], images: CardImages, enabled: boolean): TierListImage {
+export function useTierListImage<S extends ShareSet>(
+  rows: ShareRow<S>[],
+  spec: ShareCardSpec<S>,
+  enabled: boolean,
+): TierListImage {
   const stageRef = useRef<HTMLDivElement>(null);
-  const { user } = useAuth();
-  const voter = user ? { username: user.username, avatarUrl: user.avatarUrl } : null;
-  const key = JSON.stringify({ voter, rows: rows.map((row) => row.sets.map((set) => set.code)) });
+  const key = JSON.stringify({
+    owner: spec.owner,
+    file: spec.fileName,
+    rows: rows.map((row) => row.sets.map((set) => set.code)),
+  });
   const [built, setBuilt] = useState<{ key: string; blob: Blob | null } | null>(null);
 
   useEffect(() => {
     const node = stageRef.current;
-    if (!enabled || !images.ready || !node || builtImages.has(key)) {
+    if (!enabled || !spec.ready || !node || builtImages.has(key)) {
       return;
     }
     let cancelled = false;
@@ -52,7 +77,7 @@ export function useTierListImage(rows: ShareRow[], images: CardImages, enabled: 
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [enabled, images.ready, key]);
+  }, [enabled, spec.ready, key]);
 
   const blob = builtImages.get(key) ?? null;
   const stage = useMemo(
@@ -61,15 +86,40 @@ export function useTierListImage(rows: ShareRow[], images: CardImages, enabled: 
         ? createPortal(
             <div aria-hidden className="pointer-events-none fixed left-[-100000px] top-0">
               <div ref={stageRef}>
-                <ShareCard rows={rows} images={images} voter={voter} />
+                <ShareCard rows={rows} spec={spec} />
               </div>
             </div>,
             document.body,
           )
         : null,
-    [enabled, key, images],
+    [enabled, key, spec.ready],
   );
-  return { stage, blob, failed: !blob && built?.key === key };
+  const { width, height } = cardLayout(rows, spec);
+  return { stage, blob, failed: !blob && built?.key === key, fileName: spec.fileName, aspect: width / height };
+}
+
+export function usePollShareSpec(images: CardImages): ShareCardSpec<PollSet> {
+  const { user } = useAuth();
+  return {
+    owner: user ? { username: user.username, avatarUrl: user.avatarUrl } : null,
+    title: (
+      <>
+        SETS OF <span className="text-green">{SET_POLL_YEAR}</span>
+      </>
+    ),
+    anonymousTitle: (
+      <>
+        MY SETS OF <span className="text-green">{SET_POLL_YEAR}</span>
+      </>
+    ),
+    url: "LimitedLevelUps.com/Set-Of-The-Year",
+    fileName: `sets-of-${SET_POLL_YEAR}.png`,
+    tileAspect: TILE_ASPECT,
+    skipCaption: SKIP_TIER.label,
+    oneLinePerTier: false,
+    ready: images.ready,
+    renderTile: (set, height) => <PollShareTile key={set.code} set={set} images={images} height={height} />,
+  };
 }
 
 const builtImages = new Map<string, Blob>();
@@ -104,10 +154,10 @@ export function ShareButton({
 }
 
 export function ShareTierListModal({ image, onClose }: { image: TierListImage; onClose: () => void }) {
-  const { blob, failed } = image;
+  const { blob, failed, fileName, aspect } = image;
   const [copied, setCopied] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const file = useMemo(() => (blob ? new File([blob], FILE_NAME, { type: "image/png" }) : null), [blob]);
+  const file = useMemo(() => (blob ? new File([blob], fileName, { type: "image/png" }) : null), [blob, fileName]);
   const canShare = useMemo(() => canShareFiles(), []);
   const canCopy = canCopyImages();
 
@@ -140,7 +190,8 @@ export function ShareTierListModal({ image, onClose }: { image: TierListImage; o
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-2" onClick={onClose}>
       <div
-        className="flex max-h-full w-full max-w-[460px] flex-col gap-2 rounded-md border border-border2 bg-surface p-2 lg:gap-3 lg:p-3"
+        className="flex max-h-full w-full flex-col gap-2 rounded-md border border-border2 bg-surface p-2 lg:gap-3 lg:p-3"
+        style={{ maxWidth: Math.round(MODAL_PREVIEW_HEIGHT * aspect) + MODAL_CHROME_X }}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="relative flex items-center justify-center">
@@ -154,7 +205,10 @@ export function ShareTierListModal({ image, onClose }: { image: TierListImage; o
             <X size={18} />
           </button>
         </div>
-        <div className="relative mx-auto aspect-[4/5] w-full max-w-[calc((100dvh-120px)*0.8)] overflow-hidden rounded bg-bg">
+        <div
+          className="relative mx-auto w-full overflow-hidden rounded bg-bg"
+          style={{ aspectRatio: aspect, maxWidth: `calc((100dvh - 120px) * ${aspect})` }}
+        >
           {imageUrl ? (
             <img src={imageUrl} alt="Your tier list" className="absolute inset-0 h-full w-full" />
           ) : (
@@ -166,7 +220,11 @@ export function ShareTierListModal({ image, onClose }: { image: TierListImage; o
         <div className="flex items-center justify-end gap-2 max-lg:[&>*]:flex-1">
           {canShare ? <ModalAction disabled={!file} onClick={share} icon={<Share2 size={15} />} label="SHARE" /> : null}
           {imageUrl ? (
-            <a href={imageUrl} download={FILE_NAME} className={cn(ACTION, "border-border2 text-text hover:border-white/40")}>
+            <a
+              href={imageUrl}
+              download={fileName}
+              className={cn(ACTION, "border-border2 text-text hover:border-white/40")}
+            >
               <Download size={15} />
               DOWNLOAD
             </a>
@@ -191,7 +249,6 @@ export function ShareTierListModal({ image, onClose }: { image: TierListImage; o
   );
 }
 
-const FILE_NAME = `sets-of-${SET_POLL_YEAR}.png`;
 const ACTION =
   "flex h-9 items-center justify-center gap-2 rounded border px-4 font-display text-[14px] tracking-[0.14em] no-underline";
 
@@ -221,64 +278,83 @@ function ModalAction({
 
 type Voter = Pick<AuthUser, "username" | "avatarUrl">;
 
-function ShareCard({ rows, images, voter }: { rows: ShareRow[]; images: CardImages; voter: Voter | null }) {
-  const tileHeight = fitTileHeight({
-    boardHeight: CARD.boardHeight,
-    rowGap: CARD.rowGap,
-    boxWidth: CARD.boxWidth,
-    boxChrome: CARD.boxPadding * 2,
-    tileGap: CARD.tileGap,
-    counts: rows.map((row) => row.sets.length),
-  });
+function ShareCard<S extends ShareSet>({ rows, spec }: { rows: ShareRow<S>[]; spec: ShareCardSpec<S> }) {
+  const { width, tileHeight } = cardLayout(rows, spec);
   const urlBelowBoard = skippedCount(rows) > 2;
   return (
     <div
       className="relative flex flex-col bg-bg text-text"
-      style={{ width: CARD.width, height: CARD.height, padding: CARD.padding, gap: CARD.sectionGap }}
+      style={{ width, height: CARD.height, padding: CARD.padding, gap: CARD.sectionGap }}
     >
-      {voter ? <VoterHeader voter={voter} /> : <AnonymousHeader />}
-      <div
-        className="relative flex flex-col"
-        style={{ height: CARD.boardHeight, gap: CARD.rowGap }}
-      >
+      {spec.owner ? (
+        <VoterHeader voter={spec.owner} title={spec.title} />
+      ) : (
+        <AnonymousHeader title={spec.anonymousTitle ?? spec.title} />
+      )}
+      <div className="relative flex flex-col" style={{ height: CARD.boardHeight, gap: CARD.rowGap }}>
         {rows.map(({ tier, sets }) => (
           <div key={tier.label} className="flex min-h-0 flex-[1_1_auto] bg-surface">
             <span
               className={cn(
-                "flex shrink-0 items-center justify-center font-display text-bg",
-                tier === SKIP_TIER ? "text-[17px] tracking-[0.06em]" : "text-[32px]",
+                "flex shrink-0 items-center justify-center font-display",
+                tier === SKIP_TIER
+                  ? "bg-surface2 text-center text-[17px] leading-[1.1] tracking-[0.06em] text-muted"
+                  : "text-[32px] text-bg",
               )}
-              style={{ width: CARD.letterWidth, backgroundColor: tierColor(tier) }}
+              style={{ width: CARD.letterWidth, ...(tier === SKIP_TIER ? {} : { backgroundColor: tierColor(tier) }) }}
             >
-              {tier.label}
+              {tier === SKIP_TIER ? spec.skipCaption : tier.label}
             </span>
             <div
               className="flex flex-1 flex-wrap content-center"
               style={{ padding: CARD.boxPadding, gap: CARD.tileGap, minHeight: tileHeight + CARD.boxPadding * 2 }}
             >
-              {sets.map((set) => (
-                <ShareTile key={set.code} set={set} images={images} height={tileHeight} />
-              ))}
+              {sets.map((set) => spec.renderTile(set, tileHeight))}
             </div>
           </div>
         ))}
-        {urlBelowBoard ? null : <ShareUrl className="bottom-2.5 right-3" />}
+        {urlBelowBoard ? null : <ShareUrl text={spec.url} className="bottom-2.5 right-3" />}
       </div>
-      {urlBelowBoard ? <ShareUrl className="bottom-0 right-[30px]" /> : null}
+      {urlBelowBoard ? <ShareUrl text={spec.url} className="bottom-0 right-[30px]" /> : null}
     </div>
   );
 }
 
-function ShareUrl({ className }: { className: string }) {
+function cardLayout<S extends ShareSet>(rows: ShareRow<S>[], spec: ShareCardSpec<S>) {
+  const counts = rows.map((row) => row.sets.length);
+  if (!spec.oneLinePerTier) {
+    const tileHeight = fitTileHeight({
+      boardHeight: CARD.boardHeight,
+      rowGap: CARD.rowGap,
+      boxWidth: CARD.boxWidth,
+      boxChrome: CARD.boxPadding * 2,
+      tileGap: CARD.tileGap,
+      counts,
+      aspect: spec.tileAspect,
+    });
+    return { width: CARD.width, height: CARD.height, tileHeight };
+  }
+  const rowHeight = (CARD.boardHeight - CARD.rowGap * (rows.length - 1)) / rows.length;
+  const tileHeight = Math.floor(rowHeight - CARD.boxPadding * 2);
+  let widest = 0;
+  for (const count of counts) {
+    widest = Math.max(widest, count);
+  }
+  const tilesWidth = widest * tileHeight * spec.tileAspect + Math.max(0, widest - 1) * CARD.tileGap;
+  const width = Math.max(CARD.width, Math.ceil(CARD.width - CARD.boxWidth + tilesWidth) + ROUNDING_SLACK_PX);
+  return { width, height: CARD.height, tileHeight };
+}
+
+function ShareUrl({ text, className }: { text: string; className: string }) {
   return (
     <span className={cn("absolute flex items-center gap-1.5 opacity-80", className)}>
       <ALogo size={16} />
-      <DisplayUrl text="LimitedLevelUps.com/Set-Of-The-Year" capitalSize={14} />
+      <DisplayUrl text={text} capitalSize={14} />
     </span>
   );
 }
 
-function skippedCount(rows: ShareRow[]): number {
+function skippedCount<S extends ShareSet>(rows: ShareRow<S>[]): number {
   for (const row of rows) {
     if (row.tier === SKIP_TIER) {
       return row.sets.length;
@@ -287,6 +363,9 @@ function skippedCount(rows: ShareRow[]): number {
   return 0;
 }
 
+const MODAL_PREVIEW_HEIGHT = 560;
+const ROUNDING_SLACK_PX = 2;
+const MODAL_CHROME_X = 24;
 const CARD_WIDTH = 540;
 const CARD_HEIGHT = 675;
 const CARD_PADDING = 18;
@@ -304,7 +383,7 @@ const CARD = {
   boxWidth: CARD_WIDTH - CARD_PADDING * 2 - 52 - 4 * 2,
 };
 
-function VoterHeader({ voter }: { voter: Voter }) {
+function VoterHeader({ voter, title }: { voter: Voter; title: ReactNode }) {
   return (
     <div className="flex items-center gap-3" style={{ height: CARD.headerHeight }}>
       <span className="flex shrink-0 justify-center" style={{ width: CARD.letterWidth }}>
@@ -316,19 +395,15 @@ function VoterHeader({ voter }: { voter: Voter }) {
       >
         {voter.username}
       </span>
-      <span className="shrink-0 font-display text-[30px] leading-none tracking-[0.06em] pt-[3px]">
-        SETS OF <span className="text-green">{SET_POLL_YEAR}</span>
-      </span>
+      <span className="shrink-0 font-display text-[30px] leading-none tracking-[0.06em] pt-[3px]">{title}</span>
     </div>
   );
 }
 
-function AnonymousHeader() {
+function AnonymousHeader({ title }: { title: ReactNode }) {
   return (
     <div className="flex items-center justify-center" style={{ height: CARD.headerHeight }}>
-      <span className="font-display text-[34px] leading-none tracking-[0.06em]">
-        MY SETS OF <span className="text-green">{SET_POLL_YEAR}</span>
-      </span>
+      <span className="font-display text-[34px] leading-none tracking-[0.06em]">{title}</span>
     </div>
   );
 }
@@ -343,7 +418,7 @@ const voterNameSize = (name: string) => {
   return Math.max(VOTER_NAME_MIN_SIZE, Math.min(VOTER_NAME_MAX_SIZE, fit));
 };
 
-function ShareTile({ set, images, height }: { set: PollSet; images: CardImages; height: number }) {
+function PollShareTile({ set, images, height }: { set: PollSet; images: CardImages; height: number }) {
   const art = cardArtSources(set.artCard, set.code, images)[0];
   const logo = setLogoSrc(set.code);
   return (

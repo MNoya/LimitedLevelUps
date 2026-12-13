@@ -116,7 +116,7 @@ export function isSoup(colors: string | null | undefined, isCube: boolean): bool
   return isCube ? colorsOf(colors).length >= 3 : true;
 }
 
-function parseLocalDate(iso: string): Date {
+export function parseLocalDate(iso: string): Date {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   return new Date(y, m - 1, d);
 }

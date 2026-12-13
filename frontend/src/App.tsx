@@ -21,6 +21,7 @@ import { preloadGuildLogos } from "./data/guild-art";
 import { registerPage, registeredTitleFor, startPagePreloadOnIntent } from "./lib/page-registry";
 import { POD_HEAD_TO_HEAD_PATH } from "./data/podPageMeta";
 import { SET_POLL_PATH } from "./data/setPollMeta";
+import { SET_TIERS_ENTRY_PATH, SET_TIERS_SEGMENT } from "./data/setTiersMeta";
 import {
   ABOUT_TITLE,
   DAILY_SEALED_TITLE,
@@ -31,6 +32,7 @@ import {
   POD_DRAFT_BREAKDOWN_TITLE,
   SCORING_LAB_TITLE,
   SET_POLL_TITLE,
+  SET_TIERS_TITLE,
   TROPHY_MAGE_TITLE,
   WHATS_NEW_PAGE_TITLE,
   WHEEL_OF_FORTUNE_TITLE,
@@ -52,6 +54,18 @@ import {
 
 const EpisodesPage = lazyPage(() => import("./pages/EpisodesPage"), "EpisodesPage", /^\/episodes(\/|$)/);
 const CommunityPage = lazyPage(() => import("./pages/CommunityPage"), "CommunityPage", /^\/community$/);
+const SetTierListEntryPage = lazyPage(
+  () => import("./pages/SetTierListEntryPage"),
+  "SetTierListEntryPage",
+  new RegExp(`^${SET_TIERS_ENTRY_PATH}$`),
+  SET_TIERS_TITLE,
+);
+const SetTiersPage = lazyPage(
+  () => import("./pages/SetTiersPage"),
+  "SetTiersPage",
+  new RegExp(`^/player/[^/]+/${SET_TIERS_SEGMENT}$`),
+  SET_TIERS_TITLE,
+);
 const PlayerPage = lazyPage(
   () => import("./pages/PlayerPage"),
   "PlayerPage",
@@ -172,8 +186,10 @@ export const appRoutes = () => (
     <Route path="/leaderboard/scoring-lab" element={<ScoringLabPage />} />
     <Route path="/leaderboard/:setCode" element={<LeaderboardPage />} />
 
+    <Route path={SET_TIERS_ENTRY_PATH} element={<SetTierListEntryPage />} />
     <Route path="/player/profile" element={<MyProfilePage />} />
     <Route path="/player/:slug" element={<PlayerPage />} />
+    <Route path={`/player/:slug/${SET_TIERS_SEGMENT}`} element={<SetTiersPage />} />
     <Route path="/player/:slug/:setCode" element={<PlayerPage />} />
     <Route path="/player/:slug/:setCode/:trackerTab" element={<PlayerPage />} />
     <Route path="/leaderboard/player/:slug" element={<LegacyPlayerRedirect />} />

@@ -92,6 +92,7 @@ _TRACKER_TABLES = {
     "daily_sealed_builds": ("user_id", "day"),
     "daily_sealed_votes": ("user_id", "day"),
     "set_poll_ballots": ("user_id", "year", "set_code"),
+    "set_tiers": ("user_id", "set_code"),
 }
 DEV_USER_ID = "00000000-0000-4000-8000-000000000001"
 DEV_JWT_CLAIMS = json.dumps({"sub": DEV_USER_ID})
@@ -108,6 +109,12 @@ MY_ACCOUNTS_SQL = """
     ORDER BY count(de.id) DESC
 """
 MY_PLAYER_SQL = "SELECT slug FROM players WHERE active AND discord_id = :discord_id"
+PLAYER_SET_TIERS_SQL = """
+    SELECT p.slug, t.set_code, t.score, t.position
+    FROM set_tiers t
+    JOIN players p ON p.active AND p.discord_id = :discord_id
+    WHERE t.user_id = :dev_user
+"""
 DEV_IDENTITY = SiteIdentity(
     DEV_DISCORD_ID,
     os.environ.get("DEV_USERNAME", "localdev"),
@@ -180,6 +187,13 @@ async def _handle_view(request: web.Request) -> web.Response:
     if view == "public_my_player":
         with request.app["engine"].connect() as conn:
             rows = conn.execute(text(MY_PLAYER_SQL), {"discord_id": DEV_DISCORD_ID}).mappings().all()
+        return web.json_response([dict(r) for r in rows])
+    if view == "public_player_set_tiers":
+        where_sql, params = _build_where(request.query.items())
+        sql = f"SELECT * FROM ({PLAYER_SET_TIERS_SQL}) tiers" + (f" WHERE {where_sql}" if where_sql else "")
+        params |= {"discord_id": DEV_DISCORD_ID, "dev_user": DEV_USER_ID}
+        with request.app["engine"].connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
         return web.json_response([dict(r) for r in rows])
     if view == "public_my_player_accounts":
         with request.app["engine"].connect() as conn:
