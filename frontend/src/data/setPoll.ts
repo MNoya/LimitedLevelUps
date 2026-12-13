@@ -77,6 +77,11 @@ export const TIERS: Tier[] = [
   { label: "F", score: 1 },
 ];
 
+export const SKIP_TIER: Tier = { label: "SKIP", score: 0 };
+
+export const tierColor = (tier: Tier, alpha = 1) =>
+  tier === SKIP_TIER ? `hsl(220 8% 46% / ${alpha})` : scoreColor(tier.score, alpha);
+
 export function tierOfScore(score: number): Tier {
   let nearest = TIERS[0];
   for (const tier of TIERS) {
@@ -99,14 +104,25 @@ export function ratedCount(ballot: Ballot): number {
   return count;
 }
 
-export const ballotComplete = (ballot: Ballot) => ratedCount(ballot) === POLL_SETS.length;
+export function ballotComplete(ballot: Ballot, skipped: string[]): boolean {
+  const rated = ratedCount(ballot);
+  let skippedCount = 0;
+  for (const set of POLL_SETS) {
+    if (!ballot[set.code] && skipped.includes(set.code)) {
+      skippedCount += 1;
+    }
+  }
+  return rated > 0 && rated + skippedCount === POLL_SETS.length;
+}
 
 export function useBallot() {
-  const { scores, order } = useSyncExternalStore(ballotStore.subscribe, ballotStore.get, ballotStore.get);
+  const { scores, order, skipped } = useSyncExternalStore(ballotStore.subscribe, ballotStore.get, ballotStore.get);
   return {
     ballot: scores,
     order,
+    skipped,
     placeAt: ballotStore.placeAt,
+    skip: ballotStore.skip,
     clearScore: ballotStore.clearScore,
     reset: ballotStore.reset,
     replace: ballotStore.replace,
@@ -192,11 +208,13 @@ function mockHistogram(mean: number, voters: number): number[] {
 interface BallotState {
   scores: Ballot;
   order: string[];
+  skipped: string[];
 }
 
 class BallotStore {
   private scoresKey = `setPollBallot:${SET_POLL_YEAR}`;
   private orderKey = `setPollOrder:${SET_POLL_YEAR}`;
+  private skippedKey = `setPollSkipped:${SET_POLL_YEAR}`;
   private listeners = new Set<() => void>();
   private current: BallotState = this.read();
 
@@ -218,34 +236,57 @@ class BallotStore {
       at = order.indexOf(after) + 1;
     }
     order.splice(at, 0, code);
-    this.write({ ...this.current.scores, [code]: score }, order);
+    this.write({ ...this.current.scores, [code]: score }, order, this.withoutSkip(code));
+  };
+
+  skip = (code: string) => {
+    this.clear(code, [...this.withoutSkip(code), code]);
   };
 
   clearScore = (code: string) => {
+    this.clear(code, this.withoutSkip(code));
+  };
+
+  reset = () => this.write({}, [], []);
+
+  replace = (scores: Ballot, order: string[]) =>
+    this.write(
+      scores,
+      order,
+      this.current.skipped.filter((code) => !scores[code]),
+    );
+
+  private clear(code: string, skipped: string[]) {
     const scores = { ...this.current.scores };
     delete scores[code];
     this.write(
       scores,
       this.current.order.filter((other) => other !== code),
+      skipped,
     );
-  };
+  }
 
-  reset = () => this.write({}, []);
+  private withoutSkip(code: string) {
+    return this.current.skipped.filter((other) => other !== code);
+  }
 
-  replace = (scores: Ballot, order: string[]) => this.write(scores, order);
-
-  private write(scores: Ballot, order: string[]) {
-    this.current = { scores, order };
+  private write(scores: Ballot, order: string[], skipped: string[]) {
+    this.current = { scores, order, skipped };
     window.localStorage.setItem(this.scoresKey, JSON.stringify(scores));
     window.localStorage.setItem(this.orderKey, JSON.stringify(order));
+    window.localStorage.setItem(this.skippedKey, JSON.stringify(skipped));
     this.listeners.forEach((notify) => notify());
   }
 
   private read(): BallotState {
     if (typeof window === "undefined") {
-      return { scores: {}, order: [] };
+      return { scores: {}, order: [], skipped: [] };
     }
-    return { scores: readJson(this.scoresKey, {}), order: readJson(this.orderKey, []) };
+    return {
+      scores: readJson(this.scoresKey, {}),
+      order: readJson(this.orderKey, []),
+      skipped: readJson(this.skippedKey, []),
+    };
   }
 }
 

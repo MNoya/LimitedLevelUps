@@ -14,8 +14,10 @@ import type { CardImages } from "../../data/cardImages";
 import { SET_POLL_YEAR } from "../../data/setPollMeta";
 import {
   POLL_SETS,
+  SKIP_TIER,
   TIERS,
-  scoreColor,
+  ballotComplete,
+  tierColor,
   tierOfScore,
   type Ballot,
   type CommunityResult,
@@ -33,7 +35,9 @@ import { fitTileHeight } from "./tileFit";
 export function TierBoard({
   ballot,
   order,
+  skipped,
   onPlace,
+  onSkip,
   onClear,
   onReset,
   results,
@@ -44,7 +48,9 @@ export function TierBoard({
 }: {
   ballot: Ballot;
   order: string[];
+  skipped: string[];
   onPlace: (code: string, score: number, before: string | null, after: string | null) => void;
+  onSkip: (code: string) => void;
   onClear: (code: string) => void;
   onReset: () => void;
   results: CommunityResult[] | null;
@@ -58,17 +64,22 @@ export function TierBoard({
     onDrop: (code, target) => place(code, target),
     onTap: (code) => setHeld((current) => (current === code ? null : code)),
   });
-  const unplaced = POLL_SETS.filter((set) => !ballot[set.code]);
+  const skippedSets = POLL_SETS.filter((set) => !ballot[set.code] && skipped.includes(set.code));
+  const unplaced = POLL_SETS.filter((set) => !ballot[set.code] && !skipped.includes(set.code));
   const [phoneView, setPhoneView] = useState<"mine" | "community">("mine");
   const [sharing, setSharing] = useState(false);
-  const complete = unplaced.length === 0;
+  const complete = ballotComplete(ballot, skipped);
   const voted = unplaced.length < POLL_SETS.length;
 
   useEffect(() => {
     setPhoneView(complete ? "community" : "mine");
   }, [complete]);
 
+  const boardRows = skippedSets.length > 0 ? [...TIERS, SKIP_TIER] : TIERS;
   const membersOf = (tier: Tier) => {
+    if (tier === SKIP_TIER) {
+      return skippedSets;
+    }
     const members = POLL_SETS.filter((set) => ballot[set.code] && tierOfScore(ballot[set.code]).label === tier.label);
     return members.sort((a, b) => rankInOrder(order, a.code) - rankInOrder(order, b.code));
   };
@@ -80,6 +91,10 @@ export function TierBoard({
     }
     if (target.zone === TRAY) {
       onClear(code);
+      return;
+    }
+    if (target.zone === SKIP_TIER.label) {
+      onSkip(code);
       return;
     }
     const tier = TIERS.find((candidate) => candidate.label === target.zone)!;
@@ -94,7 +109,7 @@ export function TierBoard({
   };
 
   const shareImage = useTierListImage(
-    TIERS.map((tier) => ({ tier, sets: membersOf(tier) })),
+    boardRows.map((tier) => ({ tier, sets: membersOf(tier) })),
     images,
     complete,
   );
@@ -104,7 +119,7 @@ export function TierBoard({
   const choosing = held !== null || Boolean(drag?.active);
   const dragged = drag?.active ? POLL_SETS.find((set) => set.code === drag.code) : undefined;
   const { boardRef, tileHeight } = useBoardTileFit(
-    TIERS.map(
+    boardRows.map(
       (tier) =>
         membersOf(tier).filter((set) => set.code !== dragged?.code).length + (target?.zone === tier.label ? 1 : 0),
     ),
@@ -180,7 +195,7 @@ export function TierBoard({
           )}
           style={{ "--tile-h": `${tileHeight}px` } as CSSProperties}
         >
-          {TIERS.map((tier) => (
+          {boardRows.map((tier) => (
             <TierRow
               key={tier.label}
               tier={tier}
@@ -207,6 +222,11 @@ export function TierBoard({
             <GlideBox className="grid grid-cols-4 gap-1 lg:grid-cols-2 lg:gap-1.5">
               {unplaced.map((set) => tile(set))}
             </GlideBox>
+            <SkipZone
+              targeted={target?.zone === SKIP_TIER.label}
+              choosing={choosing}
+              onClick={() => held && place(held, { zone: SKIP_TIER.label, index: 0 })}
+            />
           </div>
         ) : null}
         {results ? (
@@ -250,20 +270,57 @@ function TierRow({
         choosing && "cursor-pointer",
         targeted && "bg-surface2",
       )}
-      style={targeted ? { boxShadow: `inset 0 0 0 2px ${scoreColor(tier.score)}` } : undefined}
+      style={targeted ? { boxShadow: `inset 0 0 0 2px ${tierColor(tier)}` } : undefined}
     >
       <span
-        className="flex w-11 shrink-0 items-center justify-center font-display text-[26px] text-bg lg:w-24 lg:text-[52px]"
-        style={{ backgroundColor: scoreColor(tier.score) }}
+        className={cn(
+          "flex w-11 shrink-0 items-center justify-center font-display text-bg lg:w-24",
+          tier === SKIP_TIER ? "text-[14px] tracking-[0.06em] lg:text-[28px]" : "text-[26px] lg:text-[52px]",
+        )}
+        style={{ backgroundColor: tierColor(tier) }}
       >
         {tier.label}
       </span>
       <GlideBox
         className="m-1 flex min-h-[calc(var(--tile-h)+4px)] flex-1 flex-wrap content-center gap-1 rounded-[2px] border border-dashed p-px transition-colors lg:m-1.5 lg:gap-1.5"
-        style={{ borderColor: choosing && !targeted ? scoreColor(tier.score, 0.9) : "transparent" }}
+        style={{ borderColor: choosing && !targeted ? tierColor(tier, 0.9) : "transparent" }}
       >
         {children}
       </GlideBox>
+    </div>
+  );
+}
+
+function SkipZone({
+  targeted,
+  choosing,
+  onClick,
+}: {
+  targeted: boolean;
+  choosing: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <div
+      data-drop={SKIP_TIER.label}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      className={cn(
+        "relative mt-auto grid grid-cols-4 gap-1 border border-dashed transition-colors lg:grid-cols-2 lg:gap-1.5",
+        choosing && "cursor-pointer",
+        targeted && "bg-surface2",
+      )}
+      style={{ borderColor: tierColor(SKIP_TIER, targeted || choosing ? 1 : 0.6) }}
+    >
+      <span className={cn(TRAY_TILE, "invisible")} />
+      <span
+        className="absolute inset-0 flex items-center justify-center font-display text-[14px] tracking-[0.14em] lg:text-[17px]"
+        style={{ color: tierColor(SKIP_TIER) }}
+      >
+        SKIP
+      </span>
     </div>
   );
 }
@@ -304,7 +361,7 @@ function Placeholder({ tier }: { tier: Tier }) {
   return (
     <span
       className={cn(BOARD_TILE, "shrink-0 border-2 border-dashed bg-white/5")}
-      style={{ borderColor: scoreColor(tier.score) }}
+      style={{ borderColor: tierColor(tier) }}
     />
   );
 }

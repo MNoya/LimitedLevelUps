@@ -20,7 +20,7 @@ import {
 import { SET_POLL_TITLE } from "../data/pageTitles";
 
 export function SetPollPage() {
-  const { ballot, order, placeAt, clearScore, reset, replace } = useBallot();
+  const { ballot, order, skipped, placeAt, skip, clearScore, reset, replace } = useBallot();
   const { user, signIn } = useAuth();
   const images = useSetArt();
   const statusQuery = usePollStatus();
@@ -36,7 +36,7 @@ export function SetPollPage() {
   });
 
   const phase = useSetPollPhase();
-  const complete = ballotComplete(ballot);
+  const complete = ballotComplete(ballot, skipped);
   const visible = resultsVisible(phase, complete);
   const forcedResults = phase === "results";
   const forcedLocked = phase === "locked";
@@ -69,7 +69,9 @@ export function SetPollPage() {
         <TierBoard
           ballot={ballot}
           order={order}
+          skipped={skipped}
           onPlace={placeAt}
+          onSkip={skip}
           onClear={clearScore}
           onReset={reset}
           results={shownResults}

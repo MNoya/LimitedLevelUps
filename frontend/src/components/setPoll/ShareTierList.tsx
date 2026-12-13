@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Download, Share2, X } from "lucide-react";
 import { cardArtSources, type CardImages } from "../../data/cardImages";
-import { scoreColor, type PollSet, type Tier } from "../../data/setPoll";
+import { SKIP_TIER, tierColor, type PollSet, type Tier } from "../../data/setPoll";
 import { SET_POLL_YEAR } from "../../data/setPollMeta";
 import { canCopyImages, renderShareImage } from "../../lib/share-image";
 import { cn } from "../../lib/utils";
@@ -230,9 +230,10 @@ function ShareCard({ rows, images, voter }: { rows: ShareRow[]; images: CardImag
     tileGap: CARD.tileGap,
     counts: rows.map((row) => row.sets.length),
   });
+  const urlBelowBoard = skippedCount(rows) > 2;
   return (
     <div
-      className="flex flex-col bg-bg text-text"
+      className="relative flex flex-col bg-bg text-text"
       style={{ width: CARD.width, height: CARD.height, padding: CARD.padding, gap: CARD.sectionGap }}
     >
       {voter ? <VoterHeader voter={voter} /> : <AnonymousHeader />}
@@ -243,8 +244,11 @@ function ShareCard({ rows, images, voter }: { rows: ShareRow[]; images: CardImag
         {rows.map(({ tier, sets }) => (
           <div key={tier.label} className="flex min-h-0 flex-[1_1_auto] bg-surface">
             <span
-              className="flex shrink-0 items-center justify-center font-display text-[32px] text-bg"
-              style={{ width: CARD.letterWidth, backgroundColor: scoreColor(tier.score) }}
+              className={cn(
+                "flex shrink-0 items-center justify-center font-display text-bg",
+                tier === SKIP_TIER ? "text-[17px] tracking-[0.06em]" : "text-[32px]",
+              )}
+              style={{ width: CARD.letterWidth, backgroundColor: tierColor(tier) }}
             >
               {tier.label}
             </span>
@@ -258,13 +262,29 @@ function ShareCard({ rows, images, voter }: { rows: ShareRow[]; images: CardImag
             </div>
           </div>
         ))}
-        <span className="absolute bottom-2.5 right-3 flex items-center gap-1.5 opacity-80">
-          <ALogo size={16} />
-          <DisplayUrl text="LimitedLevelUps.com/Set-Of-The-Year" capitalSize={14} />
-        </span>
+        {urlBelowBoard ? null : <ShareUrl className="bottom-2.5 right-3" />}
       </div>
+      {urlBelowBoard ? <ShareUrl className="bottom-0 right-[30px]" /> : null}
     </div>
   );
+}
+
+function ShareUrl({ className }: { className: string }) {
+  return (
+    <span className={cn("absolute flex items-center gap-1.5 opacity-80", className)}>
+      <ALogo size={16} />
+      <DisplayUrl text="LimitedLevelUps.com/Set-Of-The-Year" capitalSize={14} />
+    </span>
+  );
+}
+
+function skippedCount(rows: ShareRow[]): number {
+  for (const row of rows) {
+    if (row.tier === SKIP_TIER) {
+      return row.sets.length;
+    }
+  }
+  return 0;
 }
 
 const CARD_WIDTH = 540;
