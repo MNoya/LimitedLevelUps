@@ -48,7 +48,7 @@ import {
 import { skeletonsFor } from "../frontend/src/data/skeletons";
 import { WHATS_NEW_DESCRIPTION, WHATS_NEW_TITLE } from "../frontend/src/data/whatsNewMeta";
 import { FIRST_WRAPPED_YEAR, WRAPPED_YEAR } from "../frontend/src/data/wrapped";
-import { SET_POLL_PAGE_TITLE, SET_POLL_PATH, SET_POLL_YEAR } from "../frontend/src/data/setPollMeta";
+import { SET_POLL_PAGE_TITLE, SET_POLL_PATH, SET_POLL_TITLE, SET_POLL_YEAR } from "../frontend/src/data/setPollMeta";
 import { scryfallWebp } from "../frontend/src/data/scryfallImage";
 import { SET_ROWS_QUERY, type SetRow, restGet, restRows, toSetSummary } from "./_shared/public-data";
 import {
@@ -113,6 +113,7 @@ type RouteMeta = {
   description: string | null;
   image: ImageIntent;
   noImagePreview?: boolean;
+  largeImage?: boolean;
   crawlHtml?: string;
 };
 
@@ -331,6 +332,9 @@ export const onRequest: PagesFunction = async (context) => {
       .on('meta[property="og:image:width"]', dimensionHandler)
       .on('meta[property="og:image:height"]', dimensionHandler)
       .on('meta[property="og:image:alt"]', setContent(meta.ogTitle));
+    if (meta.largeImage) {
+      rewriter = rewriter.on('meta[name="twitter:card"]', setContent("summary_large_image"));
+    }
   }
 
   return rewriter.transform(baseResponse);
@@ -413,7 +417,9 @@ const resolveRoute = async (
   }
   if (section === "set-of-the-year") {
     const description = `Make your personal tier list and check how the community ranked the sets of ${SET_POLL_YEAR}`;
-    return resolved(page(SET_POLL_PAGE_TITLE, description), SET_POLL_PATH);
+    const tierListShot: ImageIntent = { kind: "asset", path: "/whats-new-images/set-of-the-year.webp" };
+    const meta = { ...page(SET_POLL_PAGE_TITLE, description, tierListShot), ogTitle: SET_POLL_TITLE, largeImage: true };
+    return resolved(meta, SET_POLL_PATH);
   }
   if (section === "wheel-of-fortune") {
     const wheelArt: ImageIntent = { kind: "asset", path: "/games/wheel-of-fortune/og-image.gif" };
