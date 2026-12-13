@@ -50,6 +50,8 @@ Once you understand the problem or request, rename the card so the board reads a
 - The description is the related discussion: the original message first, then the replies that matter from `messages_before` and `owner_followups`, one per line as `**author:** message`. Keep them verbatim, drop the unrelated chatter and write mentions as `@Name`. Describe an attachment only as far as you opened it.
 - End the description with the original `Reported by:` line and the Discord link, unchanged.
 
+Then rename this Claude session to the same title with `mcp__ccd_session_mgmt__set_session_title` and session_id `self`, so the sidebar names the work. When a run triages several reports, use the first report's title and add `and N more`.
+
 ## 3. Act on what you found
 
 Pick one per report:
