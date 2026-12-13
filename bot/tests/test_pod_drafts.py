@@ -32,7 +32,7 @@ from bot.services.pod_drafts import (
     set_participant_deck_colors,
     upsert_participant,
 )
-from bot.services.pod_practice import PACIFIC
+from bot.services.pod_practice import weekly_pods_on
 from bot.services.pod_schedule import SCHEDULE_TZ
 
 
@@ -795,8 +795,9 @@ def test_capture_deck_screenshot_gating(
 )
 def test_practice_pod_opens_deck_slot_after_draft(session, current_round, existing_url, new_caption, captured):
     player = _seed_player(session, discord_id="903", username="alc", display_name="Alc")
+    [(_run, _pod, weekly_start)] = weekly_pods_on(date(2026, 12, 13))
     event = PodDraftEvent(
-        event_date=date(2026, 12, 13), event_time=datetime(2026, 12, 13, 8, tzinfo=PACIFIC),
+        event_date=date(2026, 12, 13), event_time=weekly_start,
         set_code="FRA", name="FRA Dec 13 ALC Practice", draftmancer_session="alc-sess",
         discord_thread_id="alc-thread", socket_status="connected", current_round=current_round,
     )

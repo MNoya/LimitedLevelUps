@@ -32,6 +32,7 @@ from bot.services.pod_reminder_copy import (
 NUM_RE = re.compile(r"#(\d+)")
 
 SCHEDULE_TZ = ZoneInfo("America/New_York")
+PACIFIC = ZoneInfo("America/Los_Angeles")
 
 WEDNESDAY = 2
 THURSDAY = 3
@@ -52,6 +53,7 @@ LATE_POD_ROLE_NAME = "Late Pod"
 POD_QUEUE_ROLE_NAME = "Pod Draft Queue"
 MOCK_DRAFT_ROLE_NAME = "Mock Draft"
 ALC_PRACTICE_ROLE_NAME = "ALC Practice"
+ALC_WEEKEND_POD_START = time(8, 0)
 
 CREATE_MENTIONS_EARLY = f"@{EARLY_POD_ROLE_NAME}"
 CREATE_MENTIONS_LATE = f"@{LATE_POD_ROLE_NAME}"
@@ -228,3 +230,5 @@ def build_underfill_fired_message(name: str, player_count: int, thread_url: str)
     )
 
 
+def pacific_to_schedule_time(wall: time) -> time:
+    return datetime.combine(date.today(), wall, tzinfo=PACIFIC).astimezone(SCHEDULE_TZ).time()

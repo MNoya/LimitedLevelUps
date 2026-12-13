@@ -11,7 +11,13 @@ from datetime import date, datetime, time, timedelta
 
 from bot.services.championship_dates import season_start
 from bot.services.pod_schedule import (
-    ALC_PRACTICE_ROLE_NAME, EARLY_POD_ROLE_NAME, LATE_POD_ROLE_NAME, POD_QUEUE_ROLE_NAME, SCHEDULE_TZ,
+    ALC_PRACTICE_ROLE_NAME,
+    ALC_WEEKEND_POD_START,
+    EARLY_POD_ROLE_NAME,
+    LATE_POD_ROLE_NAME,
+    POD_QUEUE_ROLE_NAME,
+    SCHEDULE_TZ,
+    pacific_to_schedule_time,
 )
 from bot.sets import active_set_code, release_instant
 
@@ -76,7 +82,9 @@ WEEKDAY_BUCKETS: tuple[PollBucket, ...] = (
 )
 WEEKEND_BUCKETS: tuple[PollBucket, ...] = (WEEKEND_EARLY_BUCKET, WEEKEND_LATE_BUCKET)
 BONUS_BUCKET = PollBucket("BONUS", "Bonus Pod", "🌟", time(18, 0), "", SLOT_BONUS)
-ALC_BUCKET = PollBucket("ALC", "ALC Practice", "🏆", time(11, 0), ALC_PRACTICE_ROLE_NAME, SLOT_ALC)
+ALC_BUCKET = PollBucket(
+    "ALC", "ALC Practice", "🏆", pacific_to_schedule_time(ALC_WEEKEND_POD_START), ALC_PRACTICE_ROLE_NAME, SLOT_ALC,
+)
 ALL_BUCKETS: tuple[PollBucket, ...] = (WEEKDAY_BUCKETS + WEEKEND_BUCKETS + (BONUS_BUCKET, ALC_BUCKET))
 
 

@@ -4,7 +4,7 @@ Each cell lists the formats the schedule planned for that day, named by code, ca
 flashback pick shows blue, the fixed sets grey, and a past day dims to what was scheduled then rather than the
 off-grid pods players ran. Two days break the pattern and each gets a filled date band: the day a new set
 arrives, and the Set Championship. A one-off event in `CALENDAR_EVENTS` fills its band mythic orange, and a
-practice day names its format in green.
+practice day or a weekly practice pod names its format in green.
 
 Discord fits an embed image inside 400x300, so the layout is sized in logical pixels well under that and
 drawn at `SCALE`: a narrower logical grid is shown larger, which is the only lever the image has over how
@@ -39,7 +39,7 @@ from bot.services.pod_format_schedule import (
     latest_on,
     scheduled_formats,
 )
-from bot.services.pod_practice import practice_on
+from bot.services.pod_practice import practice_formats_on
 
 SYMBOLS_DIR = Path(__file__).resolve().parents[2] / "frontend" / "public" / "set-symbols"
 CUBE_SYMBOL = "cube"
@@ -179,11 +179,15 @@ def _rows_for(day: date, *, past: bool) -> list[tuple[str, RGB, str]]:
         rows = [(latest, ARRIVAL, latest)]
         rows.extend((_cell_label(code), _format_color(code, latest, past), code) for code in extras_on(day))
         return rows[:MAX_CELL_FORMATS]
-    practice = practice_on(day)
+    practice_codes = practice_formats_on(day)
+    codes = list(scheduled_formats(day))
+    for code in practice_codes:
+        if code not in codes:
+            codes.insert(0, code)
     rows = []
-    for code in scheduled_formats(day):
+    for code in codes:
         color = _format_color(code, latest, past)
-        if practice is not None and code == practice.format_code and not past:
+        if code in practice_codes and not past:
             color = PRACTICE
         rows.append((_cell_label(code), color, code))
     return rows[:MAX_CELL_FORMATS]

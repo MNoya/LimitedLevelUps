@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from bot.services.pod_active import role_holder_ids
 from bot.services.pod_format import resolve_format_code
-from bot.services.pod_schedule import ALC_PRACTICE_ROLE_NAME, SCHEDULE_TZ
+from bot.services.pod_schedule import ALC_PRACTICE_ROLE_NAME, ALC_WEEKEND_POD_START, PACIFIC, SCHEDULE_TZ
 from bot.services.pod_signals import SATURDAY, owning_slot_key
 
 SUNDAY = SATURDAY + 1
-PACIFIC = ZoneInfo("America/Los_Angeles")
+WEEK_DAYS = 7
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,14 @@ class PracticeRun:
                 due.append((pod, start))
         return due
 
+    def next_weekly_pod(self, now: datetime) -> tuple[WeeklyPod, datetime] | None:
+        today = now.astimezone(SCHEDULE_TZ).date()
+        for offset in range(WEEK_DAYS + 1):
+            for pod, start in self.weekly_pods_on(today + timedelta(days=offset)):
+                if start > now:
+                    return pod, start
+        return None
+
 
 @dataclass(frozen=True)
 class PracticeDay:
@@ -65,7 +73,7 @@ class PracticeDay:
 PRACTICE_RUNS: tuple[PracticeRun, ...] = (
     PracticeRun("ALC Practice", ALC_PRACTICE_ROLE_NAME, date(2026, 12, 8), date(2027, 1, 15), ("TRK", "FRA"),
                 thread_id=1576715166668562562,
-                weekly_pods=(WeeklyPod("FRA", time(8, 0), PACIFIC, (SATURDAY, SUNDAY)),)),
+                weekly_pods=(WeeklyPod("FRA", ALC_WEEKEND_POD_START, PACIFIC, (SATURDAY, SUNDAY)),)),
 )
 
 
@@ -83,6 +91,16 @@ def weekly_pods_on(day: date) -> list[tuple[PracticeRun, WeeklyPod, datetime]]:
         for pod, start in run.weekly_pods_on(day):
             due.append((run, pod, start))
     return due
+
+
+def practice_formats_on(day: date) -> list[str]:
+    codes = []
+    for _run, pod, _start in weekly_pods_on(day):
+        codes.append(pod.format_code)
+    practice = practice_on(day)
+    if practice is not None and practice.format_code not in codes:
+        codes.append(practice.format_code)
+    return codes
 
 
 def weekly_practice_at(set_code: str | None, event_time: datetime) -> PracticeDay | None:

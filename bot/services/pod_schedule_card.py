@@ -8,6 +8,7 @@ imports it back.
 from __future__ import annotations
 
 import asyncio
+import calendar
 import io
 import logging
 from datetime import date, datetime
@@ -46,6 +47,7 @@ MSG_FLASHBACK_SEASON = "{flashback} {role} season is on! Two formats each day"
 MSG_VOTE_PROMPT = "🗳️ **Vote Formats** to put yours on the calendar"
 MSG_CHAMPIONSHIP = "👑 {role} <t:{unix}:R>"
 MSG_PRACTICE = "{role} Pods in green"
+MSG_WEEKLY_PRACTICE = "🏆 {days} **<t:{unix}:t>**"
 MSG_ARRIVAL = "{symbol}**{name}** <t:{unix}:R>"
 MSG_NO_VOTES = "No votes yet"
 RESULTS_PER_ROW = 4
@@ -227,8 +229,17 @@ def practice_line(guild: discord.Guild | None, days: list[date], now: datetime) 
     for day in days:
         practice = practice_on(day)
         if practice is not None and day >= now.date():
-            return MSG_PRACTICE.format(role=role_mention(guild, practice.run.role_name))
-    return ""
+            break
+    else:
+        return ""
+    line = MSG_PRACTICE.format(role=role_mention(guild, practice.run.role_name))
+    weekly = practice.run.next_weekly_pod(now)
+    if weekly is None:
+        return line
+    pod, start = weekly
+    weekdays = " & ".join(calendar.day_abbr[weekday] for weekday in pod.weekdays)
+    weekly_line = MSG_WEEKLY_PRACTICE.format(days=weekdays, unix=int(start.timestamp()))
+    return f"{line}{COLUMN_GAP}{weekly_line}"
 
 
 def championship_line(guild: discord.Guild | None, days: list[date], now: datetime) -> str:
