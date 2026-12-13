@@ -1,6 +1,6 @@
 """The pod format calendar grid, rendered to PNG for the `/pod-schedule` embed.
 
-Each cell lists the formats the schedule planned for that day, named by code, capped at two. A community
+Each cell lists the formats the schedule planned for that day, named by code, in two rows at most. A community
 flashback pick shows blue, the fixed sets grey, and a past day dims to what was scheduled then rather than the
 off-grid pods players ran. Two days break the pattern and each gets a filled date band: the day a new set
 arrives, and the Set Championship. A one-off event in `CALENDAR_EVENTS` fills its band mythic orange, and a
@@ -70,6 +70,7 @@ PLACEHOLDER_LABEL = "TBD"
 MAX_CELL_FORMATS = 2
 
 RGB = tuple[int, int, int]
+CellEntry = tuple[str, RGB, str]
 
 ACCENT = (25, 225, 108)
 
@@ -150,9 +151,13 @@ def _draw_day(draw: ImageDraw.ImageDraw, day: date, index: int, *, today: date, 
               fill=number_color, anchor="mm")
 
     rows = _rows_for(day, past=past)
-    for offset, (label, color, symbol) in enumerate(rows):
+    for offset, row in enumerate(rows):
         top = _row_top(y, len(rows)) + _px(offset * ROW_H)
-        _draw_row(draw, x, top, label, color, symbol, cell_w)
+        if len(row) == 1:
+            label, color, symbol = row[0]
+            _draw_row(draw, x, top, label, color, symbol, cell_w)
+        else:
+            _draw_shared_row(draw, x, top, row, cell_w)
 
 
 def _flag_fill(day: date) -> RGB | None:
@@ -165,32 +170,29 @@ def _flag_fill(day: date) -> RGB | None:
     return None
 
 
-def _rows_for(day: date, *, past: bool) -> list[tuple[str, RGB, str]]:
-    """What a cell lists, as (label, colour, symbol). The championship day shows its set in the championship
-    ink alone. Every other day lists the formats the schedule planned for it, named by code; a past day shows
-    what was scheduled then, never the off-grid pods players ran on their own."""
+def _rows_for(day: date, *, past: bool) -> list[list[CellEntry]]:
+    """One row per format, practice first; past the row cap the leading formats share one row"""
     if championship_on(day) is not None:
-        return [(CHAMPIONSHIP_LABEL, CHAMPIONSHIP, latest_on(day))]
+        return [[(CHAMPIONSHIP_LABEL, CHAMPIONSHIP, latest_on(day))]]
     event = CALENDAR_EVENTS.get(day)
     if event is not None:
-        return [(event.label, MYTHIC, event.set_code)]
+        return [[(event.label, MYTHIC, event.set_code)]]
     latest = latest_on(day)
     if is_rotation_day(day):
-        rows = [(latest, ARRIVAL, latest)]
-        rows.extend((_cell_label(code), _format_color(code, latest, past), code) for code in extras_on(day))
-        return rows[:MAX_CELL_FORMATS]
+        entries = [(latest, ARRIVAL, latest)]
+        entries.extend((_cell_label(code), _format_color(code, latest, past), code) for code in extras_on(day))
+        return [[entry] for entry in entries[:MAX_CELL_FORMATS]]
     practice_codes = practice_formats_on(day)
-    codes = list(scheduled_formats(day))
-    for code in practice_codes:
-        if code not in codes:
-            codes.insert(0, code)
-    rows = []
+    codes = practice_codes + [code for code in scheduled_formats(day) if code not in practice_codes]
+    entries = []
     for code in codes:
-        color = _format_color(code, latest, past)
-        if code in practice_codes and not past:
-            color = PRACTICE
-        rows.append((_cell_label(code), color, code))
-    return rows[:MAX_CELL_FORMATS]
+        color = PRACTICE if code in practice_codes and not past else _format_color(code, latest, past)
+        entries.append((_cell_label(code), color, code))
+    labelled_count = MAX_CELL_FORMATS - 1
+    if len(entries) <= MAX_CELL_FORMATS:
+        return [[entry] for entry in entries]
+    symbol_only = entries[:-labelled_count]
+    return [symbol_only, *([entry] for entry in entries[-labelled_count:])]
 
 
 def _format_color(code: str, latest: str, past: bool) -> RGB:
@@ -221,6 +223,40 @@ def _draw_row(draw: ImageDraw.ImageDraw, cell_x: int, top: int, label: str, colo
         draw.bitmap((round(x), top), mark, fill=color)
         x += mark_w
     draw.text((round(x), top), label, font=font, fill=color)
+
+
+def _draw_shared_row(draw: ImageDraw.ImageDraw, cell_x: int, top: int, entries: list[CellEntry],
+                     cell_w: int) -> None:
+    """Several formats on one row, named left to right while they fit; the rightmost names are kept first"""
+    font = _font(FONT_DISPLAY, CODE_SIZE)
+    entry_gap = _px(SYMBOL_GAP * 2)
+    room = _px(cell_w - SYMBOL_GAP * 2)
+    named = [True] * len(entries)
+    for index in range(len(entries) + 1):
+        widths = [_entry_width(entry, font, show) for entry, show in zip(entries, named)]
+        total = sum(widths) + entry_gap * (len(entries) - 1)
+        if total <= room or index == len(entries):
+            break
+        named[index] = False
+    x = cell_x + (_px(cell_w) - total) / 2
+    for (label, color, symbol), show, width in zip(entries, named, widths):
+        mark = _symbol(symbol)
+        label_x = x
+        if mark is not None:
+            draw.bitmap((round(x), top), mark, fill=color)
+            label_x += _px(SYMBOL_PX) + _px(SYMBOL_GAP)
+        if show or mark is None:
+            draw.text((round(label_x), top), label, font=font, fill=color)
+        x += width + entry_gap
+
+
+def _entry_width(entry: CellEntry, font: ImageFont.FreeTypeFont, named: bool) -> float:
+    label, _color, symbol = entry
+    if _symbol(symbol) is None:
+        return font.getlength(label)
+    if not named:
+        return _px(SYMBOL_PX)
+    return _px(SYMBOL_PX) + _px(SYMBOL_GAP) + font.getlength(label)
 
 
 def _row_top(cell_y: int, rows: int) -> int:
