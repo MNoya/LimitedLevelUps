@@ -26,22 +26,26 @@
 🔎 You can now use Scryfall syntax like `t:` and `o:` in [Tier List](/tier-list) & [P0P1](/p0p1)
 🎯 Finished [P0P1 Challenges](/p0p1) now reveal how every pick performed
   Compare the crowd pick and the best possible pick by GIH win rate
+  ![P0P1 Crowd Picks next to the Best Possible picks](/whats-new-images/p0p1-pick-breakdown.webp)
 
 ## Nov 1, 2026
 🎃 [Duskmourn Halloween Championship](/hall-of-fame/DSK) joins the Hall of Fame
 
 ## Oct 22, 2026
 🏛️ Introduced the Set Championship [Hall of Fame](/hall-of-fame)
+  ![The Hobbit Set Championship next to the Hall of Fame Set Champions](/whats-new-images/hall-of-fame.webp)
 
 ## Oct 18, 2026
 🎡 Spin the [Wheel of Fortune](/wheel-of-fortune)!
   Guess the first picks from a real Pod pack and call which cards wheel
+  ![Wheel of Fortune and Trophy Mage results side by side](/whats-new-images/wheel-and-trophy-mage.webp)
 🧙 Become a [Trophy Mage](/trophy-mage)
   Spot the 3-0 deck among three from a real Pod
 
 ## Oct 12, 2026
 🌍 Added [Pro Play](/pro-play): Fantasy Magic for Worlds 32
   Pick a team of pros and score points from their real matches
+  ![Pro Play team picking with Captain, Drafter and Constructed chosen](/whats-new-images/pro-play-picking.webp)
 
 ## Sep 27, 2026
 📊 [Tier List](/tier-list) now shows 17Lands card data
@@ -60,6 +64,7 @@
 
 ## Jun 27, 2026
 🔁 You can now replay any [Pod Draft](/pods) pick by pick
+  ![Pod Draft replay with the pack, the table and the deck being built](/whats-new-images/pod-draft-replay.webp)
 
 ## Jun 19, 2026
 🎉 Launched [limitedlevelups.com](/)!
