@@ -76,6 +76,8 @@ export function TierBoard({
   }, [complete]);
 
   const boardRows = skippedSets.length > 0 ? [...TIERS, SKIP_TIER] : TIERS;
+  const trayShown = !complete || !results;
+  const skipCornerShown = !trayShown && skippedSets.length === 0;
   const membersOf = (tier: Tier) => {
     if (tier === SKIP_TIER) {
       return skippedSets;
@@ -124,6 +126,12 @@ export function TierBoard({
         membersOf(tier).filter((set) => set.code !== dragged?.code).length + (target?.zone === tier.label ? 1 : 0),
     ),
   );
+
+  const skipZoneProps = {
+    targeted: target?.zone === SKIP_TIER.label,
+    choosing,
+    onClick: () => held && place(held, { zone: SKIP_TIER.label, index: 0 }),
+  };
 
   const tile = (set: PollSet, sizeClass = TRAY_TILE) => (
     <SetTile
@@ -202,12 +210,20 @@ export function TierBoard({
               targeted={target?.zone === tier.label}
               choosing={choosing}
               onClick={() => held && place(held, { zone: tier.label, index: Number.MAX_SAFE_INTEGER })}
+              corner={
+                skipCornerShown && choosing && tier === LAST_TIER ? (
+                  <SkipZone
+                    {...skipZoneProps}
+                    className="absolute inset-y-1.5 right-1.5 w-24 lg:inset-y-2 lg:right-2 lg:w-40"
+                  />
+                ) : null
+              }
             >
               {rowEntries(tier)}
             </TierRow>
           ))}
         </div>
-        {!complete || !results ? (
+        {trayShown ? (
           <div
             data-drop={TRAY}
             onClick={() => held && place(held, { zone: TRAY, index: 0 })}
@@ -222,11 +238,9 @@ export function TierBoard({
             <GlideBox className="grid grid-cols-4 gap-1 lg:grid-cols-2 lg:gap-1.5">
               {unplaced.map((set) => tile(set))}
             </GlideBox>
-            <SkipZone
-              targeted={target?.zone === SKIP_TIER.label}
-              choosing={choosing}
-              onClick={() => held && place(held, { zone: SKIP_TIER.label, index: 0 })}
-            />
+            <SkipZone {...skipZoneProps} className="relative mt-auto grid grid-cols-4 gap-1 lg:grid-cols-2 lg:gap-1.5">
+              <span className={cn(TRAY_TILE, "invisible")} />
+            </SkipZone>
           </div>
         ) : null}
         {results ? (
@@ -253,12 +267,14 @@ function TierRow({
   targeted,
   choosing,
   onClick,
+  corner,
   children,
 }: {
   tier: Tier;
   targeted: boolean;
   choosing: boolean;
   onClick: () => void;
+  corner: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -266,7 +282,7 @@ function TierRow({
       data-drop={tier.label}
       onClick={onClick}
       className={cn(
-        "flex min-h-0 flex-[1_1_auto] bg-surface transition-colors",
+        "relative flex min-h-0 flex-[1_1_auto] bg-surface transition-colors",
         choosing && "cursor-pointer",
         targeted && "bg-surface2",
       )}
@@ -287,6 +303,7 @@ function TierRow({
       >
         {children}
       </GlideBox>
+      {corner}
     </div>
   );
 }
@@ -295,10 +312,14 @@ function SkipZone({
   targeted,
   choosing,
   onClick,
+  className,
+  children,
 }: {
   targeted: boolean;
   choosing: boolean;
   onClick: () => void;
+  className: string;
+  children?: ReactNode;
 }) {
   return (
     <div
@@ -308,16 +329,23 @@ function SkipZone({
         onClick();
       }}
       className={cn(
-        "relative mt-auto grid grid-cols-4 gap-1 border border-dashed transition-colors lg:grid-cols-2 lg:gap-1.5",
+        "border transition-colors",
+        targeted ? "border-solid" : "border-dashed bg-surface",
         choosing && "cursor-pointer",
-        targeted && "bg-surface2",
+        className,
       )}
-      style={{ borderColor: tierColor(SKIP_TIER, targeted || choosing ? 1 : 0.6) }}
+      style={{
+        borderColor: tierColor(SKIP_TIER, targeted || choosing ? 1 : 0.6),
+        ...(targeted ? { backgroundColor: tierColor(SKIP_TIER, 0.35), boxShadow: `inset 0 0 0 1px ${tierColor(SKIP_TIER)}` } : {}),
+      }}
     >
-      <span className={cn(TRAY_TILE, "invisible")} />
+      {children}
       <span
-        className="absolute inset-0 flex items-center justify-center font-display text-[14px] tracking-[0.14em] lg:text-[17px]"
-        style={{ color: tierColor(SKIP_TIER) }}
+        className={cn(
+          "absolute inset-0 flex items-center justify-center font-display text-[14px] tracking-[0.14em] lg:text-[17px]",
+          targeted && "text-text",
+        )}
+        style={targeted ? undefined : { color: tierColor(SKIP_TIER) }}
       >
         SKIP
       </span>
@@ -382,6 +410,7 @@ function ResetButton({ onReset }: { onReset: () => void }) {
   );
 }
 
+const LAST_TIER = TIERS[TIERS.length - 1];
 const TRAY = "tray";
 const PLACEHOLDER = "placeholder";
 const TILE_ATTR = "data-tile";
