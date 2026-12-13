@@ -1,10 +1,16 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import WHATS_NEW_SOURCE from "./whats-new.md?raw";
 
 export interface WhatsNewItem {
   emoji: string;
   text: string;
   detail?: string;
+  image?: WhatsNewImage;
+}
+
+export interface WhatsNewImage {
+  src: string;
+  alt: string;
 }
 
 export interface WhatsNewEntry {
@@ -13,12 +19,16 @@ export interface WhatsNewEntry {
   items: WhatsNewItem[];
 }
 
+export const INLINE_TOKEN = /`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)/g;
+const IMAGE_LINE = /^!\[([^\]]*)\]\(([^)]+)\)$/;
 const SEEN_KEY = "llu.whatsNew.seen";
 const FRESH_DAYS = 30;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const listeners = new Set<() => void>();
 
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = parseWhatsNew(WHATS_NEW_SOURCE);
+export const LATEST_FEATURE: WhatsNewItem | null = WHATS_NEW_ENTRIES[0]?.items[0] ?? null;
+export const LATEST_FEATURE_HREF: string | null = LATEST_FEATURE ? firstLinkHref(LATEST_FEATURE) : null;
 
 export function parseWhatsNew(source: string): WhatsNewEntry[] {
   const entries: WhatsNewEntry[] = [];
@@ -38,7 +48,12 @@ export function parseWhatsNew(source: string): WhatsNewEntry[] {
     }
     const lastItem = current.items.at(-1);
     if (lastItem && /^\s/.test(rawLine)) {
-      lastItem.detail = line;
+      const image = IMAGE_LINE.exec(line);
+      if (image) {
+        lastItem.image = { alt: image[1], src: image[2] };
+      } else {
+        lastItem.detail = line;
+      }
       continue;
     }
     const space = line.indexOf(" ");
@@ -52,6 +67,21 @@ export function parseWhatsNew(source: string): WhatsNewEntry[] {
   return entries;
 }
 
+export function firstLinkHref(item: WhatsNewItem): string | null {
+  for (const line of [item.text, item.detail ?? ""]) {
+    for (const match of line.matchAll(INLINE_TOKEN)) {
+      if (match[3]) {
+        return match[3];
+      }
+    }
+  }
+  return null;
+}
+
+export function plainText(text: string): string {
+  return text.replace(INLINE_TOKEN, (_whole, code, label) => code ?? label);
+}
+
 export function isUnseen(latestDate: string | undefined, seenDate: string | null, today: Date): boolean {
   if (!latestDate || (seenDate !== null && seenDate >= latestDate)) {
     return false;
@@ -63,6 +93,19 @@ export function isUnseen(latestDate: string | undefined, seenDate: string | null
 export function useWhatsNewUnseen(): boolean {
   const seen = useSyncExternalStore(subscribe, readSeenDate, () => null);
   return isUnseen(WHATS_NEW_ENTRIES[0]?.date, seen, new Date());
+}
+
+export function useMarkSeenOnLatestFeature(pathname: string): void {
+  const unseen = useWhatsNewUnseen();
+  const onLatestFeature =
+    LATEST_FEATURE_HREF !== null &&
+    (pathname === LATEST_FEATURE_HREF || pathname.startsWith(`${LATEST_FEATURE_HREF}/`));
+
+  useEffect(() => {
+    if (unseen && onLatestFeature) {
+      markWhatsNewSeen();
+    }
+  }, [unseen, onLatestFeature]);
 }
 
 export function readSeenDate(): string | null {

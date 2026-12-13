@@ -32,7 +32,7 @@ import { deriveP0P1Phase } from "../data/useP0P1Ballot";
 import type { P0P1Phase } from "../data/p0p1Results";
 import { WRAPPED_IN_NAV, WRAPPED_YEAR } from "../data/wrapped";
 import { UpdatesButton, WhatsNewDot } from "./UpdatesButton";
-import { useWhatsNewUnseen } from "../data/whatsNew";
+import { LATEST_FEATURE, plainText, useMarkSeenOnLatestFeature, useWhatsNewUnseen } from "../data/whatsNew";
 import { SET_POLL_PATH } from "../data/setPollMeta";
 import {
   fantasyEventPath,
@@ -107,14 +107,6 @@ const NAV: NavItem[] = [
 
 const HOME_ITEM: NavItem = { label: "HOME", icon: House, to: "/", match: (p) => p === "/" };
 
-const WHATS_NEW_ITEM: NavItem = {
-  label: "WHAT'S NEW",
-  icon: Megaphone,
-  menuBadge: WhatsNewMenuBadge,
-  to: "/whats-new",
-  match: (p) => p.startsWith("/whats-new"),
-};
-
 const NAV_ITEM_CLASS = "h-12 px-5 inline-flex items-center no-underline border transition-colors whitespace-nowrap";
 
 const MENU_ROW_CLASS =
@@ -137,6 +129,7 @@ export function AppHeader({
   const isMobile = useIsMobile();
   const [menuOpen, setMenuOpen] = useState(false);
   const nav = useMemo(() => navItemsFor(loc.pathname), [loc.pathname]);
+  useMarkSeenOnLatestFeature(loc.pathname);
   const [visibleCount, setVisibleCount] = useState(nav.length);
   const brandHref = "/";
 
@@ -219,7 +212,10 @@ export function AppHeader({
       )}
       style={fill && !isMobile ? { paddingRight: "calc(2.5rem + var(--app-scrollbar, 0px))" } : undefined}
     >
-      <div ref={brandRef} className={cn("flex items-center", isMobile ? "min-w-0 gap-3 pl-2" : "shrink-0 gap-6 pl-[13px]")}>
+      <div
+        ref={brandRef}
+        className={cn("flex items-center", isMobile ? "min-w-0 gap-3 pl-2" : "shrink-0 gap-6 pl-[13px]")}
+      >
         <Link
           to={brandHref}
           aria-label="Limited Level-Ups home"
@@ -317,7 +313,8 @@ export function AppHeader({
 
       {hasMenu && menuOpen && (
         <MobileMenu
-          items={isMobile ? [HOME_ITEM, ...nav, ...(updatesInMenu ? [WHATS_NEW_ITEM] : [])] : nav.slice(visibleCount)}
+          items={isMobile ? [HOME_ITEM, ...nav] : nav.slice(visibleCount)}
+          includeWhatsNew={updatesInMenu}
           includeAuth={isMobile}
           pathname={loc.pathname}
           onClose={() => setMenuOpen(false)}
@@ -421,11 +418,13 @@ function DesktopAuth() {
 function MobileMenu({
   items,
   includeAuth,
+  includeWhatsNew,
   pathname,
   onClose,
 }: {
   items: NavItem[];
   includeAuth: boolean;
+  includeWhatsNew: boolean;
   pathname: string;
   onClose: () => void;
 }) {
@@ -433,7 +432,9 @@ function MobileMenu({
   const { path: myProfilePath } = useMyProfilePath(user?.discordId);
   const authRows = includeAuth && !loading ? (user ? 2 : 1) : 0;
   const fitRowsToScreen = includeAuth
-    ? ({ "--menu-row-h": fittedMenuRowHeight(items.length + authRows) } as React.CSSProperties)
+    ? ({
+        "--menu-row-h": fittedMenuRowHeight(items.length + authRows + (includeWhatsNew ? 1 : 0)),
+      } as React.CSSProperties)
     : undefined;
 
   const avatarEl =
@@ -517,6 +518,7 @@ function MobileMenu({
             </Link>
           );
         })}
+        {includeWhatsNew && <WhatsNewMenuRow onClose={onClose} />}
         {includeAuth && !loading && !user && (
           <button
             type="button"
@@ -557,6 +559,32 @@ function MobileMenu({
         )}
       </nav>
     </>
+  );
+}
+
+function WhatsNewMenuRow({ onClose }: { onClose: () => void }) {
+  const unseen = useWhatsNewUnseen();
+  return (
+    <Link
+      to="/whats-new"
+      onClick={onClose}
+      role="menuitem"
+      className={cn(MENU_ROW_CLASS, "py-2 no-underline text-text bg-surface hover:bg-surface2")}
+    >
+      <MenuIconSlot>
+        <Megaphone size={19} className={unseen ? "text-green" : "text-muted"} />
+      </MenuIconSlot>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        WHAT'S NEW
+        {unseen && LATEST_FEATURE && (
+          <span className="truncate font-body text-[14px] leading-snug tracking-normal text-subtle">
+            <span className="mr-1.5 font-semibold text-green">New</span>
+            {plainText(LATEST_FEATURE.text)}
+          </span>
+        )}
+      </span>
+      {unseen && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-green" />}
+    </Link>
   );
 }
 
@@ -613,14 +641,6 @@ function P0P1Badge({ active }: { active: boolean }) {
 
 function WrappedBadge({ active }: { active: boolean }) {
   return <span className={cn(navPillClass(active), "left-1/2 -translate-x-1/2")}>{WRAPPED_YEAR}</span>;
-}
-
-function WhatsNewMenuBadge({ active }: { active: boolean }) {
-  const unseen = useWhatsNewUnseen();
-  if (!unseen || active) {
-    return null;
-  }
-  return <span aria-hidden className="ml-3 h-2.5 w-2.5 rounded-full bg-green" />;
 }
 
 function WrappedMenuBadge({ active }: { active: boolean }) {

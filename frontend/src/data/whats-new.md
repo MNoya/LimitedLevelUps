@@ -1,13 +1,16 @@
 ## Dec 13, 2026
 🏆 Rank the [Sets of 2026](/set-of-the-year)!
   Make your personal tier list and check how the community ranked this year's sets
+  ![Set of the Year tier list](/whats-new-images/set-of-the-year.webp)
 
 ## Dec 11, 2026
 ⭐ Vote for the best [Daily Sealed](/daily-sealed) deck
+  ![Daily Sealed build with the Vote for this build button](/whats-new-images/daily-sealed-vote.webp)
 
 ## Dec 6, 2026
 🎁 Introducing [LLU Wrapped 2026](/wrapped)
   See your year of drafts and share your story card on Discord
+  ![LLU Wrapped 2026 intro](/whats-new-images/wrapped.webp)
 🆚 Added [Head to Head](/pods/head-to-head)
   See your Pod record against any player
 🔍 Added player search to the [Leaderboard](/leaderboard)

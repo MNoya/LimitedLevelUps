@@ -16,9 +16,9 @@ export const WhatsNewPage = () => {
   return (
     <PageShell {...WHATS_NEW_PAGE_TITLE}>
       <Container className="pt-4 sm:pt-6 lg:pt-8 pb-10">
-        <div className="mx-auto flex max-w-[820px] flex-col gap-4">
+        <div className="mx-auto flex max-w-[720px] flex-col gap-4">
           <h1 className="sr-only">What's New</h1>
-          <p className="sr-only md:not-sr-only md:px-4 text-[18px] leading-snug text-subtle">{WHATS_NEW_DESCRIPTION}</p>
+          <p className="sr-only">{WHATS_NEW_DESCRIPTION}</p>
           {WHATS_NEW_ENTRIES.map((entry) => (
             <EntryCard
               key={entry.date}
