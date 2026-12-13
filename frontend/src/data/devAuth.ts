@@ -11,6 +11,6 @@ export const DEV_AUTH_USER: AuthUser | null = devDiscordId
       id: "00000000-0000-4000-8000-000000000001",
       discordId: devDiscordId,
       username: import.meta.env.VITE_DEV_USERNAME ?? "Local Dev",
-      avatarUrl: null,
+      avatarUrl: import.meta.env.VITE_DEV_AVATAR_URL ?? null,
     }
   : null;

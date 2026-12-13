@@ -6,7 +6,9 @@ import { scoreColor, type PollSet, type Tier } from "../../data/setPoll";
 import { SET_POLL_YEAR } from "../../data/setPollMeta";
 import { canCopyImages, renderShareImage } from "../../lib/share-image";
 import { cn } from "../../lib/utils";
-import { ALogo } from "../Brand";
+import { useAuth } from "../../auth/useAuth";
+import type { AuthUser } from "../../auth/AuthContext";
+import { AAvatar, ALogo } from "../Brand";
 import { setLogoSrc } from "../wrapped/parts";
 import { DisplayUrl } from "../wrapped/shareCanvas";
 import { TILE_ASPECT, fitTileHeight } from "./tileFit";
@@ -24,7 +26,9 @@ export interface TierListImage {
 
 export function useTierListImage(rows: ShareRow[], images: CardImages, enabled: boolean): TierListImage {
   const stageRef = useRef<HTMLDivElement>(null);
-  const key = JSON.stringify(rows.map((row) => row.sets.map((set) => set.code)));
+  const { user } = useAuth();
+  const voter = user ? { username: user.username, avatarUrl: user.avatarUrl } : null;
+  const key = JSON.stringify({ voter, rows: rows.map((row) => row.sets.map((set) => set.code)) });
   const [built, setBuilt] = useState<{ key: string; blob: Blob | null } | null>(null);
 
   useEffect(() => {
@@ -57,7 +61,7 @@ export function useTierListImage(rows: ShareRow[], images: CardImages, enabled: 
         ? createPortal(
             <div aria-hidden className="pointer-events-none fixed left-[-100000px] top-0">
               <div ref={stageRef}>
-                <ShareCard rows={rows} images={images} />
+                <ShareCard rows={rows} images={images} voter={voter} />
               </div>
             </div>,
             document.body,
@@ -215,7 +219,9 @@ function ModalAction({
   );
 }
 
-function ShareCard({ rows, images }: { rows: ShareRow[]; images: CardImages }) {
+type Voter = Pick<AuthUser, "username" | "avatarUrl">;
+
+function ShareCard({ rows, images, voter }: { rows: ShareRow[]; images: CardImages; voter: Voter | null }) {
   const tileHeight = fitTileHeight({
     boardHeight: CARD.boardHeight,
     rowGap: CARD.rowGap,
@@ -229,11 +235,7 @@ function ShareCard({ rows, images }: { rows: ShareRow[]; images: CardImages }) {
       className="flex flex-col bg-bg text-text"
       style={{ width: CARD.width, height: CARD.height, padding: CARD.padding, gap: CARD.sectionGap }}
     >
-      <div className="flex items-center justify-center" style={{ height: CARD.headerHeight }}>
-        <span className="font-display text-[34px] leading-none tracking-[0.06em]">
-          MY SETS OF <span className="text-green">{SET_POLL_YEAR}</span>
-        </span>
-      </div>
+      {voter ? <VoterHeader voter={voter} /> : <AnonymousHeader />}
       <div
         className="relative flex flex-col"
         style={{ height: CARD.boardHeight, gap: CARD.rowGap }}
@@ -273,13 +275,52 @@ const CARD = {
   height: CARD_HEIGHT,
   padding: CARD_PADDING,
   sectionGap: 14,
-  headerHeight: 34,
+  headerHeight: 46,
   letterWidth: 52,
   boxPadding: 4,
   rowGap: 5,
   tileGap: 4,
-  boardHeight: CARD_HEIGHT - CARD_PADDING * 2 - 34 - 14,
+  boardHeight: CARD_HEIGHT - CARD_PADDING * 2 - 46 - 14,
   boxWidth: CARD_WIDTH - CARD_PADDING * 2 - 52 - 4 * 2,
+};
+
+function VoterHeader({ voter }: { voter: Voter }) {
+  return (
+    <div className="flex items-center gap-3" style={{ height: CARD.headerHeight }}>
+      <span className="flex shrink-0 justify-center" style={{ width: CARD.letterWidth }}>
+        <AAvatar displayName={voter.username} avatarUrl={voter.avatarUrl} size={CARD.headerHeight} />
+      </span>
+      <span
+        className="min-w-0 flex-1 truncate font-display uppercase leading-none tracking-[0.02em] pt-[3px]"
+        style={{ fontSize: voterNameSize(voter.username) }}
+      >
+        {voter.username}
+      </span>
+      <span className="shrink-0 font-display text-[30px] leading-none tracking-[0.06em] pt-[3px]">
+        SETS OF <span className="text-green">{SET_POLL_YEAR}</span>
+      </span>
+    </div>
+  );
+}
+
+function AnonymousHeader() {
+  return (
+    <div className="flex items-center justify-center" style={{ height: CARD.headerHeight }}>
+      <span className="font-display text-[34px] leading-none tracking-[0.06em]">
+        MY SETS OF <span className="text-green">{SET_POLL_YEAR}</span>
+      </span>
+    </div>
+  );
+}
+
+const VOTER_NAME_WIDTH = 270;
+const VOTER_NAME_MAX_SIZE = 34;
+const VOTER_NAME_MIN_SIZE = 22;
+const BEBAS_CHAR_WIDTH = 0.42;
+
+const voterNameSize = (name: string) => {
+  const fit = Math.floor(VOTER_NAME_WIDTH / (name.length * BEBAS_CHAR_WIDTH));
+  return Math.max(VOTER_NAME_MIN_SIZE, Math.min(VOTER_NAME_MAX_SIZE, fit));
 };
 
 function ShareTile({ set, images, height }: { set: PollSet; images: CardImages; height: number }) {
