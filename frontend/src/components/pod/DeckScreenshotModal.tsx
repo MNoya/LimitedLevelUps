@@ -60,7 +60,7 @@ interface Props {
   breakdownHref?: string;
   hideDraftLog?: boolean;
   draftLogHref?: string | null;
-  // A whole-draft image map warmed upstream; when passed the Card Pool reuses it instead of re-fetching its subset
+  // A whole-draft image map warmed upstream; when passed the Decklist reuses it instead of re-fetching its subset
   cardImages?: CardImages;
   editor?: DeckEditor;
   onClose: () => void;
@@ -376,8 +376,8 @@ export function DeckScreenshotModal({
                   onClick={() => selectTab("decklist")}
                   icon={<TbCards size={17} />}
                 >
-                  <span className="lg:hidden">POOL</span>
-                  <span className="hidden lg:inline">CARD POOL</span>
+                  <span className="lg:hidden">DECK</span>
+                  <span className="hidden lg:inline">DECKLIST</span>
                 </PanelTab>
               )}
               {!hideDraftLog && (

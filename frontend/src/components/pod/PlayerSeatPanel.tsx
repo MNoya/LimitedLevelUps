@@ -70,7 +70,7 @@ export function PlayerSeatPanel({
         draftLogHref={draftLogHref}
         deckHidden={!isMock && !canViewOwnDeck}
         deckHref={deckHref(participant)}
-        cardPoolHref={
+        decklistHref={
           canViewOwnDeck ? podDeckHref(pagePath, participant.discordName, participant.discordName, "decklist") : null
         }
         isMock={isMock}
@@ -153,7 +153,7 @@ function SeatHeader({
   draftLogHref,
   deckHidden = false,
   deckHref,
-  cardPoolHref,
+  decklistHref,
   isMock = false,
 }: {
   participant: PodSeat;
@@ -161,7 +161,7 @@ function SeatHeader({
   draftLogHref: string | null;
   deckHidden?: boolean;
   deckHref: string;
-  cardPoolHref: string | null;
+  decklistHref: string | null;
   isMock?: boolean;
 }) {
   const isMobile = useIsCompact();
@@ -269,8 +269,8 @@ function SeatHeader({
                 internalHref={draftLogHref}
                 variant="mobile"
               />
-              {isMock && participant.hasDeckList && cardPoolHref && (
-                <CardPoolButton href={cardPoolHref} variant="mobile" />
+              {isMock && participant.hasDeckList && decklistHref && (
+                <DecklistButton href={decklistHref} variant="mobile" />
               )}
             </>
           )}
@@ -314,8 +314,8 @@ function SeatHeader({
               internalHref={draftLogHref}
               variant="desktop"
             />
-            {isMock && participant.hasDeckList && cardPoolHref && (
-              <CardPoolButton href={cardPoolHref} variant="desktop" />
+            {isMock && participant.hasDeckList && decklistHref && (
+              <DecklistButton href={decklistHref} variant="desktop" />
             )}
           </>
         )}
@@ -380,7 +380,7 @@ function DraftLogButton({
   );
 }
 
-function CardPoolButton({ href, variant }: { href: string; variant: "mobile" | "desktop" }) {
+function DecklistButton({ href, variant }: { href: string; variant: "mobile" | "desktop" }) {
   const mobile = variant === "mobile";
   const base = mobile
     ? "inline-flex items-center justify-center gap-2 font-display tracking-[0.14em] px-4 flex-1"
@@ -392,7 +392,7 @@ function CardPoolButton({ href, variant }: { href: string; variant: "mobile" | "
       className={cn(base, "bg-bg border border-border hover:border-green/60 hover:bg-green/10 hover:text-green text-text transition-colors cursor-pointer no-underline")}
       style={style}
     >
-      <span>{mobile ? "CARD POOL" : "VIEW CARD POOL"}</span>
+      <span>{mobile ? "DECKLIST" : "VIEW DECKLIST"}</span>
       <TbCards size={mobile ? 15 : 20} aria-hidden="true" />
     </DeckLink>
   );
