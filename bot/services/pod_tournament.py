@@ -71,7 +71,7 @@ from bot.services.ping_roles import (
 from bot.services.pod_roles import find_role
 from bot.services.pod_card_extract import reingest_pod_card_facts
 from bot.services.pod_pairing_select import DEFAULT_PAIRING_MODE
-from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_practice import practice_for_event
 from bot.services.pod_reminder_copy import (
     FINAL_REPORT_PING, FINAL_REPORT_ROUND_LINK, FINAL_REPORT_ROUND_PLAIN,
 )
@@ -369,7 +369,7 @@ def load_practice_pod_url_sync(event_id: str) -> str | None:
     """The pod page of a practice pod, whose round DMs link each player to their opponent's deck"""
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
-    if event is None or practice_for_pod(event.set_code, event.event_time) is None:
+    if event is None or practice_for_event(event.name, event.set_code, event.event_time) is None:
         return None
     return pod_page_url(event.name)
 

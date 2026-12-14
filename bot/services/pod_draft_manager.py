@@ -146,7 +146,7 @@ from bot.services.pod_drafts import (
     seed_event_participants,
     update_event_format,
 )
-from bot.services.pod_practice import practice_for_pod, qualified_ids_for_pod
+from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
 from bot.services.pod_signals import inactivity_window_text
 from bot.services.pod_team_flow import assign_teams_at_draft_start, load_teams_sync
 from bot.services.pod_tournament import (
@@ -3278,7 +3278,7 @@ class PodDraftManager:
         """The table seats a practice pod keeps for its confirmed qualified players, until a while past its start"""
         if self.scheduled_start is None:
             return None
-        practice = practice_for_pod(self.set_code, self.scheduled_start)
+        practice = practice_for_event(self.event_name, self.set_code, self.scheduled_start)
         if practice is None:
             return None
         return PracticeTableHold(practice.run.label, self.scheduled_start + self.PRACTICE_TABLE_HOLD)
@@ -3292,7 +3292,7 @@ class PodDraftManager:
             return []
         await self._reload_rsvp_rosters()
         mention_map = await self._resolve_rsvp_mentions(guild)
-        qualified_ids = qualified_ids_for_pod(self.set_code, self.scheduled_start)
+        qualified_ids = qualified_ids_for_event(self.event_name, self.set_code, self.scheduled_start)
         qualified = {name for name, discord_id in self.rsvp_seat_ids.items() if discord_id in qualified_ids}
         now = datetime.now(timezone.utc)
         missing = table_seats_missing(

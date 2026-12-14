@@ -536,6 +536,7 @@ def test_practice_role_holders_take_table_one_on_the_card_and_the_release(sessio
         monkeypatch.setattr(module, "SessionLocal", _session_factory(session))
     monkeypatch.setattr(pod_active, "_ROLE_HOLDERS_HOOK", lambda role_name: frozenset({"u3"}))
     event = _signal_with_members(session, "8103", [("u1", "Finkel"), ("u2", "LSV"), ("u3", "Reid")])
+    event.name = "TRK Dec 12 Early ALC Practice"
     event.set_code = "TRK"
     event.event_time = datetime(2026, 12, 12, 14, 0, tzinfo=SCHEDULE_TZ)
     session.flush()
@@ -571,13 +572,21 @@ def test_the_card_draws_what_the_release_deals(signed, confirmed):
     assert sum(len(group) for group in groups) + plan.waiting == confirmed
 
 
-@pytest.mark.parametrize("confirmed, seated, waiting", [(5, 5, 0), (8, 8, 0), (9, 8, 1), (12, 8, 4), (16, 8, 8)])
-def test_a_single_table_pod_seats_one_table_of_eight_and_the_rest_wait(confirmed, seated, waiting):
-    attendance = Attendance(confirmed=tuple(f"c{i}" for i in range(confirmed)), single_table=True)
+@pytest.mark.parametrize("confirmed, qualified, tables, waiting", [
+    (5, 3, [(5, 8, True)], 0),
+    (13, 6, [(8, 8, True)], 5),
+    (14, 6, [(8, 8, True), (6, 6, False)], 0),
+    (16, 6, [(8, 8, True), (8, 8, False)], 0),
+    (16, 13, [(8, 8, True), (8, 8, False)], 0),
+    (20, 14, [(8, 8, True), (8, 8, True)], 4),
+])
+def test_a_practice_pod_seats_tables_of_eight_and_overflows_into_normal_pods(confirmed, qualified, tables, waiting):
+    names = tuple(f"c{i}" for i in range(confirmed))
+    attendance = Attendance(confirmed=names, qualified=frozenset(names[:qualified]), practice=True)
 
     plan = seating_plan(attendance)
 
-    assert [(table.seated, table.capacity) for table in plan.tables] == [(seated, 8)]
+    assert [(table.seated, table.capacity, table.practice) for table in plan.tables] == tables
     assert plan.waiting == waiting
 
 

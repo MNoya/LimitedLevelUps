@@ -23,7 +23,7 @@ from bot.discord_helpers import resolve_pod_chat_channel
 from bot.models import PodDraftEvent
 from bot.services import pod_active, pod_event_settings
 from bot.services.pod_drafts import load_event_thread_id_sync
-from bot.services.pod_confirm import seating_plan, table_capacity_for
+from bot.services.pod_confirm import POD_AIM, seating_plan, table_capacity_for
 from bot.services.pod_launch import (
     fetch_pod_thread,
     maybe_roster_for_event_sync,
@@ -43,9 +43,11 @@ from bot.services.pod_staging import (
     hand_over_members_sync,
     numbered_pod_name,
     pod_base_name,
-    pod_family_sync,
     deal_into_plan,
+    signup_tables_sync,
 )
+from bot.services.pod_practice import practice_for_event
+from bot.services.pod_slot import regular_pod_display_name
 
 log = logging.getLogger(__name__)
 
@@ -98,7 +100,7 @@ async def stage_pods(bot: commands.Bot, event_id: str) -> None:
             index = staged + offset
             last = offset == len(groups) - 1
             await _open_pod(
-                bot, event_id, source, members, index,
+                bot, event_id, source, members, index, plan.tables[offset].practice == source.practice,
                 moved[offset - 1], maybes if last else [], unconfirmed if last else [],
             )
         await _reclaim_source_roster(event_id, groups, unconfirmed, maybes)
@@ -106,10 +108,10 @@ async def stage_pods(bot: commands.Bot, event_id: str) -> None:
         pod_active.clear_seat_shuffle(event_id)
     if signup_card is not None:
         await render_pod_overview(bot, event_id, signup_card[2])
-    family = await asyncio.to_thread(pod_family_sync, event_id)
-    if len(family) < 2 or signup_thread is None:
+    tables = await asyncio.to_thread(signup_tables_sync, event_id)
+    if len(tables) < 2 or signup_thread is None:
         return
-    await _point_at_the_tables(event_id, family, signup_thread)
+    await _point_at_the_tables(event_id, tables, signup_thread)
 
 
 async def _reclaim_source_roster(
@@ -150,7 +152,7 @@ def _family_lock(base_name: str) -> asyncio.Lock:
 
 
 async def _open_pod(
-    bot: commands.Bot, source_event_id: str, source: "_Source", members: list, index: int,
+    bot: commands.Bot, source_event_id: str, source: "_Source", members: list, index: int, keeps_source_name: bool,
     moved: int, maybes: list[Signup], unconfirmed: list[Signup],
 ) -> None:
     """Create one sibling pod carrying the source's start time, seeded with the players the plan put on
@@ -166,7 +168,8 @@ async def _open_pod(
         log.warning(f"pod-stage: no channel to open pod {index} off {source_event_id}")
         return
     await asyncio.to_thread(_renumber_source, source)
-    name = numbered_pod_name(source.base_name, index)
+    base_name = source.base_name if keeps_source_name else regular_pod_display_name(source.set_code, source.event_time)
+    name = numbered_pod_name(base_name, index)
     preseed = [(signup.discord_id, signup.display_name) for signup in members]
     new_event_id = await post_scheduled_card(
         bot, channel, set_code=source.set_code, event_time=source.event_time, name=name,
@@ -179,6 +182,8 @@ async def _open_pod(
         log.warning(f"pod-stage: could not open pod {index} off {source_event_id}")
         return
     seats = table_capacity_for(len(preseed) + len(unconfirmed) + len(maybes))
+    if keeps_source_name and source.practice:
+        seats = POD_AIM
     await asyncio.to_thread(_size_the_room, new_event_id, seats)
     await _ask_for_the_missing_players(bot, new_event_id, name, source.event_time, len(members))
     audit.event(
@@ -292,7 +297,7 @@ def _renumber_source(source: "_Source") -> None:
 
 
 class _Source:
-    __slots__ = ("event_id", "base_name", "numbered", "set_code", "event_time", "card_channel_id")
+    __slots__ = ("event_id", "base_name", "numbered", "set_code", "event_time", "card_channel_id", "practice")
 
     def __init__(self, event: PodDraftEvent) -> None:
         self.event_id = event.id
@@ -301,6 +306,7 @@ class _Source:
         self.set_code = event.set_code
         self.event_time = event.event_time
         self.card_channel_id = event.card_channel_id
+        self.practice = practice_for_event(event.name, event.set_code, event.event_time) is not None
 
 
 def _load_source(event_id: str) -> "_Source | None":

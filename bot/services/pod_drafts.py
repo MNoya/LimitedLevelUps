@@ -27,7 +27,7 @@ from bot.models import (
 )
 from bot.services import pod_format
 from bot.services import pod_format_interest
-from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_practice import practice_for_event
 from bot.services.pod_schedule import NUM_RE, highest_event_number
 from bot.services.pod_slot import next_collision_index, pod_display_name, pod_event_date
 from bot.sets import release_day_start, seed_for_code
@@ -1754,6 +1754,7 @@ def capture_deck_screenshot(
             PodDraftParticipant,
             PodDraftEvent.id,
             PodDraftEvent.kind,
+            PodDraftEvent.name,
             PodDraftEvent.set_code,
             PodDraftEvent.event_time,
             PodDraftEvent.current_round,
@@ -1769,9 +1770,12 @@ def capture_deck_screenshot(
     ).first()
     if row is None:
         return None
-    participant, event_id, kind, set_code, event_time, current_round, socket_status, championship_posted_at = row
+    (
+        participant, event_id, kind, event_name, set_code, event_time, current_round, socket_status,
+        championship_posted_at,
+    ) = row
     draft_finished = socket_status in FINALIZED_STATUSES or current_round is not None
-    is_practice = kind != "mock" and practice_for_pod(set_code, event_time) is not None
+    is_practice = kind != "mock" and practice_for_event(event_name, set_code, event_time) is not None
     if kind == "mock" or is_practice:
         deck_slot_open = draft_finished
     else:

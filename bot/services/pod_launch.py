@@ -44,7 +44,7 @@ from bot.services.pod_confirm import (
     attendance_for_event_sync,
     ready_to_open_early,
 )
-from bot.services.pod_practice import practice_for_pod, weekly_practice_at
+from bot.services.pod_practice import practice_for_event, weekly_practice_at
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
     pod_base_name,
@@ -1528,9 +1528,11 @@ def _bonus_slots(session: Session, signals: list[PodSignal], board_date: date) -
 
 def _off_grid_time_key(session: Session, event_id: str, slot_time: datetime) -> str:
     event = session.get(PodDraftEvent, event_id)
-    if event is not None and weekly_practice_at(event.set_code, slot_time) is not None:
-        return pod_signals.ALC_BUCKET.key
-    return pod_signals.SLOT_BONUS
+    if event is None or weekly_practice_at(event.set_code, slot_time) is None:
+        return pod_signals.SLOT_BONUS
+    if practice_for_event(event.name, event.set_code, slot_time) is None:
+        return pod_signals.SLOT_BONUS
+    return pod_signals.ALC_BUCKET.key
 
 
 def _one_joinable_bonus_per_format(bonus: list[LauncherSlot]) -> list[LauncherSlot]:
@@ -2184,7 +2186,8 @@ async def open_ondemand_lobby(
         bot, event_id, event_time, thread_id, roster,
     ):
         return
-    rosters = await _lobby_rosters(event_id, roster, single_table)
+    practice = practice_for_event(event_name, set_code, event_time) is not None
+    rosters = await _lobby_rosters(event_id, roster, single_table, practice)
     roster = rosters.roster
     seated, unconfirmed, maybe_roster = rosters.seated, rosters.unconfirmed, rosters.maybe
     display_names = [name for _, name in seated]
@@ -2200,7 +2203,7 @@ async def open_ondemand_lobby(
 
     expected = len(display_names) + len(riders)
     seatable = len(seated) + len(unconfirmed) + len(maybe_roster)
-    if practice_for_pod(set_code, event_time) is not None:
+    if practice:
         seatable = min(seatable, POD_AIM)
     await asyncio.to_thread(pod_event_settings.size_room_sync, event_id, seatable)
     manager = await start_manager(
@@ -2316,13 +2319,17 @@ class LobbyRosters:
 
 
 async def _lobby_rosters(
-    event_id: str, roster: list[tuple[str, str]], single_table: bool,
+    event_id: str, roster: list[tuple[str, str]], single_table: bool, practice: bool,
 ) -> LobbyRosters:
     if single_table:
         roster = await asyncio.to_thread(championship_seeds.playing_roster_sync, event_id, roster)
     maybe = [] if single_table else await asyncio.to_thread(maybe_roster_for_event_sync, event_id)
     seated, unconfirmed = await _seated_and_unconfirmed(event_id, roster, single_table)
-    return LobbyRosters(roster, seated, unconfirmed, maybe)
+    if not practice:
+        return LobbyRosters(roster, seated, unconfirmed, maybe)
+    waitlist = {discord_id for discord_id, _name in seated[POD_AIM:]}
+    roster = [entry for entry in roster if entry[0] not in waitlist]
+    return LobbyRosters(roster, seated[:POD_AIM], unconfirmed, maybe)
 
 
 async def lobby_rosters_for_event(event_id: str) -> LobbyRosters | None:
@@ -2333,7 +2340,9 @@ async def lobby_rosters_for_event(event_id: str) -> LobbyRosters | None:
         return None
     roster = await asyncio.to_thread(roster_for_event_sync, event_id)
     single_table = await asyncio.to_thread(championship_seeds.rank_override_sync, event_id) is not None
-    return await _lobby_rosters(event_id, roster, single_table)
+    loaded = await asyncio.to_thread(_load_event_for_lobby_sync, event_id)
+    practice = loaded is not None and practice_for_event(loaded[4], loaded[3], loaded[5]) is not None
+    return await _lobby_rosters(event_id, roster, single_table, practice)
 
 
 def _mentions(roster: list[tuple[str, str]]) -> list[str]:

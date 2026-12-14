@@ -63,7 +63,7 @@ from bot.services.pod_confirm import (
 )
 from bot.services import pod_active, pod_event_settings
 from bot.services.pod_drafts import new_drafter_column
-from bot.services.pod_practice import practice_for_pod, qualified_ids_for_pod
+from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
 from bot.services.pod_roster_fields import add_roster_fields, add_table_plan_fields
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_NO, RSVP_YES
 
@@ -266,8 +266,8 @@ def reminder_embed(
     queue for eight seats rather than a roster to seat."""
     if championship_roster is not None:
         return build_roster_embed(event_name, event_time, roster.names, roster.interests, championship_roster)
-    single_table = practice_for_pod(set_code, event_time) is not None
-    attendance = roster.attendance(single_table=single_table)
+    practice = practice_for_event(event_name, set_code, event_time) is not None
+    attendance = roster.attendance(practice=practice)
     plan, seat_pending = card_tables(attendance)
     return build_table_plan_embed(event_name, event_time, attendance, plan, seat_pending, set_code)
 
@@ -400,8 +400,8 @@ class SignalRosters:
     pinned: frozenset[str] = frozenset()
     qualified: frozenset[str] = frozenset()
 
-    def attendance(self, single_table: bool = False) -> Attendance:
-        return attendance_of(self.names, self.new_drafters, self.pinned, self.qualified, single_table)
+    def attendance(self, practice: bool = False) -> Attendance:
+        return attendance_of(self.names, self.new_drafters, self.pinned, self.qualified, practice)
 
 
 async def event_rsvp_rosters(event_id: str) -> SignalRosters:
@@ -442,7 +442,7 @@ def signal_rsvp_rosters_sync(event_id: str) -> SignalRosters | None:
         if signal is None:
             return None
         event = session.get(PodDraftEvent, event_id)
-        qualified_ids = qualified_ids_for_pod(event.set_code, event.event_time) if event else frozenset()
+        qualified_ids = qualified_ids_for_event(event.name, event.set_code, event.event_time) if event else frozenset()
         rows = session.execute(
             select(
                 PodSignalMember.rsvp, PodSignalMember.display_name, PodSignalMember.format_interest,
@@ -618,7 +618,8 @@ def _next_table_ask(attendance: Attendance, plan: TablePlan) -> str:
                 return _fill_ask(attendance.confirmed + outstanding[:table.empty_seats], plan, table)
     for more in range(1, len(outstanding) + 1):
         grown = seating_plan(Attendance(
-            confirmed=attendance.confirmed + outstanding[:more], single_table=attendance.single_table,
+            confirmed=attendance.confirmed + outstanding[:more], qualified=attendance.qualified,
+            practice=attendance.practice,
         ))
         if len([table for table in grown.tables if table.seated >= MIN_TABLE]) > len(seated):
             template = MSG_CONFIRM_MORE_TO_SPLIT if len(seated) == 1 else MSG_CONFIRM_MORE_TO_ADD

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from bot.database import SessionLocal
 from bot.models import PodDraftEvent
-from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_practice import practice_for_event
 from bot.services.pod_roles import find_role
 from bot.services.pod_schedule import ORGANIZER_ROLE_NAME
 
@@ -57,5 +57,5 @@ def pod_number(session: Session, event_id: str) -> int:
 def _pod_number_and_practice_sync(event_id: str) -> tuple[int, bool]:
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
-        practice = event is not None and practice_for_pod(event.set_code, event.event_time) is not None
+        practice = event is not None and practice_for_event(event.name, event.set_code, event.event_time) is not None
         return pod_number(session, event_id), practice

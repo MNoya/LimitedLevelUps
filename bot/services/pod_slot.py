@@ -27,8 +27,17 @@ def pod_event_date(event_time: datetime) -> date:
 
 
 def pod_display_name(set_code: str, event_time: datetime) -> str:
+    return _dated_pod_name(set_code, event_time, pod_slot_label(event_time, set_code))
+
+
+def regular_pod_display_name(set_code: str, event_time: datetime) -> str:
+    """The name a normal pod in this slot carries, even when the slot runs a practice"""
+    return _dated_pod_name(set_code, event_time, slot_bucket_for(event_time).name)
+
+
+def _dated_pod_name(set_code: str, event_time: datetime, label: str) -> str:
     local = event_time.astimezone(SCHEDULE_TZ)
-    return f"{format_display(set_code)} {local:%b %-d} {pod_slot_label(event_time, set_code)}"
+    return f"{format_display(set_code)} {local:%b %-d} {label}"
 
 
 def queue_display_name(set_code: str, event_time: datetime) -> str:

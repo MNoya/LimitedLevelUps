@@ -22,7 +22,7 @@ from bot.database import SessionLocal
 from bot.models import Player, PodDraftEvent, PodSignal, PodSignalMember
 from bot.services import pod_active
 from bot.services.pod_drafts import PRE_LAUNCH_STATUSES, new_drafter_column
-from bot.services.pod_practice import practice_for_pod, qualified_ids_for_pod
+from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
 from bot.services.pod_signals import KIND_SCHEDULED, RSVP_MAYBE, RSVP_NO, RSVP_YES
 
 
@@ -48,7 +48,7 @@ class Attendance:
     new_drafters: frozenset[str] = frozenset()
     pinned: frozenset[str] = frozenset()
     qualified: frozenset[str] = frozenset()
-    single_table: bool = False
+    practice: bool = False
 
     @property
     def expected(self) -> int:
@@ -69,7 +69,8 @@ class Attendance:
         it could still have."""
         return Attendance(
             confirmed=self.confirmed + self.yes, maybe=self.maybe, declined=self.declined,
-            new_drafters=self.new_drafters, pinned=self.pinned, single_table=self.single_table,
+            new_drafters=self.new_drafters, pinned=self.pinned, qualified=self.qualified,
+            practice=self.practice,
         )
 
 
@@ -85,6 +86,7 @@ class Table:
 
     seated: int
     capacity: int
+    practice: bool = False
 
     @property
     def full(self) -> bool:
@@ -146,15 +148,37 @@ def seating_plan(attendance: Attendance) -> TablePlan:
     Only confirmed players count. Not being planned for is not being turned away — seat routing still
     finds a walk-in a table with room. Planning around them put thirteen people in a room that holds
     eight."""
-    if attendance.single_table:
-        seated = len(attendance.confirmed)
-        return TablePlan((Table(seated=min(seated, POD_AIM), capacity=POD_AIM),), waiting=max(0, seated - POD_AIM))
+    if attendance.practice:
+        return practice_plan(attendance)
     shape = plan_tables(len(attendance.confirmed))
     if not shape.tables:
         return TablePlan((Table(seated=0, capacity=POD_AIM),)) if attendance.expected else shape
     if len(shape.tables) == 1 and shape.tables[0].capacity < POD_AIM:
         return TablePlan((Table(seated=shape.tables[0].seated, capacity=POD_AIM),))
     return shape
+
+
+def practice_plan(attendance: Attendance) -> TablePlan:
+    """Practice tables of exactly eight with the qualified players first, a further one while six or more
+    qualified players are left over, then the rest as normal pods once they are enough to fire one"""
+    confirmed = len(attendance.confirmed)
+    qualified = 0
+    for name in attendance.confirmed:
+        if name in attendance.qualified:
+            qualified += 1
+    practice_tables = 1
+    while qualified - POD_AIM * practice_tables >= MIN_TABLE:
+        practice_tables += 1
+    tables: list[Table] = []
+    remaining = confirmed
+    for _ in range(practice_tables):
+        seated = min(remaining, POD_AIM)
+        tables.append(Table(seated=seated, capacity=POD_AIM, practice=True))
+        remaining -= seated
+    if remaining < MIN_TABLE:
+        return TablePlan(tuple(tables), waiting=remaining)
+    overflow = plan_tables(remaining)
+    return TablePlan(tuple(tables) + overflow.tables, waiting=overflow.waiting)
 
 
 def table_capacity_for(seatable: int) -> int:
@@ -171,7 +195,7 @@ def table_capacity_for(seatable: int) -> int:
 
 def attendance_of(
     rosters: dict[str, list[str]], new_drafters: frozenset[str] = frozenset(),
-    pinned: frozenset[str] = frozenset(), qualified: frozenset[str] = frozenset(), single_table: bool = False,
+    pinned: frozenset[str] = frozenset(), qualified: frozenset[str] = frozenset(), practice: bool = False,
 ) -> Attendance:
     """A rendered roster read as the four answers the confirmation window cares about."""
     return Attendance(
@@ -182,7 +206,7 @@ def attendance_of(
         new_drafters=new_drafters,
         pinned=pinned,
         qualified=qualified,
-        single_table=single_table,
+        practice=practice,
     )
 
 
@@ -206,8 +230,11 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
         if signal is None:
             return Attendance()
         event = session.get(PodDraftEvent, event_id)
-        single_table = event is not None and practice_for_pod(event.set_code, event.event_time) is not None
-        qualified_ids = qualified_ids_for_pod(event.set_code, event.event_time) if event else frozenset()
+        practice = False
+        qualified_ids: frozenset[str] = frozenset()
+        if event is not None:
+            practice = practice_for_event(event.name, event.set_code, event.event_time) is not None
+            qualified_ids = qualified_ids_for_event(event.name, event.set_code, event.event_time)
         rows = session.execute(
             select(
                 PodSignalMember.rsvp, PodSignalMember.display_name, PodSignalMember.confirmed_at,
@@ -242,7 +269,7 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
         confirmed=tuple(seat_priority_first(buckets[CONFIRMED], pinned, qualified)), yes=tuple(buckets[RSVP_YES]),
         maybe=tuple(buckets[RSVP_MAYBE]), declined=tuple(buckets[RSVP_NO]),
         new_drafters=frozenset(new_drafters), pinned=frozenset(pinned), qualified=frozenset(qualified),
-        single_table=single_table,
+        practice=practice,
     )
 
 

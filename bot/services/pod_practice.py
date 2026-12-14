@@ -132,9 +132,17 @@ def practice_for_pod(set_code: str | None, event_time: datetime) -> PracticeDay 
     return practice
 
 
-def qualified_ids_for_pod(set_code: str | None, event_time: datetime) -> frozenset[str]:
-    """Signups holding the practice role, who take a practice pod's table ahead of everyone else"""
+def practice_for_event(name: str, set_code: str | None, event_time: datetime) -> PracticeDay | None:
+    """The practice a created pod runs, which only a pod named for it does: its overflow tables are normal pods"""
     practice = practice_for_pod(set_code, event_time)
+    if practice is None or practice.run.label not in name:
+        return None
+    return practice
+
+
+def qualified_ids_for_event(name: str, set_code: str | None, event_time: datetime) -> frozenset[str]:
+    """Signups holding the practice role, who take a practice pod's table ahead of everyone else"""
+    practice = practice_for_event(name, set_code, event_time)
     if practice is None:
         return frozenset()
     return role_holder_ids(practice.run.role_name)

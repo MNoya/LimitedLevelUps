@@ -106,7 +106,7 @@ from bot.services.pod_drafts import (
     record_ondemand_event,
 )
 from bot.services.pod_registration_embed import build_registered_embed, update_registered_embed
-from bot.services.pod_practice import practice_for_pod
+from bot.services.pod_practice import practice_for_event
 from bot.services.pod_roles import find_role, role_mention
 from bot.services.championship_roster_card import (
     ChampionshipRoster,
@@ -121,7 +121,13 @@ from bot.services import pod_team
 from bot.services.pod_team_board import TeamBoardMember, load_team_board_data, team_result_headline
 from bot.services.pod_schedule import LATE_POD_ROLE_NAME, SCHEDULE_TZ
 from bot.services.pod_slot import pod_display_name, pod_event_date
-from bot.services.pod_staging import pod_family_sync, pod_is_numbered, pod_numeral, table_for_rsvp_sync
+from bot.services.pod_staging import (
+    pod_family_sync,
+    pod_is_numbered,
+    pod_numeral,
+    signup_tables_sync,
+    table_for_rsvp_sync,
+)
 from bot.services.pod_signals import RSVP_EMOJI, RSVP_MAYBE, RSVP_NO, RSVP_STATES, RSVP_YES
 from bot.sets import active_set_code
 from bot.tasks.pod_draft_reminder import (
@@ -696,7 +702,7 @@ async def render_pod_overview(bot: commands.Bot, event_id: str, message_id: str)
     table, so it stops carrying a roster and starts carrying all of them. Its RSVP row goes with them:
     the pods it points at own the signups now, and a press here would land on whichever table happened to
     keep the signal."""
-    family = await asyncio.to_thread(pod_family_sync, event_id)
+    family = await asyncio.to_thread(signup_tables_sync, event_id)
     if len(family) < 2:
         return
     card = await asyncio.to_thread(pod_launch.scheduled_card_ref_sync, event_id)
@@ -932,7 +938,7 @@ async def post_scheduled_card(
     preseed_names = [display for _, display in preseed_confirmed + preseed_yes + preseed_maybe]
     new_drafters = await asyncio.to_thread(new_drafters_in_roster_sync, preseed_names)
     guild = channel.guild
-    note = description or _practice_note(guild, set_code, event_time)
+    note = description or _practice_note(guild, name, set_code, event_time)
     name = await pod_launch.dedupe_pod_name(channel, name)
     starts_now = pod_is_numbered(name)
     championship_card_roster = championship_roster((), (), ()) if is_championship(name) else None
@@ -1005,8 +1011,8 @@ async def post_scheduled_card(
     return event_id
 
 
-def _practice_note(guild: discord.Guild | None, set_code: str, event_time: datetime) -> str | None:
-    practice = practice_for_pod(set_code, event_time)
+def _practice_note(guild: discord.Guild | None, name: str, set_code: str, event_time: datetime) -> str | None:
+    practice = practice_for_event(name, set_code, event_time)
     if practice is None:
         return None
     return CARD_PRACTICE_NOTE.format(role=role_mention(guild, practice.run.role_name))

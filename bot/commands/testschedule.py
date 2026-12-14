@@ -236,7 +236,8 @@ def _table_plan_shapes() -> tuple[tuple[str, Attendance], ...]:
 
     Every shape carries a couple of new drafters so the marker shows in a seat, in Pending and in Maybe.
     The split shape also pins two late signups to Table 1, so the pin marker and the float onto the first
-    table both show. The ALC Practice shape seats its role holders as the ALC-Qualified group."""
+    table both show. The ALC Practice shapes seat their role holders as the ALC-Qualified group, one with a waitlist
+    and one overflowing into a normal pod."""
     return (
         ("Quiet Pod", Attendance(
             confirmed=HALL_OF_FAME[0:4], yes=HALL_OF_FAME[4:6],
@@ -254,7 +255,11 @@ def _table_plan_shapes() -> tuple[tuple[str, Attendance], ...]:
         )),
         ("ALC Practice Pod", Attendance(
             confirmed=HALL_OF_FAME[0:11], maybe=HALL_OF_FAME[11:13], declined=HALL_OF_FAME[13:15],
-            new_drafters=PREVIEW_NEW_DRAFTERS, qualified=frozenset(HALL_OF_FAME[0:5]), single_table=True,
+            new_drafters=PREVIEW_NEW_DRAFTERS, qualified=frozenset(HALL_OF_FAME[0:5]), practice=True,
+        )),
+        ("ALC Practice Pod with a normal pod", Attendance(
+            confirmed=HALL_OF_FAME[0:16], new_drafters=PREVIEW_NEW_DRAFTERS,
+            qualified=frozenset(HALL_OF_FAME[0:6]), practice=True,
         )),
     )
 

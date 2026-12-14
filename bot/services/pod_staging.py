@@ -19,6 +19,7 @@ from bot.database import SessionLocal
 from bot.models import PodDraftEvent, PodSignal, PodSignalMember
 from bot.services import pod_active
 from bot.services.pod_confirm import (
+    POD_AIM,
     POD_SIZES,
     SESSION_SEATS,
     Attendance,
@@ -28,7 +29,8 @@ from bot.services.pod_confirm import (
     seat_priority_first,
     table_capacity_for,
 )
-from bot.services.pod_practice import qualified_ids_for_pod
+from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
+from bot.services.pod_slot import regular_pod_display_name
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_YES
 
 
@@ -94,15 +96,18 @@ def family_state_sync(event_id: str) -> FamilyState:
     confirmed: list[str] = []
     yes: list[str] = []
     maybe: list[str] = []
-    single_table = False
+    qualified: set[str] = set()
+    practice = False
     for pod in pods:
         attendance = attendance_for_event_sync(pod.event_id)
         confirmed += list(attendance.confirmed)
         yes += list(attendance.yes)
         maybe += list(attendance.maybe)
-        single_table = single_table or attendance.single_table
+        qualified |= attendance.qualified
+        practice = practice or attendance.practice
     family_attendance = Attendance(
-        confirmed=tuple(confirmed), yes=tuple(yes), maybe=tuple(maybe), single_table=single_table,
+        confirmed=tuple(confirmed), yes=tuple(yes), maybe=tuple(maybe), qualified=frozenset(qualified),
+        practice=practice,
     )
     return FamilyState(pods, family_attendance)
 
@@ -154,7 +159,7 @@ def confirmed_first_roster_sync(event_id: str) -> list[Signup]:
         if signal is None:
             return []
         event = session.get(PodDraftEvent, event_id)
-        qualified = qualified_ids_for_pod(event.set_code, event.event_time) if event else frozenset()
+        qualified = qualified_ids_for_event(event.name, event.set_code, event.event_time) if event else frozenset()
         rows = session.execute(
             select(
                 PodSignalMember.discord_user_id, PodSignalMember.display_name, PodSignalMember.confirmed_at,
@@ -187,6 +192,11 @@ class FamilyPod:
     member_ids: frozenset[str]
     member_names: tuple[str, ...] = ()
     maybe_names: tuple[str, ...] = ()
+    practice: bool = False
+
+    @property
+    def seat_limit(self) -> int:
+        return POD_AIM if self.practice else SESSION_SEATS
 
 
 def pod_family_sync(event_id: str) -> list[FamilyPod]:
@@ -212,6 +222,25 @@ def pod_family_sync(event_id: str) -> list[FamilyPod]:
         family = [_family_pod(sibling, rosters.get(sibling.id, [])) for sibling in events]
     family.sort(key=lambda pod: pod.index)
     return family
+
+
+def signup_tables_sync(event_id: str) -> list[FamilyPod]:
+    """Every table one signup became: its own family, then the normal pods a practice signup overflowed into"""
+    family = pod_family_sync(event_id)
+    with SessionLocal() as session:
+        event = session.get(PodDraftEvent, event_id)
+        if event is None or practice_for_event(event.name, event.set_code, event.event_time) is None:
+            return family
+        overflow_name = regular_pod_display_name(event.set_code, event.event_time)
+        overflow_id = session.execute(
+            select(PodDraftEvent.id).where(
+                PodDraftEvent.event_time == event.event_time,
+                PodDraftEvent.name.ilike(f"{overflow_name} %"),
+            )
+        ).scalars().first()
+    if overflow_id is None:
+        return family
+    return family + pod_family_sync(overflow_id)
 
 
 DRAFTED_STATUSES = frozenset({"draft_done", "complete"})
@@ -358,17 +387,17 @@ def _first_seat_for(family: list[FamilyPod], discord_id: str) -> FamilyPod:
     plan = plan_tables(sum(pod.seated for pod in family) + 1)
     for index, pod in enumerate(family):
         planned = plan.tables[index].capacity if index < len(plan.tables) else pod.capacity
-        if pod.seated < min(planned, SESSION_SEATS):
+        if pod.seated < min(planned, pod.seat_limit):
             return pod
     for pod in family:
-        if pod.seated < SESSION_SEATS:
+        if pod.seated < pod.seat_limit:
             return pod
     emptiest = family[0]
     for pod in family[1:]:
         if pod.seated < emptiest.seated:
             emptiest = pod
     log.warning(
-        f"pod-staging: every table of {emptiest.name} is full at {SESSION_SEATS}; "
+        f"pod-staging: every table of {emptiest.name} is full; "
         f"seating {discord_id} on table {emptiest.index} anyway"
     )
     return emptiest
@@ -423,6 +452,8 @@ def _family_rosters(session: Session, event_ids: list[str]) -> dict[str, list[tu
 def _family_pod(event: PodDraftEvent, roster: list[tuple[str, str, str]]) -> FamilyPod:
     playing = [(discord_id, name) for rsvp, discord_id, name in roster if rsvp == RSVP_YES]
     maybes = [name for rsvp, _, name in roster if rsvp == RSVP_MAYBE]
+    practice = practice_for_event(event.name, event.set_code, event.event_time) is not None
+    capacity = POD_AIM if practice else table_capacity_for(len(playing) + len(maybes))
     return FamilyPod(
         event_id=event.id,
         name=event.name,
@@ -430,10 +461,11 @@ def _family_pod(event: PodDraftEvent, roster: list[tuple[str, str, str]]) -> Fam
         thread_id=event.discord_thread_id,
         session_id=event.draftmancer_session,
         seated=len(playing),
-        capacity=table_capacity_for(len(playing) + len(maybes)),
+        capacity=capacity,
         member_ids=frozenset(discord_id for discord_id, _ in playing),
         member_names=tuple(name for _, name in playing),
         maybe_names=tuple(maybes),
+        practice=practice,
     )
 
 
