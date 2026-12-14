@@ -509,7 +509,7 @@ export function usePlayerIdentity(slug: string | undefined, enabled: boolean) {
 
 export function usePlayerSlugByDiscordId(discordId: string | undefined, pollWhileMissing = false) {
   return useQuery({
-    queryKey: ["player-slug-by-discord", discordId],
+    queryKey: playerSlugByDiscordIdKey(discordId),
     queryFn: () => fetchPlayerSlugByDiscordId(discordId!),
     enabled: !!discordId,
     staleTime: pollWhileMissing ? 0 : THIRTY_MINUTES,
@@ -518,6 +518,8 @@ export function usePlayerSlugByDiscordId(discordId: string | undefined, pollWhil
 }
 
 const MISSING_SLUG_POLL_MS = 10_000;
+
+export const playerSlugByDiscordIdKey = (discordId: string | undefined) => ["player-slug-by-discord", discordId];
 
 export const joinStatusKey = (discordId: string | undefined) => ["site-join-status", discordId];
 

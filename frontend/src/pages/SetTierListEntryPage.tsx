@@ -1,30 +1,32 @@
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "react-router-dom";
+import type { AuthUser } from "../auth/AuthContext";
+import { identityFromAuthUser } from "../auth/identityFromAuthUser";
 import { useAuth } from "../auth/useAuth";
 import { useOwnPlayerSlug } from "../auth/useOwnPlayerSlug";
 import { DiscordSignInButton } from "../components/DiscordSignInButton";
-import { SetTiersPhoneHeader } from "../components/setTiers/SetTiersPhoneHeader";
-import { PageShell } from "../components/PageShell";
+import { ErrorState } from "../components/ErrorState";
 import { SetTiersBoard } from "../components/setTiers/SetTiersBoard";
-import { useSets } from "../data/hooks";
-import { SET_TIERS_TITLE } from "../data/pageTitles";
-import { rankableSets, type SetTiersEdit } from "../data/setTiers";
+import { PlayerSetTiersBoard, SetTiersShell } from "../components/setTiers/SetTiersScreen";
+import { playerSlugByDiscordIdKey, useSets } from "../data/hooks";
+import { ensurePlayer } from "../data/joinApi";
+import { rankableSets, useOwnSetTiers, type SetTiersEdit } from "../data/setTiers";
 import { setTiersPath } from "../data/setTiersMeta";
-import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsMobile } from "../lib/use-is-mobile";
 
 export function SetTierListEntryPage() {
   const { user, loading, signIn } = useAuth();
   const { slug, resolving } = useOwnPlayerSlug();
   const { data: sets } = useSets();
-  const isMobile = useIsMobile(PLAYER_PAGE_MOBILE_BREAKPOINT);
 
   if (slug) {
     return <Navigate to={setTiersPath(slug)} replace />;
   }
   if (user && !resolving) {
-    return <Navigate to={MY_PROFILE_PATH} replace />;
+    return <UnlinkedSetTiers user={user} />;
   }
-  const content = (
-    <section className="relative flex flex-col gap-3 px-[clamp(16px,2.2vw,32px)] pb-6 pt-4 lg:h-full lg:pt-7">
+  return (
+    <SetTiersShell backTo="/">
       {sets ? (
         <div aria-hidden className="pointer-events-none flex flex-col opacity-40 lg:min-h-0 lg:flex-1">
           <SetTiersBoard
@@ -44,24 +46,35 @@ export function SetTierListEntryPage() {
           <DiscordSignInButton label="SIGN IN WITH DISCORD TO RANK YOUR SETS" onSignIn={signIn} />
         </div>
       )}
-    </section>
-  );
-
-  if (isMobile) {
-    return (
-      <div className="page-fade min-h-screen bg-bg text-text">
-        <SetTiersPhoneHeader backTo="/" />
-        {content}
-      </div>
-    );
-  }
-  return (
-    <PageShell {...SET_TIERS_TITLE} fill footer={false}>
-      {content}
-    </PageShell>
+    </SetTiersShell>
   );
 }
 
-const MY_PROFILE_PATH = "/player/profile";
+const UnlinkedSetTiers = ({ user }: { user: AuthUser }) => {
+  const queryClient = useQueryClient();
+  const { data: sets, error: setsError } = useSets();
+  const { tiers, error: ownError, edit, save } = useOwnSetTiers(undefined, true);
+  const error = setsError ?? ownError;
+  const rankable = sets ? rankableSets(sets) : null;
+
+  useEffect(() => {
+    ensurePlayer()
+      .then(save)
+      .then(
+        () => queryClient.invalidateQueries({ queryKey: playerSlugByDiscordIdKey(user.discordId) }),
+        (failure: Error) => console.warn(failure.message),
+      );
+  }, [user.discordId, queryClient]);
+
+  return (
+    <SetTiersShell backTo="/">
+      {error ? <ErrorState error={error} compact /> : null}
+      {rankable && tiers ? (
+        <PlayerSetTiersBoard identity={identityFromAuthUser(user)} sets={rankable} tiers={tiers} edit={edit} />
+      ) : null}
+    </SetTiersShell>
+  );
+};
+
 const EMPTY_PREVIEW = { scores: {}, order: [] };
 const PREVIEW_EDIT: SetTiersEdit = { place: () => undefined, clear: () => undefined };

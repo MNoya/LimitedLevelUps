@@ -86,7 +86,7 @@ export interface SetTiersEdit {
   clear: (code: string) => void;
 }
 
-export const useOwnSetTiers = (slug: string, enabled: boolean) => {
+export const useOwnSetTiers = (slug: string | undefined, enabled: boolean) => {
   const queryClient = useQueryClient();
   const [tiers, setTiers] = useState<SetTiers | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -150,7 +150,9 @@ export const useOwnSetTiers = (slug: string, enabled: boolean) => {
       return { scores, order: current.order.filter((other) => other !== code) };
     });
 
-  return { tiers, error, edit: { place, clear } };
+  const save = () => saver.current?.flush() ?? Promise.resolve();
+
+  return { tiers, error, edit: { place, clear }, save };
 };
 
 class TierSaver {
@@ -167,11 +169,11 @@ class TierSaver {
     this.sent = initial;
   }
 
-  flush() {
+  flush(): Promise<void> {
     const next = this.latest;
     const previous = this.sent;
     if (next === previous) {
-      return;
+      return this.queue;
     }
     this.sent = next;
     this.queue = this.queue
@@ -182,6 +184,7 @@ class TierSaver {
         }
         this.onError(failure);
       });
+    return this.queue;
   }
 }
 

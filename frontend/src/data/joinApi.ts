@@ -43,6 +43,13 @@ export const submitJoin = async (link: string | null): Promise<JoinResult> => {
   }
 };
 
+export const ensurePlayer = async (): Promise<void> => {
+  const resp = await botFetch("/player", { method: "POST" });
+  if (!resp.ok) {
+    throw new Error(`Player setup failed (${resp.status})`);
+  }
+};
+
 export const seventeenLandsToken = (text: string): string | null => {
   const match = text.toLowerCase().match(/[a-f0-9]{32}/);
   return match ? match[0] : null;

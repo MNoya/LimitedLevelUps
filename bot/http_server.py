@@ -212,6 +212,18 @@ async def _handle_join(request: web.Request) -> web.Response:
     return web.json_response({"result": kind}, status=JOIN_ERROR_STATUS.get(kind, 200), headers=_cors_headers())
 
 
+async def _handle_ensure_player(request: web.Request) -> web.Response:
+    user = await _require_user(request)
+    if isinstance(user, web.Response):
+        return user
+    identity = await _site_identity(request.app["bot"], user)
+    if identity is None:
+        return web.json_response({"error": "unknown Discord account"}, status=401, headers=_cors_headers())
+    slug = await asyncio.to_thread(request.app["site_join"].ensure_player, identity)
+    log.info(f"site player: {identity.username} → {slug}")
+    return web.json_response({"slug": slug}, headers=_cors_headers())
+
+
 async def _site_identity(bot: commands.Bot, discord_id: str) -> SiteIdentity | None:
     user = _guild_member(bot, int(discord_id)) or bot.get_user(int(discord_id))
     if user is None:
@@ -291,6 +303,8 @@ async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
     app.router.add_get("/join", _handle_join_status)
     app.router.add_post("/join", _handle_join)
     app.router.add_route("OPTIONS", "/join", _handle_options)
+    app.router.add_post("/player", _handle_ensure_player)
+    app.router.add_route("OPTIONS", "/player", _handle_options)
     app.router.add_get("/health", lambda _r: web.json_response({"ok": True}))
     runner = web.AppRunner(app)
     await runner.setup()

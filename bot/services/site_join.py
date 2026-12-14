@@ -10,12 +10,14 @@ from dataclasses import dataclass
 from typing import Literal
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from bot import audit
 from bot.models import Player
 from bot.services.pod_replays import schedule_recent_pod_replay_capture
 from bot.services.refresh import refresh_one_player_for_all_sets
+from bot.services.self_reported_events import get_or_create_player
 from bot.services.seventeenlands import SeventeenLandsClient
 from bot.services.token_link import check_signup_eligibility, link_token, outcome_log_suffix
 
@@ -106,6 +108,27 @@ class SiteJoin:
         if step.kind == "rejoined":
             await self._announce("rejoined", identity.display_name)
         return step.kind
+
+    def ensure_player(self, identity: SiteIdentity) -> str:
+        try:
+            slug = self._get_or_create_player_slug(identity)
+        except IntegrityError:
+            slug = self._get_or_create_player_slug(identity)
+        audit.event("site_player_ensured", user_id=identity.discord_id, slug=slug)
+        return slug
+
+    def _get_or_create_player_slug(self, identity: SiteIdentity) -> str:
+        with self._sessions() as session:
+            player = get_or_create_player(
+                session,
+                discord_id=identity.discord_id,
+                discord_username=identity.username,
+                display_name=identity.display_name,
+                avatar_hash=identity.avatar_hash,
+            )
+            slug = player.slug
+            session.commit()
+        return slug
 
     def _link(self, identity: SiteIdentity, link: str | None) -> _LinkStep:
         with self._sessions() as session:

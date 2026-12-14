@@ -1,73 +1,37 @@
 import { useParams } from "react-router-dom";
-import { AAvatar } from "../components/Brand";
+import { identityFromAuthUser } from "../auth/identityFromAuthUser";
+import { useAuth } from "../auth/useAuth";
+import { useOwnPlayerSlug } from "../auth/useOwnPlayerSlug";
 import { ErrorState } from "../components/ErrorState";
-import { NotFoundPage } from "./NotFoundPage";
-import { PageShell } from "../components/PageShell";
-import { SetTiersBoard } from "../components/setTiers/SetTiersBoard";
-import { SetTiersPhoneHeader } from "../components/setTiers/SetTiersPhoneHeader";
-import { SetTiersShare } from "../components/setTiers/SetTiersShare";
+import { PlayerSetTiersBoard, SetTiersShell } from "../components/setTiers/SetTiersScreen";
 import { usePlayerIdentity, useSets } from "../data/hooks";
-import { SET_TIERS_TITLE } from "../data/pageTitles";
 import { rankableSets, useOwnSetTiers, usePlayerSetTiers } from "../data/setTiers";
 import { lifetimePlayerPath } from "../data/utils";
-import { useOwnPlayerSlug } from "../auth/useOwnPlayerSlug";
-import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsMobile } from "../lib/use-is-mobile";
+import { NotFoundPage } from "./NotFoundPage";
 
 export function SetTiersPage() {
   const { slug = "" } = useParams<{ slug: string }>();
+  const { user } = useAuth();
   const ownSlug = useOwnPlayerSlug();
   const own = ownSlug.slug === slug;
-  const isMobile = useIsMobile(PLAYER_PAGE_MOBILE_BREAKPOINT);
-  const { data: identity, isFetched: identityChecked } = usePlayerIdentity(slug, true);
+  const { data: publicIdentity, isFetched: identityChecked } = usePlayerIdentity(slug, true);
   const { data: sets, error: setsError } = useSets();
   const { data: publicTiers, error: tiersError } = usePlayerSetTiers(slug, !own);
   const { tiers: ownTiers, error: ownError, edit } = useOwnSetTiers(slug, own);
+  const ownIdentity = own && user ? identityFromAuthUser(user, slug) : null;
+  const identity = publicIdentity ?? ownIdentity;
   const tiers = own ? ownTiers : publicTiers;
   const error = setsError ?? tiersError ?? ownError;
   const rankable = sets ? rankableSets(sets) : null;
   const ready = !ownSlug.resolving && identity && rankable && tiers;
 
-  if (identityChecked && !identity) {
+  if (identityChecked && !ownSlug.resolving && !identity) {
     return <NotFoundPage />;
   }
-
-  const profileTo = lifetimePlayerPath(slug);
-  const content = (
-    <section className="flex flex-col gap-3 px-[clamp(16px,2.2vw,32px)] pb-6 pt-4 lg:h-full lg:pt-7">
-      {error ? <ErrorState error={error} compact /> : null}
-      {ready ? (
-        <SetTiersBoard
-          sets={rankable}
-          tiers={tiers}
-          edit={own ? edit : null}
-          header={
-            <>
-              <AAvatar displayName={identity.displayName} avatarUrl={identity.avatarUrl} size={40} green />
-              <h1 className="font-display text-[26px] leading-none tracking-[0.06em] text-text lg:text-[34px]">
-                {`${identity.displayName.toUpperCase()}'S `}
-                <span className="text-green">SET TIER LIST</span>
-              </h1>
-              <span className="flex flex-1 justify-end lg:justify-center">
-                {own ? <SetTiersShare identity={identity} sets={rankable} tiers={tiers} /> : null}
-              </span>
-            </>
-          }
-        />
-      ) : null}
-    </section>
-  );
-
-  if (isMobile) {
-    return (
-      <div className="page-fade min-h-screen bg-bg text-text">
-        <SetTiersPhoneHeader backTo={profileTo} />
-        {content}
-      </div>
-    );
-  }
   return (
-    <PageShell {...SET_TIERS_TITLE} fill footer={false}>
-      {content}
-    </PageShell>
+    <SetTiersShell backTo={lifetimePlayerPath(slug)}>
+      {error ? <ErrorState error={error} compact /> : null}
+      {ready ? <PlayerSetTiersBoard identity={identity} sets={rankable} tiers={tiers} edit={own ? edit : null} /> : null}
+    </SetTiersShell>
   );
 }

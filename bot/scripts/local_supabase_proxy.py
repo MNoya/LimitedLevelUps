@@ -110,7 +110,7 @@ MY_ACCOUNTS_SQL = """
 """
 MY_PLAYER_SQL = "SELECT slug FROM players WHERE active AND discord_id = :discord_id"
 PLAYER_SET_TIERS_SQL = """
-    SELECT p.slug, t.set_code, t.score, t.position
+    SELECT p.slug, t.set_code, t.score, t.position, p.display_name, NULL AS avatar_url
     FROM set_tiers t
     JOIN players p ON p.active AND p.discord_id = :discord_id
     WHERE t.user_id = :dev_user
@@ -381,6 +381,11 @@ async def _handle_join(request: web.Request) -> web.Response:
     return web.json_response({"result": kind}, status=JOIN_ERROR_STATUS.get(kind, 200))
 
 
+async def _handle_ensure_player(request: web.Request) -> web.Response:
+    slug = await asyncio.to_thread(request.app["site_join"].ensure_player, DEV_IDENTITY)
+    return web.json_response({"slug": slug})
+
+
 async def _handle_wrapped_share(request: web.Request) -> web.Response:
     year = request.query.get("year", "")
     if not (year.isdigit() and FIRST_WRAPPED_YEAR <= int(year) <= datetime.date.today().year):
@@ -460,6 +465,7 @@ def main() -> None:
     app.router.add_post("/wrapped/share", _handle_wrapped_share)
     app.router.add_get("/join", _handle_join_status)
     app.router.add_post("/join", _handle_join)
+    app.router.add_post("/player", _handle_ensure_player)
     app.router.add_get("/rest/v1/{view}", _handle_view)
     app.router.add_post("/rest/v1/{view}", _handle_view)
     app.router.add_delete("/rest/v1/{view}", _handle_view)
