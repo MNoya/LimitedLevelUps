@@ -279,7 +279,7 @@ function ModalAction({
 type Voter = Pick<AuthUser, "username" | "avatarUrl">;
 
 function ShareCard<S extends ShareSet>({ rows, spec }: { rows: ShareRow<S>[]; spec: ShareCardSpec<S> }) {
-  const { width, tileHeight } = cardLayout(rows, spec);
+  const { width, tileHeight, linesPerRow } = cardLayout(rows, spec);
   const urlBelowBoard = skippedCount(rows) > 2;
   return (
     <div
@@ -292,7 +292,7 @@ function ShareCard<S extends ShareSet>({ rows, spec }: { rows: ShareRow<S>[]; sp
         <AnonymousHeader title={spec.anonymousTitle ?? spec.title} />
       )}
       <div className="relative flex flex-col" style={{ height: CARD.boardHeight, gap: CARD.rowGap }}>
-        {rows.map(({ tier, sets }) => (
+        {rows.map(({ tier, sets }, rowIndex) => (
           <div key={tier.label} className="flex min-h-0 flex-[1_1_auto] bg-surface">
             <span
               className={cn(
@@ -305,12 +305,25 @@ function ShareCard<S extends ShareSet>({ rows, spec }: { rows: ShareRow<S>[]; sp
             >
               {tier === SKIP_TIER ? spec.skipCaption : tier.label}
             </span>
-            <div
-              className="flex flex-1 flex-wrap content-center"
-              style={{ padding: CARD.boxPadding, gap: CARD.tileGap, minHeight: tileHeight + CARD.boxPadding * 2 }}
-            >
-              {sets.map((set) => spec.renderTile(set, tileHeight))}
-            </div>
+            {linesPerRow ? (
+              <div
+                className="flex flex-1 flex-col justify-center"
+                style={{ padding: CARD.boxPadding, gap: CARD.tileGap }}
+              >
+                {splitIntoLines(sets, linesPerRow[rowIndex]).map((line, lineIndex) => (
+                  <div key={lineIndex} className="flex" style={{ gap: CARD.tileGap, height: tileHeight }}>
+                    {line.map((set) => spec.renderTile(set, tileHeight))}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div
+                className="flex flex-1 flex-wrap content-center"
+                style={{ padding: CARD.boxPadding, gap: CARD.tileGap, minHeight: tileHeight + CARD.boxPadding * 2 }}
+              >
+                {sets.map((set) => spec.renderTile(set, tileHeight))}
+              </div>
+            )}
           </div>
         ))}
         {urlBelowBoard ? null : <ShareUrl text={spec.url} className="bottom-2.5 right-3" />}
@@ -332,18 +345,58 @@ function cardLayout<S extends ShareSet>(rows: ShareRow<S>[], spec: ShareCardSpec
       counts,
       aspect: spec.tileAspect,
     });
-    return { width: CARD.width, height: CARD.height, tileHeight };
+    return { width: CARD.width, height: CARD.height, tileHeight, linesPerRow: null };
   }
-  const rowHeight = (CARD.boardHeight - CARD.rowGap * (rows.length - 1)) / rows.length;
-  const tileHeight = Math.floor(rowHeight - CARD.boxPadding * 2);
+  const linesPerRow = counts.map(() => 1);
+  let tileHeight = lineTileHeight(linesPerRow);
+  for (;;) {
+    const longest = longestOneLineRow(counts, linesPerRow);
+    if (longest === null || counts[longest] <= tilesPerLine(tileHeight, spec.tileAspect)) {
+      break;
+    }
+    linesPerRow[longest] = 2;
+    tileHeight = lineTileHeight(linesPerRow);
+  }
   let widest = 0;
-  for (const count of counts) {
-    widest = Math.max(widest, count);
-  }
+  counts.forEach((count, index) => {
+    widest = Math.max(widest, Math.ceil(count / linesPerRow[index]));
+  });
   const tilesWidth = widest * tileHeight * spec.tileAspect + Math.max(0, widest - 1) * CARD.tileGap;
   const width = Math.max(CARD.width, Math.ceil(CARD.width - CARD.boxWidth + tilesWidth) + ROUNDING_SLACK_PX);
-  return { width, height: CARD.height, tileHeight };
+  return { width, height: CARD.height, tileHeight, linesPerRow };
 }
+
+const lineTileHeight = (linesPerRow: number[]) => {
+  let lines = 0;
+  for (const rowLines of linesPerRow) {
+    lines += rowLines;
+  }
+  const rowChrome = CARD.rowGap * (linesPerRow.length - 1) + CARD.boxPadding * 2 * linesPerRow.length;
+  const lineGaps = CARD.tileGap * (lines - linesPerRow.length);
+  return Math.floor((CARD.boardHeight - rowChrome - lineGaps) / lines);
+};
+
+const tilesPerLine = (tileHeight: number, aspect: number) =>
+  Math.floor((CARD.boxWidth + CARD.tileGap) / (tileHeight * aspect + CARD.tileGap));
+
+const longestOneLineRow = (counts: number[], linesPerRow: number[]): number | null => {
+  let longest: number | null = null;
+  counts.forEach((count, index) => {
+    if (linesPerRow[index] === 1 && (longest === null || count > counts[longest])) {
+      longest = index;
+    }
+  });
+  return longest;
+};
+
+const splitIntoLines = <S,>(sets: S[], lines: number): S[][] => {
+  const perLine = Math.ceil(sets.length / lines);
+  const split: S[][] = [];
+  for (let start = 0; start < sets.length; start += perLine) {
+    split.push(sets.slice(start, start + perLine));
+  }
+  return split;
+};
 
 function ShareUrl({ text, className }: { text: string; className: string }) {
   return (
