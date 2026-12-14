@@ -1,7 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
 import { LayoutGrid, Rows2, Share2, SlidersHorizontal, Undo2, X } from "lucide-react";
+import { Link } from "react-router-dom";
 
-import { SetGlyph } from "../Brand";
+import { LLU_LOGO_SRC, SetGlyph } from "../Brand";
+import { useIsLandscapePhone } from "../../lib/use-is-mobile";
 import { cn } from "../../lib/utils";
 import { groupByColor, type CardGroup, type PoolEntry } from "../../data/dailySealed";
 import type { BuilderView, PhoneTab } from "../../pages/DailySealedPage";
@@ -36,25 +38,42 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [voteSlot, setVoteSlot] = useState<HTMLElement | null>(null);
+  const landscape = useIsLandscapePhone();
   const { builder } = view;
+  const poolLinks = (
+    <span className="flex flex-1 justify-center">
+      {!view.isToday && <TodayPoolLink className="px-2.5" />}
+      {view.voteLink && <VoteLink link={view.voteLink} className="px-2.5" />}
+    </span>
+  );
+  const dayNav = (
+    <span className="shrink-0 font-display text-[13px] tracking-[0.14em] text-subtle">
+      <DayNav view={view} withToday={false} shortWeekday />
+    </span>
+  );
   return (
     <div className="flex flex-col pb-[60px]">
-      <div className="flex items-center gap-2 px-2 pt-2 font-display text-[13px] tracking-[0.14em] text-subtle">
-        <PoolTitle setName={view.setName} poolNumber={view.pool.poolNumber} />
-        <span className="flex flex-1 justify-center">
-          {!view.isToday && <TodayPoolLink className="px-2.5" />}
-          {view.voteLink && <VoteLink link={view.voteLink} className="px-2.5" />}
-        </span>
-        <span className="shrink-0">
-          <DayNav view={view} withToday={false} shortWeekday />
-        </span>
-      </div>
+      {!landscape && (
+        <div className="flex items-center gap-2 px-2 pt-2 font-display text-[13px] tracking-[0.14em] text-subtle">
+          <PoolTitle setName={view.setName} poolNumber={view.pool.poolNumber} />
+          {poolLinks}
+          {dayNav}
+        </div>
+      )}
       <div ref={barRef} className="sticky top-0 z-40 flex items-center gap-2 border-b border-border bg-bg px-2 py-1.5">
+        {landscape && (
+          <Link to="/tools" aria-label="Back to Tools" className="flex h-9 w-9 shrink-0 items-center justify-center">
+            <img src={LLU_LOGO_SRC} alt="" className="h-7 w-7" />
+          </Link>
+        )}
         <SetGlyph code={view.pool.setCode} size={22} />
         <div
           className={cn(
-            "grid flex-1 gap-1",
-            view.results.available ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(max-content,1.5fr)]" : "grid-cols-2",
+            "grid gap-1",
+            landscape ? "w-[420px] shrink-0" : "flex-1",
+            view.results.available
+              ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(max-content,1.5fr)]"
+              : "grid-cols-2",
           )}
         >
           <TabButton
@@ -81,6 +100,12 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
             />
           )}
         </div>
+        {landscape && (
+          <>
+            {poolLinks}
+            {dayNav}
+          </>
+        )}
       </div>
       {view.notice && <Toast notice={view.notice} phone />}
       {sharing && <ShareDeckModal view={view} onClose={() => setSharing(false)} />}
@@ -92,7 +117,13 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
           <PhoneBreakdown view={view} stickyTop={barHeight} voteSlot={voteSlot} />
         </div>
       )}
-      <BottomBar view={view} building={tab !== "results"} onShare={() => setSharing(true)} voteSlotRef={setVoteSlot} />
+      <BottomBar
+        view={view}
+        building={tab !== "results"}
+        landscape={landscape}
+        onShare={() => setSharing(true)}
+        voteSlotRef={setVoteSlot}
+      />
       {filtersOpen && (
         <FilterSheet onClose={() => setFiltersOpen(false)}>
           <PoolFilterBar
@@ -160,13 +191,7 @@ const PoolTab = ({ view, onOpenFilters }: { view: BuilderView; onOpenFilters: ()
                 <span className="font-display text-[12px] tracking-[0.1em]">GIH</span>
               </FilterToggle>
             )}
-            <FilterToggle
-              small
-              active={false}
-              onClick={onOpenFilters}
-              label="Filters"
-              className={SMALL_PHONE_TOGGLE}
-            >
+            <FilterToggle small active={false} onClick={onOpenFilters} label="Filters" className={SMALL_PHONE_TOGGLE}>
               <SlidersHorizontal size={14} />
             </FilterToggle>
             <FilterToggle
@@ -207,23 +232,14 @@ const DeckTab = ({ view }: { view: BuilderView }) => {
   const runs = deckGroupRows(view);
   return (
     <div ref={areaRef} className="flex flex-col gap-3 px-2 pt-2" style={{ touchAction: PAN_ONLY }}>
-      <div className="rounded border border-border bg-surface px-2.5 py-2">
-        <DeckSummary builder={builder} />
-      </div>
-      <BasicsRow builder={builder} readOnly={false} />
-      <div className="flex items-center gap-1 [&>*:first-child]:flex-1">
-        <AutoLandsToggle builder={builder} />
-        <FilterToggle small active={builder.split} onClick={builder.toggleSplit} label="Split creatures">
-          <Rows2 size={15} />
-        </FilterToggle>
-        <FilterToggle
-          small
-          active={deckLayout === "piles"}
-          onClick={() => setDeckLayout(deckLayout === "piles" ? "names" : "piles")}
-          label="Show full cards"
-        >
-          <LayoutGrid size={15} />
-        </FilterToggle>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 landscape-phone:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] landscape-phone:items-center">
+        <div className="rounded border border-border bg-surface px-2.5 py-2">
+          <DeckSummary builder={builder} />
+        </div>
+        <div className="flex flex-col gap-3">
+          <BasicsRow builder={builder} readOnly={false} />
+          <DeckToggles builder={builder} deckLayout={deckLayout} onDeckLayout={setDeckLayout} />
+        </div>
       </div>
       {builder.deck.length === 0 && view.basicCards.length === 0 && (
         <span className="py-6 text-center text-[13px] text-muted">Tap cards in the Pool to add them</span>
@@ -243,7 +259,12 @@ const DeckTab = ({ view }: { view: BuilderView }) => {
         return (
           <div key={run} className="-mx-2 overflow-x-auto px-2 pb-1">
             <div className="w-max">
-              <ColumnRow groups={filled} setCode={view.pool.setCode} width={zoom.pileWidth} actions={view.deckActions} />
+              <ColumnRow
+                groups={filled}
+                setCode={view.pool.setCode}
+                width={zoom.pileWidth}
+                actions={view.deckActions}
+              />
             </div>
           </div>
         );
@@ -251,6 +272,31 @@ const DeckTab = ({ view }: { view: BuilderView }) => {
     </div>
   );
 };
+
+const DeckToggles = ({
+  builder,
+  deckLayout,
+  onDeckLayout,
+}: {
+  builder: BuilderView["builder"];
+  deckLayout: DeckLayout;
+  onDeckLayout: (layout: DeckLayout) => void;
+}) => (
+  <div className="flex items-center gap-1 [&>*:first-child]:flex-1">
+    <AutoLandsToggle builder={builder} />
+    <FilterToggle small active={builder.split} onClick={builder.toggleSplit} label="Split creatures">
+      <Rows2 size={15} />
+    </FilterToggle>
+    <FilterToggle
+      small
+      active={deckLayout === "piles"}
+      onClick={() => onDeckLayout(deckLayout === "piles" ? "names" : "piles")}
+      label="Show full cards"
+    >
+      <LayoutGrid size={15} />
+    </FilterToggle>
+  </div>
+);
 
 const PoolTitle = ({ setName, poolNumber }: { setName: string; poolNumber: number }) => {
   const slotRef = useRef<HTMLSpanElement>(null);
@@ -289,15 +335,18 @@ const PoolCount = ({ shown, total }: { shown: number; total: number }) => (
 const BottomBar = ({
   view,
   building,
+  landscape,
   onShare,
   voteSlotRef,
 }: {
   view: BuilderView;
   building: boolean;
+  landscape: boolean;
   onShare: () => void;
   voteSlotRef: (slot: HTMLElement | null) => void;
 }) => {
   const shareReady = !view.submitState.visible || view.submitState.saved;
+  const shareFills = landscape && view.submitState.visible;
   return (
     <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-1.5 border-t border-border bg-surface px-2 py-2">
       {building && (
@@ -308,13 +357,18 @@ const BottomBar = ({
           </IconButton>
         </>
       )}
-      {view.submitState.visible ? <SaveButton view={view} wide /> : <span ref={voteSlotRef} className="flex flex-1" />}
+      {view.submitState.visible ? (
+        <SaveButton view={view} wide={!shareFills} />
+      ) : (
+        <span ref={voteSlotRef} className="flex flex-1" />
+      )}
       <button
         type="button"
         aria-label="Share"
         onClick={onShare}
         className={cn(
-          "flex h-10 shrink-0 items-center justify-center gap-2 px-3 font-display text-[14px] tracking-[0.14em]",
+          "flex h-10 items-center justify-center gap-2 px-3 font-display text-[14px] tracking-[0.14em]",
+          shareFills ? "flex-1" : "shrink-0",
           shareReady ? GREEN_CTA : "rounded border border-border bg-surface2 text-subtle",
         )}
       >

@@ -45,7 +45,7 @@ import {
   useSaveDailySealedBuild,
   type DailySealedDay,
 } from "../data/dailySealedApi";
-import { useIsMobile } from "../lib/use-is-mobile";
+import { useIsCompact, useIsLandscapePhone, useIsMobile } from "../lib/use-is-mobile";
 import { cn } from "../lib/utils";
 import { DAILY_SEALED_TITLE } from "../data/pageTitles";
 
@@ -56,7 +56,8 @@ const MIN_BUILDS_TO_VOTE = 2;
 export const DailySealedPage = () => {
   const { day } = useParams();
   const { data: pool, isPending, isError } = useDailySealedPool(day);
-  const isMobile = useIsMobile();
+  const isMobile = useIsCompact();
+  const isLandscapePhone = useIsLandscapePhone();
   const headerFitsFullTitle = !useIsMobile(345);
   const screen = useState<ScreenChoice | null>(null);
 
@@ -78,6 +79,21 @@ export const DailySealedPage = () => {
     );
   }
 
+  const phoneBody = isPending ? (
+    <PhoneBuilderSkeleton breakdown={opensOnBreakdown} />
+  ) : isError ? (
+    <PageMessage text="Pool didn't load. Refresh to try again" />
+  ) : awaitingFirstPool ? (
+    <FirstPoolTeaser isMobile={isMobile} />
+  ) : !pool ? (
+    <PageMessage text="No pool on this day" />
+  ) : (
+    <PoolBuilder key={pool.day} pool={pool} isMobile={isMobile} screen={screen} />
+  );
+
+  if (isLandscapePhone) {
+    return <div className="flex min-h-[100dvh] flex-col bg-bg text-text">{phoneBody}</div>;
+  }
   return (
     <PageShell
       {...DAILY_SEALED_TITLE}
@@ -85,17 +101,7 @@ export const DailySealedPage = () => {
       fill={!isMobile}
       footer={false}
     >
-      {isPending ? (
-        <PhoneBuilderSkeleton breakdown={opensOnBreakdown} />
-      ) : isError ? (
-        <PageMessage text="Pool didn't load. Refresh to try again" />
-      ) : awaitingFirstPool ? (
-        <FirstPoolTeaser isMobile={isMobile} />
-      ) : !pool ? (
-        <PageMessage text="No pool on this day" />
-      ) : (
-        <PoolBuilder key={pool.day} pool={pool} isMobile={isMobile} screen={screen} />
-      )}
+      {phoneBody}
     </PageShell>
   );
 };

@@ -17,6 +17,7 @@ import { HiddenToggle, PILE_GAP } from "./piles";
 const SIDE_PILE_SIZES = [13, 10, 14, 13, 15, 8, 9];
 const DECK_PILE_SIZES = [2, 3, 0, 4, 1, 0, 2, 0];
 const PILE_COLUMNS = `repeat(${DECK_PILE_SIZES.length}, minmax(0, 220px))`;
+const LANDSCAPE_CARDS = 12;
 const PHONE_STRIP_GROUPS = [5, 4, 6, 3];
 const BREAKDOWN_PILE_SIZES = [9, 7, 5, 4, 3];
 const PAIR_ROWS = 5;
@@ -135,13 +136,18 @@ export const PhoneBuilderSkeleton = ({
       aria-busy={!resting}
       aria-label="Loading the pool"
     >
-      <div className="flex items-center justify-between gap-2 px-2 pt-2">
+      <div className="flex items-center justify-between gap-2 px-2 pt-2 landscape-phone:hidden">
         <Block className="h-3 w-40" />
         <Block className="h-3 w-28" />
       </div>
       <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
+        <Block className="hidden h-7 w-7 shrink-0 rounded-full landscape-phone:mx-1 landscape-phone:block" />
         <Block className="h-[22px] w-[22px] shrink-0 rounded-full" />
-        <Block className="h-9 flex-1" />
+        <Block className="h-9 flex-1 landscape-phone:w-[420px] landscape-phone:flex-none" />
+        <div className="hidden flex-1 items-center justify-end gap-2 landscape-phone:flex">
+          <Block className="h-9 w-[150px]" />
+          <Block className="h-9 w-[150px]" />
+        </div>
       </div>
       {breakdown ? (
         <div className="px-2">
@@ -158,8 +164,13 @@ export const PhoneBuilderSkeleton = ({
               <Block className="h-3.5 w-16" />
               <Block className="h-7 w-[104px]" />
             </div>
+            <div className="hidden animate-pulse grid-cols-6 gap-1.5 landscape-phone:grid">
+              {Array.from({ length: LANDSCAPE_CARDS }, (_, index) => (
+                <div key={index} className="aspect-[488/680] rounded-[4.75%/3.5%] bg-surface2" />
+              ))}
+            </div>
             {PHONE_STRIP_GROUPS.map((count, group) => (
-              <div key={group} className="flex animate-pulse flex-col gap-[3px]">
+              <div key={group} className="flex animate-pulse flex-col gap-[3px] landscape-phone:hidden">
                 {Array.from({ length: count }, (_, index) => (
                   <div key={index} className="aspect-[432/42] w-full rounded-[3.8%/40%] bg-surface2" />
                 ))}
@@ -169,7 +180,8 @@ export const PhoneBuilderSkeleton = ({
           <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-1.5 border-t border-border bg-surface px-2 py-2">
             <Block className="h-9 w-[76px]" />
             <Block className="h-9 w-9" />
-            <Block className="h-9 flex-1" />
+            <Block className="h-9 flex-1 landscape-phone:w-[150px] landscape-phone:flex-none" />
+            <Block className="hidden h-9 flex-1 landscape-phone:block" />
           </div>
         </>
       )}

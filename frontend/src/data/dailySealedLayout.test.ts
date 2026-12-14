@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import type { PoolCard } from "./dailySealed";
-import { cardsFitPileKey, moveDeckPile, sortZone, withLandsPile, type Layout } from "./dailySealedLayout";
+import {
+  cardsFitPileKey,
+  manaColumnGaps,
+  moveDeckPile,
+  sortZone,
+  withLandsPile,
+  type Layout,
+} from "./dailySealedLayout";
 
 describe("sortZone by mana value", () => {
   it("makes piles only for the cards it sorts, lands first", () => {
@@ -52,6 +59,32 @@ describe("withLandsPile", () => {
     const opened = withLandsPile(layout, "mana");
 
     expect(opened.deck[0].map((each) => `${each.key}:${each.cards.length}`)).toEqual(["mv1:1", "land:0", "mv2:1"]);
+  });
+});
+
+describe("manaColumnGaps", () => {
+  it("lines each mana value up under the same column when it costs one extra column at most", () => {
+    const creatures = [pile("mv1", [0]), pile("mv2", [1]), pile("mv4", [2])];
+    const others = [pile("land", [3]), pile("mv1", [4]), pile("mv2", [5]), pile("mv3", [6])];
+
+    const gaps = manaColumnGaps([creatures, others]);
+
+    expect(gaps).toEqual([
+      [1, 0, 1],
+      [0, 0, 0, 0],
+    ]);
+  });
+
+  it("only shifts past the lands when lining up would spread the rows further", () => {
+    const creatures = [pile("mv1", [0]), pile("mv5", [1]), pile("mv6", [2])];
+    const others = [pile("land", [3]), pile("mv2", [4]), pile("mv3", [5])];
+
+    const gaps = manaColumnGaps([creatures, others]);
+
+    expect(gaps).toEqual([
+      [1, 0, 0],
+      [0, 0, 0],
+    ]);
   });
 });
 

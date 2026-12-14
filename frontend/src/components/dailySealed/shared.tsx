@@ -67,7 +67,7 @@ export const TodayPoolLink = ({ className }: { className?: string }) => (
   <Link
     to="/daily-sealed"
     className={cn(
-      "flex h-8 items-center justify-center gap-1.5 whitespace-nowrap px-3 tablet-touch:h-[44px]",
+      "flex h-8 items-center justify-center gap-1.5 whitespace-nowrap px-3 tablet-touch:h-[44px] landscape-phone:h-9",
       GREEN_CTA,
       className,
     )}
@@ -81,7 +81,7 @@ export const VoteLink = ({ link, className }: { link: NonNullable<BuilderView["v
   <Link
     to={`/daily-sealed/${link.day}#vote`}
     className={cn(
-      "flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 tablet-touch:h-[44px]",
+      "flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 tablet-touch:h-[44px] landscape-phone:h-9",
       "font-display text-[13px] tracking-[0.12em] transition-colors",
       link.voted
         ? "border-border bg-surface2 text-subtle hover:border-white/40 hover:text-text"
@@ -95,7 +95,7 @@ export const VoteLink = ({ link, className }: { link: NonNullable<BuilderView["v
 );
 
 const NAV_ARROW =
-  "flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-md border border-border bg-surface2 tablet-touch:h-[44px] tablet-touch:w-[44px]";
+  "flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-md border border-border bg-surface2 tablet-touch:h-[44px] tablet-touch:w-[44px] landscape-phone:h-9 landscape-phone:w-9";
 
 const NavArrow = ({ to, label, children }: { to: string | undefined; label: string; children: ReactNode }) =>
   to ? (

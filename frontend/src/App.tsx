@@ -21,10 +21,12 @@ import { preloadGuildLogos } from "./data/guild-art";
 import {
   registerPage,
   registeredPhoneHeaderFor,
+  registeredSiteHeaderOnlyOnPortraitPhone,
   registeredTitleFor,
+  type RegisteredPage,
   startPagePreloadOnIntent,
 } from "./lib/page-registry";
-import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsMobile } from "./lib/use-is-mobile";
+import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsCompact, useIsMobile } from "./lib/use-is-mobile";
 import { SetTiersPhoneHeader } from "./components/setTiers/SetTiersPhoneHeader";
 import { POD_HEAD_TO_HEAD_PATH } from "./data/podPageMeta";
 import { SET_POLL_PATH } from "./data/setPollMeta";
@@ -66,14 +68,14 @@ const SetTierListEntryPage = lazyPage(
   "SetTierListEntryPage",
   new RegExp(`^${SET_TIERS_ENTRY_PATH}$`),
   SET_TIERS_TITLE,
-  () => <SetTiersPhoneHeader backTo="/" />,
+  { phoneHeader: () => <SetTiersPhoneHeader backTo="/" /> },
 );
 const SetTiersPage = lazyPage(
   () => import("./pages/SetTiersPage"),
   "SetTiersPage",
   new RegExp(`^/player/[^/]+/${SET_TIERS_SEGMENT}$`),
   SET_TIERS_TITLE,
-  (pathname) => <SetTiersPhoneHeader backTo={lifetimePlayerPath(pathname.split("/")[2])} />,
+  { phoneHeader: (pathname) => <SetTiersPhoneHeader backTo={lifetimePlayerPath(pathname.split("/")[2])} /> },
 );
 const PlayerPage = lazyPage(
   () => import("./pages/PlayerPage"),
@@ -136,6 +138,7 @@ const DailySealedPage = lazyPage(
   "DailySealedPage",
   /^\/daily-sealed(\/|$)/,
   DAILY_SEALED_TITLE,
+  { siteHeaderOnlyOnPortraitPhone: true },
 );
 const SetPollPage = lazyPage(
   () => import("./pages/SetPollPage"),
@@ -268,16 +271,20 @@ function lazyPage<Module, Name extends keyof Module>(
   name: Name,
   path: RegExp,
   title?: PageTitle,
-  phoneHeader?: (pathname: string) => ReactNode,
+  chrome: Pick<RegisteredPage, "phoneHeader" | "siteHeaderOnlyOnPortraitPhone"> = {},
 ) {
-  registerPage({ path, load, title, phoneHeader });
+  registerPage({ path, load, title, ...chrome });
   return lazy(() => load().then((module) => ({ default: module[name] as ComponentType<any> })));
 }
 
 const RouteFallback = () => {
   const { pathname } = useLocation();
   const isPhone = useIsMobile(PLAYER_PAGE_MOBILE_BREAKPOINT);
+  const isPortraitPhone = !useIsCompact();
   const phoneHeader = registeredPhoneHeaderFor(pathname);
+  if (registeredSiteHeaderOnlyOnPortraitPhone(pathname) && !isPortraitPhone) {
+    return <div className="min-h-[100dvh] bg-bg" />;
+  }
   if (isPhone && phoneHeader) {
     return <div className="min-h-screen bg-bg text-text">{phoneHeader}</div>;
   }

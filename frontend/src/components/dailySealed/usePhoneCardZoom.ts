@@ -1,18 +1,20 @@
 import { useEffect, useRef, type RefObject } from "react";
 
+import { useIsLandscapePhone } from "../../lib/use-is-mobile";
 import { usePreference } from "./usePreference";
 
 const PHONE_ZOOM_KEY = "daily-sealed:phone-zoom";
 const PHONE_ZOOM_LEVELS = [
-  { poolColumns: 4, pileWidth: 80 },
-  { poolColumns: 3, pileWidth: 104 },
-  { poolColumns: 2, pileWidth: 150 },
-  { poolColumns: 1, pileWidth: 210 },
+  { poolColumns: 4, landscapePoolColumns: 8, pileWidth: 80 },
+  { poolColumns: 3, landscapePoolColumns: 6, pileWidth: 104 },
+  { poolColumns: 2, landscapePoolColumns: 4, pileWidth: 150 },
+  { poolColumns: 1, landscapePoolColumns: 3, pileWidth: 210 },
 ];
 const DEFAULT_LEVEL = 1;
 const PINCH_STEP_RATIO = 1.3;
 
 export const usePhoneCardZoom = (areaRef: RefObject<HTMLElement | null>) => {
+  const landscape = useIsLandscapePhone();
   const [stored, setStored] = usePreference<string>(PHONE_ZOOM_KEY, String(DEFAULT_LEVEL));
   const storedLevel = Number(stored);
   const level = PHONE_ZOOM_LEVELS[storedLevel] ? storedLevel : DEFAULT_LEVEL;
@@ -22,7 +24,8 @@ export const usePhoneCardZoom = (areaRef: RefObject<HTMLElement | null>) => {
       setStored(String(next));
     }
   });
-  return PHONE_ZOOM_LEVELS[level];
+  const zoom = PHONE_ZOOM_LEVELS[level];
+  return { poolColumns: landscape ? zoom.landscapePoolColumns : zoom.poolColumns, pileWidth: zoom.pileWidth };
 };
 
 const usePinchSteps = (areaRef: RefObject<HTMLElement | null>, onStep: (dir: 1 | -1) => void) => {

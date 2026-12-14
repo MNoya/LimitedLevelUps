@@ -5,7 +5,14 @@ import { EyeOff } from "lucide-react";
 import { prefersReducedMotion } from "../../lib/reduced-motion";
 import { cn } from "../../lib/utils";
 import { entryCount, type PoolCard, type PoolEntry } from "../../data/dailySealed";
-import { cardsFitPileKey, type Pile, type PileZone, type Row } from "../../data/dailySealedLayout";
+import {
+  BASICS_PILE_KEY,
+  cardsFitPileKey,
+  manaColumnGaps,
+  type Pile,
+  type PileZone,
+  type Row,
+} from "../../data/dailySealedLayout";
 import { CARD_RATIO, CardFace, CopiesBadge, DimmedVeil, RatingBadge, stackReveal, type CardActions } from "./cards";
 import { MARK_BLOCK_CLASS } from "./markStyle";
 import { stackedCardShadow } from "../pod/review/ReviewCard";
@@ -57,6 +64,10 @@ export const PileBoard = ({
     basics.entries.length > 0 &&
     basics.row === rowIndex &&
     !rows[rowIndex]?.some((pile) => pile.key === basics.pileKey);
+  const gaps = manaColumnGaps(
+    rows,
+    (rowIndex) => needsBasicsColumn(rowIndex) && basics?.pileKey === BASICS_PILE_KEY.mana && basics.at === 0,
+  );
   const basicsColumn = (rowIndex: number) =>
     basics && (
       <PileColumn
@@ -86,6 +97,14 @@ export const PileBoard = ({
                 <span key="basics" className="contents">
                   {basicsColumn(rowIndex)}
                 </span>
+              ),
+              gaps[rowIndex][pileIndex] > 0 && (
+                <div
+                  key="gap"
+                  aria-hidden
+                  className="shrink-0"
+                  style={{ width: gaps[rowIndex][pileIndex] * (width + PILE_GAP) - PILE_GAP }}
+                />
               ),
               <PileColumn
                 key={`${pile.key}-${pileIndex}`}
@@ -161,7 +180,8 @@ const PileColumn = ({
   const cardsRef = useRef<HTMLDivElement>(null);
   useGlide(cardsRef, dragging !== null);
   const reveal = stackReveal(width, false);
-  const stripOf = (index: number) => stackReveal(width, (actions.ratingFor?.({ index, card: cards[index] }) ?? null) !== null);
+  const stripOf = (index: number) =>
+    stackReveal(width, (actions.ratingFor?.({ index, card: cards[index] }) ?? null) !== null);
   const cardHeight = Math.round(width * CARD_RATIO);
   const heightAt = (position: number) =>
     position === shown.length + basics.length - 1 ? cardHeight : stripOf(shown[position]);
@@ -207,13 +227,15 @@ const PileColumn = ({
           />
         ))}
         {actions.marked &&
-          markedRuns(shown, (index) => actions.marked?.({ index, card: cards[index] }) ?? false, heightAt).map((run) => (
-            <span
-              key={run.top}
-              className={cn("pointer-events-none absolute z-20", MARK_BLOCK_CLASS)}
-              style={{ top: run.top, height: run.height + 2, borderRadius: width * 0.0475 }}
-            />
-          ))}
+          markedRuns(shown, (index) => actions.marked?.({ index, card: cards[index] }) ?? false, heightAt).map(
+            (run) => (
+              <span
+                key={run.top}
+                className={cn("pointer-events-none absolute z-20", MARK_BLOCK_CLASS)}
+                style={{ top: run.top, height: run.height + 2, borderRadius: width * 0.0475 }}
+              />
+            ),
+          )}
         {basics.map((entry, position) => (
           <BasicPiledCard
             key={entry.index}
@@ -440,7 +462,8 @@ export const ListPanel = ({
   const cardsRef = useRef<HTMLDivElement>(null);
   useGlide(cardsRef, dragging !== null);
   const reveal = stackReveal(pileWidth, false);
-  const stripOf = (index: number) => stackReveal(pileWidth, (actions.ratingFor?.({ index, card: cards[index] }) ?? null) !== null);
+  const stripOf = (index: number) =>
+    stackReveal(pileWidth, (actions.ratingFor?.({ index, card: cards[index] }) ?? null) !== null);
   const cardHeight = Math.round(pileWidth * CARD_RATIO);
   return (
     <div

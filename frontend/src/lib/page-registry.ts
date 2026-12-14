@@ -3,11 +3,12 @@ import type { PageTitle } from "../data/pageTitles";
 
 type PageLoader = () => Promise<unknown>;
 
-interface RegisteredPage {
+export interface RegisteredPage {
   path: RegExp;
   load: PageLoader;
   title?: PageTitle;
   phoneHeader?: (pathname: string) => ReactNode;
+  siteHeaderOnlyOnPortraitPhone?: boolean;
 }
 
 const PAGES: RegisteredPage[] = [];
@@ -32,6 +33,15 @@ export function registeredPhoneHeaderFor(pathname: string): ReactNode {
     }
   }
   return null;
+}
+
+export function registeredSiteHeaderOnlyOnPortraitPhone(pathname: string): boolean {
+  for (const page of PAGES) {
+    if (page.path.test(pathname)) {
+      return !!page.siteHeaderOnlyOnPortraitPhone;
+    }
+  }
+  return false;
 }
 
 const INTENT_EVENTS = ["pointerover", "focusin", "touchstart"] as const;

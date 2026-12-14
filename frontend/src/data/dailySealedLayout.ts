@@ -215,6 +215,50 @@ export const basicsColumnAt = (layout: Layout, sort: SortKey, rowLength: number)
   return Math.min(layout.basicsSlot?.pile ?? natural, rowLength);
 };
 
+export const manaColumnGaps = (rows: Row[], basicsColumnLeads: (rowIndex: number) => boolean = () => false) => {
+  const noGaps = rows.map((row) => row.map(() => 0));
+  const leadColumns = rows.map((row, rowIndex) => (basicsColumnLeads(rowIndex) ? 1 : 0));
+  const leads = rows.map((row, rowIndex) => row[0]?.key === BASICS_PILE_KEY.mana || leadColumns[rowIndex] === 1);
+  if (rows.length < 2 || !leads.some(Boolean)) {
+    return noGaps;
+  }
+  const landsShift = rows.map((row, rowIndex) => row.map((_, pile) => (pile === 0 && !leads[rowIndex] ? 1 : 0)));
+  const aligned = alignedBySlot(rows, leadColumns);
+  if (!aligned) {
+    return landsShift;
+  }
+  const widest = (gaps: number[][]) => {
+    let most = 0;
+    for (const [rowIndex, row] of rows.entries()) {
+      const rowGaps = gaps[rowIndex].reduce((total, gap) => total + gap, 0);
+      most = Math.max(most, leadColumns[rowIndex] + row.length + rowGaps);
+    }
+    return most;
+  };
+  return widest(aligned) - widest(landsShift) <= MAX_ALIGNMENT_COLUMNS ? aligned : landsShift;
+};
+
+const MAX_ALIGNMENT_COLUMNS = 1;
+
+const alignedBySlot = (rows: Row[], leadColumns: number[]) => {
+  const order = slotsFor("mana").map((slot) => slot.key);
+  if (rows.some((row) => row.some((pile) => !order.includes(pile.key)))) {
+    return null;
+  }
+  const present = new Set(rows.flatMap((row) => row.map((pile) => pile.key)));
+  present.add(BASICS_PILE_KEY.mana);
+  const columns = order.filter((key) => present.has(key));
+  return rows.map((row, rowIndex) => {
+    let next = leadColumns[rowIndex];
+    return row.map((pile) => {
+      const column = columns.indexOf(pile.key);
+      const gap = column - next;
+      next = column + 1;
+      return gap;
+    });
+  });
+};
+
 export const withLandsPile = (layout: Layout, sort: SortKey): Layout => {
   const key = BASICS_PILE_KEY[sort];
   const rowIndex = basicsRow(layout);

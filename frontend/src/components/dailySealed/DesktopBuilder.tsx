@@ -5,7 +5,7 @@ import { ChartPie, Hammer, RotateCcw, Share2, Undo2 } from "lucide-react";
 import { LLU_LOGO_SRC, SetGlyph } from "../Brand";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/utils";
-import { BASICS_PILE_KEY, basicsColumnAt, basicsRow } from "../../data/dailySealedLayout";
+import { BASICS_PILE_KEY, basicsColumnAt, basicsRow, manaColumnGaps } from "../../data/dailySealedLayout";
 import type { BuilderView } from "../../pages/DailySealedPage";
 import { CardPreview } from "./cards";
 import { AutoLandsToggle, BasicsGrid, DeckCountLabel, DeckStats, PoolFilterBar } from "./controls";
@@ -33,9 +33,10 @@ export const DesktopBuilder = ({ view }: { view: BuilderView }) => {
   const [hiddenOpenPref, setHiddenOpenPref] = usePreference<"open" | "closed">(HIDDEN_OPEN_KEY, "closed");
   const hiddenOpen = hiddenOpenPref === "open";
   const landsRow = basicsRow(builder.layout);
+  const deckGaps = manaColumnGaps(builder.layout.deck);
   const widestRow = Math.max(
     ...builder.layout.side.map((row) => row.length),
-    ...builder.layout.deck.map((row) => row.length),
+    ...builder.layout.deck.map((row, rowIndex) => row.length + deckGaps[rowIndex].reduce((sum, gap) => sum + gap, 0)),
   );
   const fittedWidth = fittedCardWidth(useWidth(paneRef) - (hiddenOpen ? hiddenWidth : 0), widestRow);
   const zoom = useBoardZoom(paneRef, mode === "build");
@@ -254,7 +255,10 @@ const Header = ({
             onClick={() => setSharing(true)}
             aria-label="Share"
             tabIndex={mode === "breakdown" || !submitState.visible ? undefined : -1}
-            className={cn("flex items-center justify-center gap-2 whitespace-nowrap px-3 tablet-touch:min-w-[44px]", GREEN_CTA)}
+            className={cn(
+              "flex items-center justify-center gap-2 whitespace-nowrap px-3 tablet-touch:min-w-[44px]",
+              GREEN_CTA,
+            )}
           >
             <Share2 size={15} />
             <span className={NARROW_HIDDEN}>SHARE</span>
@@ -272,15 +276,7 @@ const Header = ({
 const HEADER_GROUP = "flex items-center gap-1.5 [&>*]:h-9 tablet-touch:[&>*]:h-[44px]";
 const NARROW_HIDDEN = "max-[1279px]:hidden";
 
-const BuildActions = ({
-  shown,
-  className,
-  children,
-}: {
-  shown: boolean;
-  className?: string;
-  children: ReactNode;
-}) => (
+const BuildActions = ({ shown, className, children }: { shown: boolean; className?: string; children: ReactNode }) => (
   <div aria-hidden={!shown} className={cn(HEADER_GROUP, !shown && "invisible", className)}>
     {children}
   </div>
