@@ -41,7 +41,8 @@ export function SetTiersBoard({
   const choosing = held !== null || Boolean(drag?.active);
   const dragged = drag?.active ? sets.find((set) => set.code === drag.code) : undefined;
   const rows = edit || members.get(SKIP_TIER)!.length > 0 ? [...TIERS, SKIP_TIER] : TIERS;
-  const trayYears = setsByYear(sets);
+  const phone = useIsMobile(PLAYER_PAGE_MOBILE_BREAKPOINT);
+  const trayYears = setsByYear(phone ? sets.filter((set) => !isPlaced(tiers, set.code)) : sets);
 
   const place = (code: string, target: DropTarget | null) => {
     setHeld(null);
@@ -88,6 +89,7 @@ export function SetTiersBoard({
     rowCounts,
     trayYears.map(([, yearSets]) => yearSets.length),
     edit !== null,
+    phone,
   );
 
   return (
@@ -143,7 +145,7 @@ export function SetTiersBoard({
             data-drop={TRAY}
             onClick={() => held && place(held, { zone: TRAY, index: 0 })}
             className={cn(
-              "flex flex-col gap-2 border border-border bg-surface p-2 pr-1.5 lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:p-3",
+              "flex flex-col gap-2 border border-border bg-surface p-2 pr-1.5 max-lg:min-h-[calc(var(--tile-h)+1rem)] lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:p-3",
               target?.zone === TRAY && "ring-2 ring-inset ring-green",
             )}
           >
@@ -225,9 +227,9 @@ const useTileFit = (
   rowCounts: number[],
   trayGroups: number[],
   editable: boolean,
+  phone: boolean,
 ): TileFit | null => {
   const [tileFit, setTileFit] = useState<TileFit | null>(null);
-  const desktop = !useIsMobile(PLAYER_PAGE_MOBILE_BREAKPOINT);
   const counts = useRef({ rowCounts, trayGroups });
   counts.current = { rowCounts, trayGroups };
   const key = `${rowCounts.join(",")}|${trayGroups.join(",")}`;
@@ -243,16 +245,16 @@ const useTileFit = (
         setTileFit(null);
         return;
       }
-      const next = desktop
-        ? fitDesktopTiles(root, rows, counts.current.rowCounts, counts.current.trayGroups, editable)
-        : fitPhoneTiles(root);
+      const next = phone
+        ? fitPhoneTiles(root)
+        : fitDesktopTiles(root, rows, counts.current.rowCounts, counts.current.trayGroups, editable);
       setTileFit((current) => (current?.tray === next.tray && current.tier === next.tier ? current : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     return () => observer.disconnect();
-  }, [rootRef, rowsRef, key, editable, desktop]);
+  }, [rootRef, rowsRef, key, editable, phone]);
   return tileFit;
 };
 

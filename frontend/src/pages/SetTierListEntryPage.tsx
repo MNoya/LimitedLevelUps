@@ -2,8 +2,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { useOwnPlayerSlug } from "../auth/useOwnPlayerSlug";
 import { DiscordSignInButton } from "../components/DiscordSignInButton";
-import { PhoneMenuButton } from "../components/AppHeader";
-import { MobilePageHeader } from "../components/PageNav";
+import { SetTiersPhoneHeader } from "../components/setTiers/SetTiersPhoneHeader";
 import { PageShell } from "../components/PageShell";
 import { SetTiersBoard } from "../components/setTiers/SetTiersBoard";
 import { useSets } from "../data/hooks";
@@ -51,7 +50,7 @@ export function SetTierListEntryPage() {
   if (isMobile) {
     return (
       <div className="page-fade min-h-screen bg-bg text-text">
-        <MobilePageHeader backTo="/" trailing={<PhoneMenuButton />} />
+        <SetTiersPhoneHeader backTo="/" />
         {content}
       </div>
     );

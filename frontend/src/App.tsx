@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from "react";
 import { Routes, Route, Navigate, useParams, useLocation } from "react-router-dom";
-import { PLAYER_BASE } from "./data/utils";
+import { PLAYER_BASE, lifetimePlayerPath } from "./data/utils";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { ScoringModalHost } from "./components/ScoringModal";
 import { DocumentTitle } from "./components/DocumentTitle";
@@ -18,7 +18,14 @@ import {
   PRO_PLAY_BASE,
 } from "./components/fantasy/fantasyEvents";
 import { preloadGuildLogos } from "./data/guild-art";
-import { registerPage, registeredTitleFor, startPagePreloadOnIntent } from "./lib/page-registry";
+import {
+  registerPage,
+  registeredPhoneHeaderFor,
+  registeredTitleFor,
+  startPagePreloadOnIntent,
+} from "./lib/page-registry";
+import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsMobile } from "./lib/use-is-mobile";
+import { SetTiersPhoneHeader } from "./components/setTiers/SetTiersPhoneHeader";
 import { POD_HEAD_TO_HEAD_PATH } from "./data/podPageMeta";
 import { SET_POLL_PATH } from "./data/setPollMeta";
 import { SET_TIERS_ENTRY_PATH, SET_TIERS_SEGMENT } from "./data/setTiersMeta";
@@ -59,12 +66,14 @@ const SetTierListEntryPage = lazyPage(
   "SetTierListEntryPage",
   new RegExp(`^${SET_TIERS_ENTRY_PATH}$`),
   SET_TIERS_TITLE,
+  () => <SetTiersPhoneHeader backTo="/" />,
 );
 const SetTiersPage = lazyPage(
   () => import("./pages/SetTiersPage"),
   "SetTiersPage",
   new RegExp(`^/player/[^/]+/${SET_TIERS_SEGMENT}$`),
   SET_TIERS_TITLE,
+  (pathname) => <SetTiersPhoneHeader backTo={lifetimePlayerPath(pathname.split("/")[2])} />,
 );
 const PlayerPage = lazyPage(
   () => import("./pages/PlayerPage"),
@@ -259,13 +268,19 @@ function lazyPage<Module, Name extends keyof Module>(
   name: Name,
   path: RegExp,
   title?: PageTitle,
+  phoneHeader?: (pathname: string) => ReactNode,
 ) {
-  registerPage({ path, load, title });
+  registerPage({ path, load, title, phoneHeader });
   return lazy(() => load().then((module) => ({ default: module[name] as ComponentType<any> })));
 }
 
 const RouteFallback = () => {
   const { pathname } = useLocation();
+  const isPhone = useIsMobile(PLAYER_PAGE_MOBILE_BREAKPOINT);
+  const phoneHeader = registeredPhoneHeaderFor(pathname);
+  if (isPhone && phoneHeader) {
+    return <div className="min-h-screen bg-bg text-text">{phoneHeader}</div>;
+  }
   return (
     <div className="bg-bg text-text min-h-screen flex flex-col">
       <AppHeader {...(registeredTitleFor(pathname) ?? { subtitle: sectionLabelFor(pathname) })} />

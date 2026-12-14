@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PageTitle } from "../data/pageTitles";
 
 type PageLoader = () => Promise<unknown>;
@@ -6,6 +7,7 @@ interface RegisteredPage {
   path: RegExp;
   load: PageLoader;
   title?: PageTitle;
+  phoneHeader?: (pathname: string) => ReactNode;
 }
 
 const PAGES: RegisteredPage[] = [];
@@ -21,6 +23,15 @@ export function registeredTitleFor(pathname: string): PageTitle | undefined {
     }
   }
   return undefined;
+}
+
+export function registeredPhoneHeaderFor(pathname: string): ReactNode {
+  for (const page of PAGES) {
+    if (page.phoneHeader && page.path.test(pathname)) {
+      return page.phoneHeader(pathname);
+    }
+  }
+  return null;
 }
 
 const INTENT_EVENTS = ["pointerover", "focusin", "touchstart"] as const;

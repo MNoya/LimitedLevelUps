@@ -1,11 +1,10 @@
 import { useParams } from "react-router-dom";
 import { AAvatar } from "../components/Brand";
 import { ErrorState } from "../components/ErrorState";
-import { PhoneMenuButton } from "../components/AppHeader";
-import { MobilePageHeader } from "../components/PageNav";
 import { NotFoundPage } from "./NotFoundPage";
 import { PageShell } from "../components/PageShell";
 import { SetTiersBoard } from "../components/setTiers/SetTiersBoard";
+import { SetTiersPhoneHeader } from "../components/setTiers/SetTiersPhoneHeader";
 import { SetTiersShare } from "../components/setTiers/SetTiersShare";
 import { usePlayerIdentity, useSets } from "../data/hooks";
 import { SET_TIERS_TITLE } from "../data/pageTitles";
@@ -16,7 +15,8 @@ import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsMobile } from "../lib/use-is-mobile
 
 export function SetTiersPage() {
   const { slug = "" } = useParams<{ slug: string }>();
-  const own = useOwnPlayerSlug().slug === slug;
+  const ownSlug = useOwnPlayerSlug();
+  const own = ownSlug.slug === slug;
   const isMobile = useIsMobile(PLAYER_PAGE_MOBILE_BREAKPOINT);
   const { data: identity, isFetched: identityChecked } = usePlayerIdentity(slug, true);
   const { data: sets, error: setsError } = useSets();
@@ -25,6 +25,7 @@ export function SetTiersPage() {
   const tiers = own ? ownTiers : publicTiers;
   const error = setsError ?? tiersError ?? ownError;
   const rankable = sets ? rankableSets(sets) : null;
+  const ready = !ownSlug.resolving && identity && rankable && tiers;
 
   if (identityChecked && !identity) {
     return <NotFoundPage />;
@@ -34,22 +35,20 @@ export function SetTiersPage() {
   const content = (
     <section className="flex flex-col gap-3 px-[clamp(16px,2.2vw,32px)] pb-6 pt-4 lg:h-full lg:pt-7">
       {error ? <ErrorState error={error} compact /> : null}
-      {rankable && tiers ? (
+      {ready ? (
         <SetTiersBoard
           sets={rankable}
           tiers={tiers}
           edit={own ? edit : null}
           header={
             <>
-              {identity ? (
-                <AAvatar displayName={identity.displayName} avatarUrl={identity.avatarUrl} size={40} green />
-              ) : null}
+              <AAvatar displayName={identity.displayName} avatarUrl={identity.avatarUrl} size={40} green />
               <h1 className="font-display text-[26px] leading-none tracking-[0.06em] text-text lg:text-[34px]">
-                {identity ? `${identity.displayName.toUpperCase()}'S ` : ""}
+                {`${identity.displayName.toUpperCase()}'S `}
                 <span className="text-green">SET TIER LIST</span>
               </h1>
               <span className="flex flex-1 justify-end lg:justify-center">
-                {own && identity ? <SetTiersShare identity={identity} sets={rankable} tiers={tiers} /> : null}
+                {own ? <SetTiersShare identity={identity} sets={rankable} tiers={tiers} /> : null}
               </span>
             </>
           }
@@ -61,7 +60,7 @@ export function SetTiersPage() {
   if (isMobile) {
     return (
       <div className="page-fade min-h-screen bg-bg text-text">
-        <MobilePageHeader backTo={profileTo} trailing={<PhoneMenuButton />} />
+        <SetTiersPhoneHeader backTo={profileTo} />
         {content}
       </div>
     );
