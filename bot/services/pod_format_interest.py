@@ -62,6 +62,8 @@ def format_emoji(code: str) -> "discord.Emoji | str":
     """A format's glyph for a button's emoji slot or an f-string, which take the object. A cube has no set
     symbol, so it falls back to the cube glyph rather than the flashback one. Never pass this into
     `str.join`: an Emoji is not a str, which is how the first named-pod render crashed."""
+    if pod_format.is_flex(code):
+        return FLEXIBLE_EMOJI
     symbol = emojis.set_symbol(code)
     if symbol is not None:
         return symbol

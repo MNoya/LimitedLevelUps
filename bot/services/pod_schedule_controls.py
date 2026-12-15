@@ -15,13 +15,13 @@ import discord
 from discord import ui
 
 from bot import emojis
-from bot.commands.messages import MSG_ORGANIZER_ONLY_SETTINGS
+from bot.commands.messages import MSG_ORGANIZER_ONLY_SETTINGS, MSG_SET_CODE_PLACEHOLDER
 from bot.database import SessionLocal
 from bot.discord_helpers import run_detached
 from bot.services import pod_format_interest as fi
 from bot.services.championship_dates import voting_open
 from bot.services.pod_format import custom_formats
-from bot.services.pod_format_poll import normalize_write_ins
+from bot.services.pod_format_poll import add_button_emoji, normalize_write_ins
 from bot.services.pod_format_schedule import LATEST, set_slot
 from bot.services.pod_format_vote import send_vote_panel
 from bot.services.pod_schedule import ORGANIZER_ROLE_NAME, SCHEDULE_TZ
@@ -39,7 +39,6 @@ MSG_OVERRIDE_WITH_WRITE_INS = "{prompt}\nWrite-ins: {codes}"
 MSG_PICK_DAY_POD = "Choose a day and a pod first"
 MSG_WRITE_IN_TITLE = "Add Format(s)"
 MSG_WRITE_IN_FIELD = "Set Codes"
-MSG_WRITE_IN_PLACEHOLDER = "e.g. DSK FIN MH3"
 
 VIEW_SCHEDULE_ID = "podsched:view"
 
@@ -121,6 +120,7 @@ class PodScheduleOverrideView(ui.View):
         self.add_item(DaySelect())
         self.add_item(SlotSelect())
         self.add_item(FormatsSelect())
+        self.add_format.emoji = add_button_emoji()
 
     def formats(self) -> list[str]:
         return self.picked + [code for code in self.written if code not in self.picked]
@@ -131,7 +131,7 @@ class PodScheduleOverrideView(ui.View):
         chips = " ".join(_write_in_chip(code) for code in self.written)
         return MSG_OVERRIDE_WITH_WRITE_INS.format(prompt=MSG_OVERRIDE_PROMPT, codes=chips)
 
-    @ui.button(label="Add Format", emoji="➕", style=discord.ButtonStyle.primary, row=3)
+    @ui.button(label="Add Format", style=discord.ButtonStyle.primary, row=3)
     async def add_format(self, interaction: discord.Interaction, button: ui.Button) -> None:
         await interaction.response.send_modal(OverrideWriteInModal(self))
 
@@ -164,7 +164,7 @@ class PodScheduleOverrideView(ui.View):
 
 
 class OverrideWriteInModal(ui.Modal, title=MSG_WRITE_IN_TITLE):
-    codes = ui.TextInput(label=MSG_WRITE_IN_FIELD, placeholder=MSG_WRITE_IN_PLACEHOLDER, min_length=2, max_length=100)
+    codes = ui.TextInput(label=MSG_WRITE_IN_FIELD, placeholder=MSG_SET_CODE_PLACEHOLDER, min_length=2, max_length=100)
 
     def __init__(self, view: PodScheduleOverrideView) -> None:
         super().__init__()

@@ -40,7 +40,7 @@ from bot.services.pod_format_poll import (
 )
 from bot.services import role_ping
 from bot.services.pod_format_interest import FLASHBACK_ROLE_NAME, cube_emoji, flashback_emoji
-from bot.commands.messages import MSG_ORGANIZER_ONLY_SETTINGS
+from bot.commands.messages import MSG_ORGANIZER_ONLY_SETTINGS, MSG_SET_CODE_PLACEHOLDER
 from bot.services.ping_roles import organizer_mention
 from bot.services.pod_roles import find_role, role_mention
 from bot.services.pod_schedule import POD_DRAFTERS_ROLE_NAME
@@ -74,7 +74,6 @@ VOTERS_LABEL = "Voters"
 VOTERS_SHOWN = 20
 ADD_MODAL_TITLE = "Add Format(s)"
 ADD_MODAL_FIELD = "Set Codes"
-ADD_MODAL_PLACEHOLDER = "e.g. DSK FIN MH3"
 CARD_MARKER = "Flashback Format Vote"
 BAR_WIDTH = 10
 BALLOT_LABEL_MAX = 24
@@ -743,7 +742,7 @@ class AddFormatItem(ui.DynamicItem[ui.Button], template=ADD_FORMAT_ID):
 
 
 class AddFormatModal(ui.Modal, title=ADD_MODAL_TITLE):
-    code = ui.TextInput(label=ADD_MODAL_FIELD, placeholder=ADD_MODAL_PLACEHOLDER, min_length=2, max_length=100)
+    code = ui.TextInput(label=ADD_MODAL_FIELD, placeholder=MSG_SET_CODE_PLACEHOLDER, min_length=2, max_length=100)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)

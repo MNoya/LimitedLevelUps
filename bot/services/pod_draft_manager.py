@@ -31,6 +31,7 @@ from bot.commands.messages import (
     MSG_DRAFTMANCER_SET_NAME,
     MSG_DRAFTMANCER_USE_DISCORD_NAME,
     MSG_DRAFTMANCER_WELCOME,
+    MSG_FLEX_SET_PICKED,
     MSG_LOBBY_FULL_PROMPT,
     MSG_LOBBY_WAITING,
     MSG_MOCK_CLOSED_IDLE,
@@ -88,7 +89,9 @@ from bot.services import pod_event_settings
 from bot.services import pod_team
 from bot.services.pod_elo import lobby_ratings_sync
 from bot.services import pod_format
+from bot.services.pod_flex import SET_TIER_LIST_URL, FlexRace, flex_race_for_event_sync, leading_set_for_event_sync
 from bot.services.pod_format import settings_notice_markers
+from bot.services.pod_format_interest import FLEXIBLE_EMOJI
 from bot.services.ping_roles import grant_mock_draft_role
 from bot.services.pod_active import (
     ACTIVE_POD_MANAGERS,
@@ -882,13 +885,16 @@ class PodDraftManager:
 
     async def _emit_format(self) -> str | None:
         """Point the session at `set_code` via a card list, importCube or setRestriction; returns the load error"""
-        card_list = pod_format.card_list_for(self.set_code)
+        code = self.set_code
+        if pod_format.is_flex(code):
+            code = await asyncio.to_thread(leading_set_for_event_sync, self.event_id)
+        card_list = pod_format.card_list_for(code)
         if card_list is not None:
             err = await self._parse_custom_card_list(card_list)
             if err is not None:
                 await self._post_format_error(err)
             return err
-        cube_id = pod_format.cube_id_for(self.set_code)
+        cube_id = pod_format.cube_id_for(code)
         if cube_id is not None:
             err = await self._import_cube(cube_id)
             if err is not None:
@@ -896,13 +902,13 @@ class PodDraftManager:
                 return err
         else:
             await self.sio.emit("setUseCustomCardList", False)
-            await self.sio.emit("setRestriction", pod_format.set_restriction_for(self.set_code))
-            await self._emit_booster_content()
+            await self.sio.emit("setRestriction", pod_format.set_restriction_for(code))
+            await self._emit_booster_content(code)
         await self.sio.emit("setColorBalance", cube_id is not None)
         return None
 
-    async def _emit_booster_content(self) -> None:
-        mixed_packs = pod_format.is_chaos(self.set_code)
+    async def _emit_booster_content(self, code: str) -> None:
+        mixed_packs = pod_format.is_chaos(code)
         if mixed_packs:
             await self.sio.emit("setBoosterContent", {"common": 11, "uncommon": 3, "rare": 1, "bonus": 0})
         await self.sio.emit("setUseBoosterContent", mixed_packs)
@@ -977,6 +983,28 @@ class PodDraftManager:
             await self._emit_pack_shape()
         await self.refresh_lobby_now()
         return None
+
+    async def _settle_flex_set(self) -> None:
+        """Swap FLEX for the set leading the signed-up players' Set Tier Lists the moment the draft starts"""
+        code = await asyncio.to_thread(leading_set_for_event_sync, self.event_id)
+        err = await self.apply_format(code)
+        if err is not None:
+            log.warning(f"[DRAFT] flex_settle_failed event={self.event_id} set={code} error={err!r}")
+            return
+        log.info(f"[DRAFT] flex_settled event={self.event_id} set={code}")
+        notify_card_refresh(self.bot, self.event_id)
+        thread = await self._fetch_thread()
+        if thread is None:
+            return
+        await update_registered_embed(
+            thread, client_user=self.bot.user, set_code=code, pairing_mode=self.pairing_mode,
+            seating_mode=self.seating_mode, championship=is_championship(self.event_name),
+        )
+        try:
+            await thread.send(MSG_FLEX_SET_PICKED.format(
+                emoji=FLEXIBLE_EMOJI, code=code, url=SET_TIER_LIST_URL))
+        except discord.HTTPException:
+            log.warning(f"[DRAFT] flex_settled.thread_post_error event={self.event_id}", exc_info=True)
 
     async def _rename_thread(self, name: str) -> None:
         thread = await self._fetch_thread()
@@ -1502,24 +1530,32 @@ class PodDraftManager:
         no other surface has to be told; the repost is pinned again, which is how a restart rediscovers it.
 
         The normal post gate wants the bot to own the session or be reconnecting, which a deliberate bump
-        has to bypass: a human owning the lobby would otherwise leave the thread with no card at all.
+        has to bypass: a human owning the lobby would otherwise leave the thread with no card at all. A restart
+        with nobody in Draftmancer leaves the manager holding no card, so the bump looks for the pinned one.
         """
-        old = self.lobby_status_message
-        if old is None or self.drafting or self.draft_complete:
+        if self.drafting or self.draft_complete:
             return False
+        old = self.lobby_status_message or await self._pinned_lobby_card()
         self.lobby_status_message = None
         self._repost_lobby_card = True
         try:
-            try:
-                await old.delete()
-            except discord.HTTPException:
-                log.warning(f"could not delete lobby card to bump it for {self.session_id}", exc_info=True)
-                self.lobby_status_message = old
-                return False
+            if old is not None:
+                try:
+                    await old.delete()
+                except discord.HTTPException:
+                    log.warning(f"could not delete lobby card to bump it for {self.session_id}", exc_info=True)
+                    self.lobby_status_message = old
+                    return False
             await self._refresh_lobby_status()
         finally:
             self._repost_lobby_card = False
         return self.lobby_status_message is not None
+
+    async def _pinned_lobby_card(self) -> "discord.Message | None":
+        thread = await self._fetch_thread()
+        if thread is None:
+            return None
+        return await _find_pinned_lobby_card(thread, self.bot.user, self.event_name)
 
     async def _reload_rsvp_rosters(self) -> None:
         """Re-derive the Yes / unconfirmed / Maybe rosters from the live signal, so a player who pressed
@@ -1587,6 +1623,14 @@ class PodDraftManager:
             return self.new_drafters | computed
         return self.new_drafters | self._rsvp_new_drafters
 
+    def _flex_event_id(self) -> str | None:
+        return self.event_id if pod_format.is_flex(self.set_code) else None
+
+    async def _lobby_flex_race(self) -> "FlexRace | None":
+        if not pod_format.is_flex(self.set_code):
+            return None
+        return await asyncio.to_thread(flex_race_for_event_sync, self.event_id)
+
     def _settings_labels(self) -> dict:
         """Render inputs shared by the lobby + progress cards: the set code that prefixes the title's
         keyrune symbol, the Format / Pairings / Seats footer labels, and the mock flag both cards read to
@@ -1630,6 +1674,8 @@ class PodDraftManager:
             if self.pairing_mode == "team" and state in ("drafting", "complete"):
                 teams = self.team_map or await asyncio.to_thread(load_teams_sync, self.event_id)
             mention_map = await self._resolve_rsvp_mentions(thread.guild)
+            flex_race = await self._lobby_flex_race()
+            flex_codes = tuple(standing.code for standing in flex_race.ranked[:3]) if flex_race else ()
             embed = render_lobby_embed(
                 title=self.event_name,
                 rsvps_yes=self.rsvps_yes,
@@ -1646,6 +1692,7 @@ class PodDraftManager:
                 new_drafters=await self._lobby_new_drafters(mention_map),
                 voice_url=pod_voice_channel_url(thread.guild),
                 guild=thread.guild,
+                flex_standings=flex_race.shown if flex_race else None,
                 **self._settings_labels(),
             )
             self._maybe_schedule_lobby_full_prompt(classified)
@@ -1661,12 +1708,15 @@ class PodDraftManager:
             if state in ("drafting", "complete"):
                 view = build_started_lobby_view(self.spectate_url if state == "drafting" else None)
             elif live_check:
-                view = build_live_lobby_view(self.draftmancer_url, self.spectate_url)
+                view = build_live_lobby_view(
+                    self.draftmancer_url, self.spectate_url, flex_event_id=self._flex_event_id(), flex_codes=flex_codes)
             else:
                 view = LobbyReadyButtonView(
                     draftmancer_url=self.draftmancer_url,
                     show_force_start=(state == "unlinked"),
                     spectate_url=self.spectate_url,
+                    flex_event_id=self._flex_event_id(),
+                    flex_codes=flex_codes,
                 )
             suppress_empty_reconnect = self.reconnect and not classified
             if (
@@ -1683,7 +1733,7 @@ class PodDraftManager:
                     self.lobby_status_message = adopted
                     log.info(f"[LIFECYCLE] rehydrate_lobby.adopted_card event={self.event_id} msg={adopted.id}")
             if self.lobby_status_message is None:
-                if not suppress_empty_reconnect and (
+                if (not suppress_empty_reconnect or self._repost_lobby_card) and (
                     self.is_owner or self.reconnect or self._repost_lobby_card
                 ):
                     try:
@@ -2715,6 +2765,8 @@ class PodDraftManager:
             self._draft_start_in_flight = False
 
     async def _start_draft_inner(self, *, post: CardPoster | None = None) -> None:
+        if pod_format.is_flex(self.set_code):
+            await self._settle_flex_set()
         await self._apply_bot_fill()
         await self._reapply_seating_if_set()
         result = await self._emit_with_ack("startDraft")
@@ -3496,16 +3548,21 @@ class PodDraftManager:
             log.info(f"[TEAM_VOTE] offer_delete_failed event={self.event_id}", exc_info=True)
 
     async def offer_format_poll(self, *, post: CardPoster | None = None) -> str | None:
-        """Post the one-time format tally in the pod's thread. The present players' standing flashback
-        rankings seed the option buttons so the likely sets are one click away, but no vote is pre-cast — the
-        split gate counts only live clicks, so the tally reads as a real attendance signal. `post` swaps in
-        another way to place the card, so /vote-format can make it the command's own visible reply. Returns
-        an error string when this pod already holds a card, else None."""
-        if self.format_poll_offered:
-            return pod_format_poll.MSG_VOTE_ALREADY_UP
+        """Post the pod's Format Vote card, or move the one it holds to the bottom of the thread with its votes"""
         thread = await self._fetch_thread()
         if thread is None:
             return pod_format_poll.MSG_VOTE_POST_FAILED
+        if self.format_poll_offered and self.format_poll_message is not None:
+            try:
+                current = await thread.fetch_message(self.format_poll_message.id)
+            except discord.HTTPException:
+                current = None
+            if current is not None:
+                moved = await repost_format_poll_card(current, self.event_id, post=post)
+                if moved is None:
+                    return pod_format_poll.MSG_VOTE_POST_FAILED
+                self.format_poll_message = moved
+                return None
         self.format_poll_offered = True
         message = await send_format_poll_card(thread, self.event_id, post=post)
         if message is None:
@@ -4320,11 +4377,7 @@ def _seed_options_from_rankings(
 async def post_format_vote(
     channel: "discord.abc.Messageable", event_id: str | None, *, post: CardPoster | None = None,
 ) -> str | None:
-    """Post a Format Vote card wherever it is asked for. It goes through the pod's live manager while that
-    pod can still act on the result, so the card closes at draft start and feeds the second-table gate;
-    everywhere else it stands alone, keyed to the channel. The card message is the tally, so its buttons work
-    with no pod behind them. `post` swaps in another way to place the card. Returns an error string, or None
-    once the card is up."""
+    """Post a Format Vote card or move the existing one down; a pod's manager owns it until the draft starts"""
     manager = ACTIVE_POD_MANAGERS.get(event_id) if event_id else None
     if manager is not None and not manager.drafting and not manager.draft_complete:
         return await manager.offer_format_poll(post=post)
@@ -4334,10 +4387,30 @@ async def post_format_vote(
         poll_id = f"{pod_format_poll.CHANNEL_POLL_ID_PREFIX}{channel.id}"
     existing = await pod_format_poll.find_format_poll_card(channel, poll_id)
     if existing is not None:
-        return pod_format_poll.MSG_VOTE_ALREADY_UP
-    if await send_format_poll_card(channel, poll_id, post=post) is None:
-        return pod_format_poll.MSG_VOTE_POST_FAILED
-    return None
+        moved = await repost_format_poll_card(existing, poll_id, post=post)
+    else:
+        moved = await send_format_poll_card(channel, poll_id, post=post)
+    return None if moved is not None else pod_format_poll.MSG_VOTE_POST_FAILED
+
+
+async def repost_format_poll_card(
+    card: "discord.Message", poll_id: str, *, post: CardPoster | None = None,
+) -> "discord.Message | None":
+    """Move a Format Vote card to the bottom of its channel with its votes, so asking again brings it back"""
+    async with _format_poll_click_locks.setdefault(poll_id, asyncio.Lock()):
+        embed = card.embeds[0]
+        options = pod_format_poll.options_from_embed(embed)
+        try:
+            moved = await (post or card.channel.send)(
+                embed=embed, view=pod_format_poll.build_format_poll_view(poll_id, options))
+        except discord.HTTPException:
+            log.warning(f"[FORMAT_POLL] repost_failed poll={poll_id}", exc_info=True)
+            return None
+        try:
+            await card.delete()
+        except discord.HTTPException:
+            log.info(f"[FORMAT_POLL] old_card_delete_failed poll={poll_id}", exc_info=True)
+        return moved
 
 
 async def send_format_poll_card(

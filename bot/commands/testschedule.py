@@ -32,6 +32,7 @@ from bot.services.lobby_embed import (
 )
 from bot.services.pod_confirm import Attendance, card_tables
 from bot.services.pod_join_button import build_join_view
+from bot.services.pod_flex import FlexStanding
 from bot.services.pod_launch import ondemand_event_name_sync
 from bot.services.pod_reminder_copy import SLOT_FIRE_PING
 from bot.services.pod_roles import find_role
@@ -58,6 +59,7 @@ from bot.tasks.pod_draft_reminder import (
 
 
 PREVIEW_NEW_DRAFTERS = frozenset({HALL_OF_FAME[2], HALL_OF_FAME[5], HALL_OF_FAME[13]})
+PREVIEW_FLEX_STANDINGS = [FlexStanding("TLA", 8.6, 5), FlexStanding("STX", 8.0, 4), FlexStanding("KHM", 7.5, 6)]
 
 
 async def setup(bot: commands.Bot) -> None:
@@ -161,6 +163,7 @@ async def setup(bot: commands.Bot) -> None:
             ondemand_event_name_sync(code, event_time), event_time, rosters, set_code=code,
             roster_interests=None if pod_format.is_custom(code) else roster_interests,
             new_drafters=PREVIEW_NEW_DRAFTERS,
+            flex_standings=PREVIEW_FLEX_STANDINGS if pod_format.is_flex(code) else None,
         )
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 

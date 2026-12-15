@@ -101,7 +101,7 @@ from bot.models import LeaderboardMessage, Player, PodDraftEvent
 from bot.services import error_alerts
 from bot.services.bot_log import BotLog
 from bot.services.cube_seasons import sync_cube_seasons
-from bot.services.lobby_embed import LobbyReadyButtonView, ReadyCheckAnswerView
+from bot.services.lobby_embed import FlexOtherSetButton, FlexVoteButton, LobbyReadyButtonView, ReadyCheckAnswerView
 from bot.services.pod_draft_manager import rehydrate_active_lobbies
 from bot.services.pod_team_board import TeamReportButton, TeamRevealReportButton
 from bot.services.pod_hold_view import AttendeesButton, OpenTablesButton, ShuffleTablesButton
@@ -370,6 +370,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         bot.add_dynamic_items(KeepPodButton)
         bot.add_dynamic_items(ClosePodButton)
         bot.add_dynamic_items(FormatPollButton)
+        bot.add_dynamic_items(FlexVoteButton, FlexOtherSetButton)
         bot.add_dynamic_items(AddFormatButton)
         bot.add_dynamic_items(VoteOptionItem, VoteAddFormatItem, VotersItem, ManageVotesItem, VoteFormatsButton)
         bot.add_dynamic_items(ViewScheduleButton)

@@ -2,8 +2,10 @@
 place whenever Format, Pairings, or Seats change through the lobby Settings panel."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import discord
@@ -11,7 +13,13 @@ import discord
 from bot import emojis
 from bot.services import pod_format_interest as fi
 from bot.services.lobby_embed import SettingsButton
-from bot.services.pod_format import format_display
+from bot.services.pod_drafts import load_event_id_by_thread_sync
+from bot.services.pod_flex import (
+    FlexStanding,
+    flex_standings_for_event_sync,
+    standings_block,
+)
+from bot.services.pod_format import format_display, is_flex
 from bot.services.pod_pairing_select import pairing_label
 from bot.services.pod_roles import role_holder_mention
 from bot.services.pod_seating_select import seating_mode_label
@@ -31,6 +39,17 @@ LINK_POSTED_LINE = LINK_POSTED_LEAD + " {lead} minutes before the event starts"
 TIME_LINE = "<t:{unix}:F> (<t:{unix}:R>)"
 STARTED_TIME_LINE = "Started <t:{unix}:R>"
 TIME_TOKEN_RE = re.compile(r"<t:(\d{1,15}):[a-zA-Z]>")
+
+
+RegisteredViewFactory = Callable[[discord.Message, bool], "discord.ui.View | None"]
+
+_registered_view_factory: RegisteredViewFactory | None = None
+
+
+def set_registered_view_factory(factory: RegisteredViewFactory) -> None:
+    """pod_rsvp supplies the sign-up post's buttons for a format change, since it owns the RSVP button callbacks"""
+    global _registered_view_factory
+    _registered_view_factory = factory
 
 
 class RegisteredSettingsView(discord.ui.View):
@@ -64,6 +83,7 @@ def build_registered_embed(
     set_code: str, pairing_mode: str | None, seating_mode: str | None = None,
     *, championship: bool = False, rsvp_hint: bool = False, channel_post_url: str | None = None,
     guild: discord.Guild | None = None, event_time: datetime | None = None,
+    flex_standings: list[FlexStanding] | None = None,
 ) -> discord.Embed:
     """`rsvp_hint` is on only for the bot-native scheduled card, which carries the RSVP buttons and a
     channel post; sesh pods reuse this embed as a config panel with neither, so they leave it off.
@@ -82,6 +102,8 @@ def build_registered_embed(
     embed.add_field(name="Format", value=f"{fi.format_emoji(set_code)} {format_display(set_code)}", inline=True)
     embed.add_field(name="Pairings", value=pairing_label(pairing_mode), inline=True)
     embed.add_field(name="Seats", value=seating_mode_label(seating_mode), inline=True)
+    if is_flex(set_code):
+        embed.add_field(name="​", value=standings_block(flex_standings), inline=False)
     if rsvp_hint:
         embed.add_field(name="​", value=rsvp_hint_line(channel_post_url), inline=False)
     return embed
@@ -111,13 +133,25 @@ async def update_registered_embed(
                 rebuilt = build_registered_embed(
                     set_code, pairing_mode, seating_mode, championship=championship,
                     rsvp_hint=rsvp_hint, channel_post_url=_card_url_from_thread(channel), guild=guild,
-                    event_time=event_time or embed_event_time(existing))
+                    event_time=event_time or embed_event_time(existing),
+                    flex_standings=await _flex_standings_for_thread(channel, set_code))
                 if _is_closed(existing):
-                    rebuilt = closed_registered_embed(rebuilt)
-                await msg.edit(embed=rebuilt)
+                    await msg.edit(embed=closed_registered_embed(rebuilt))
+                    return
+                view = _registered_view_factory(msg, is_flex(set_code)) if _registered_view_factory else None
+                await msg.edit(embed=rebuilt, view=view or discord.utils.MISSING)
                 return
     except discord.HTTPException:
         log.warning("could not update Pod Draft registered embed", exc_info=True)
+
+
+async def _flex_standings_for_thread(channel: discord.abc.Messageable, set_code: str) -> list[FlexStanding] | None:
+    if not is_flex(set_code):
+        return None
+    event_id = await asyncio.to_thread(load_event_id_by_thread_sync, str(channel.id))
+    if event_id is None:
+        return None
+    return await asyncio.to_thread(flex_standings_for_event_sync, event_id)
 
 
 def closed_registered_embed(embed: discord.Embed) -> discord.Embed:

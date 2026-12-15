@@ -15,16 +15,30 @@ import discord
 
 from bot import emojis
 from bot.commands import descriptions as desc
-from bot.commands.messages import MSG_ORGANIZER_HELP
+from bot.commands.messages import (
+    MSG_FLEX_OTHER_SET_BAD_CODE,
+    MSG_FLEX_OTHER_SET_BUTTON,
+    MSG_FLEX_OTHER_SET_FIELD,
+    MSG_FLEX_OTHER_SET_TITLE,
+    MSG_FLEX_PICK_COUNTED,
+    MSG_FLEX_PICK_SIGN_UP,
+    MSG_FLEX_PICK_TAKEN_BACK,
+    MSG_ORGANIZER_HELP,
+    MSG_SET_CODE_PLACEHOLDER,
+)
 from bot.discord_helpers import add_two_column_field, command_line, plural, quote_block, run_detached
 from bot.services import pod_team
-from bot.services.pod_active import active_manager_for_channel
+from bot.services.pod_active import ACTIVE_POD_MANAGERS, active_manager_for_channel
 from bot.services.ping_roles import format_join_line, organizer_mention
 from bot.services.pod_drafts import load_event_id_by_thread_sync, normalize_player_name
+from bot.services.pod_flex import FlexStanding, PodVote, rank_sets_button, standings_block, toggle_pod_vote_sync
+from bot.services.pod_format import is_flex
+from bot.services.pod_format_poll import add_button_emoji
 from bot.services.pod_roster_fields import marked_new
 from bot.services.pod_table_organizer import name_list
 from bot.services.pod_team_board import TeamBoardMember, add_team_roster_fields
 from bot.services.pod_tournament import actor_label, is_pod_organizer
+from bot.sets import is_draftable_set
 
 
 log = logging.getLogger("bot.lobby_embed")
@@ -56,7 +70,8 @@ class LobbyReadyButtonView(discord.ui.View):
 
     def __init__(
         self, draftmancer_url: str | None = None, live_check: bool = False,
-        show_force_start: bool = False, spectate_url: str | None = None,
+        show_force_start: bool = False, spectate_url: str | None = None, flex_event_id: str | None = None,
+        flex_codes: tuple[str, ...] = (),
     ) -> None:
         super().__init__(timeout=None)
         if live_check:
@@ -78,6 +93,11 @@ class LobbyReadyButtonView(discord.ui.View):
                 url=spectate_url,
                 emoji="👀",
             ))
+        if flex_event_id:
+            self.add_item(rank_sets_button(row=2))
+            for code in flex_codes:
+                self.add_item(FlexVoteButton(flex_event_id, code, row=2))
+            self.add_item(FlexOtherSetButton(flex_event_id, row=2))
 
     @discord.ui.button(
         label=START_READY_CHECK_LABEL, style=discord.ButtonStyle.success,
@@ -87,6 +107,73 @@ class LobbyReadyButtonView(discord.ui.View):
         self, interaction: discord.Interaction, button: discord.ui.Button,
     ) -> None:
         await start_ready_check_from_button(interaction)
+
+
+class FlexVoteButton(
+    discord.ui.DynamicItem[discord.ui.Button], template=r"podflexvote:(?P<code>[^:]+):(?P<event_id>.+)",
+):
+    """One set on a FLEX lobby card; pressing it casts the presser's pod vote there, pressing it again takes it back"""
+
+    def __init__(self, event_id: str, code: str, row: int | None = None) -> None:
+        super().__init__(discord.ui.Button(
+            label=code, emoji=emojis.set_symbol(code), style=discord.ButtonStyle.secondary,
+            custom_id=f"podflexvote:{code}:{event_id}", row=row,
+        ))
+        self.event_id = event_id
+        self.code = code
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
+        return cls(match["event_id"], match["code"])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cast_flex_vote(interaction, self.event_id, self.code)
+
+
+class FlexOtherSetButton(discord.ui.DynamicItem[discord.ui.Button], template=r"podflexother:(?P<event_id>.+)"):
+    def __init__(self, event_id: str, row: int | None = None) -> None:
+        super().__init__(discord.ui.Button(
+            label=MSG_FLEX_OTHER_SET_BUTTON, emoji=add_button_emoji(), style=discord.ButtonStyle.secondary,
+            custom_id=f"podflexother:{event_id}", row=row,
+        ))
+        self.event_id = event_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
+        return cls(match["event_id"])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(FlexOtherSetModal(self.event_id))
+
+
+class FlexOtherSetModal(discord.ui.Modal, title=MSG_FLEX_OTHER_SET_TITLE):
+    code = discord.ui.TextInput(
+        label=MSG_FLEX_OTHER_SET_FIELD, placeholder=MSG_SET_CODE_PLACEHOLDER, min_length=2, max_length=6)
+
+    def __init__(self, event_id: str) -> None:
+        super().__init__()
+        self.event_id = event_id
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        code = self.code.value.strip().upper()
+        if not is_draftable_set(code):
+            await interaction.response.send_message(MSG_FLEX_OTHER_SET_BAD_CODE, ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await cast_flex_vote(interaction, self.event_id, code)
+
+
+async def cast_flex_vote(interaction: discord.Interaction, event_id: str, code: str) -> None:
+    vote = await asyncio.to_thread(toggle_pod_vote_sync, event_id, str(interaction.user.id), code)
+    if vote is PodVote.NOT_SIGNED_UP:
+        await interaction.followup.send(MSG_FLEX_PICK_SIGN_UP, ephemeral=True)
+        return
+    reply = MSG_FLEX_PICK_COUNTED if vote is PodVote.CAST else MSG_FLEX_PICK_TAKEN_BACK
+    await interaction.followup.send(reply.format(code=code), ephemeral=True)
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    if manager is not None:
+        run_detached(manager.refresh_lobby_now())
 
 
 async def start_ready_check_from_button(interaction: discord.Interaction) -> None:
@@ -695,12 +782,13 @@ def build_not_ready_view() -> discord.ui.View:
 
 
 def build_live_lobby_view(
-    draftmancer_url: str | None = None, spectate_url: str | None = None,
+    draftmancer_url: str | None = None, spectate_url: str | None = None, flex_event_id: str | None = None,
+    flex_codes: tuple[str, ...] = (),
 ) -> discord.ui.View:
     """The lobby card while a check runs. The players' answers live on the check's own card."""
     return LobbyReadyButtonView(
         draftmancer_url=draftmancer_url, spectate_url=spectate_url,
-        live_check=True, show_force_start=True,
+        live_check=True, show_force_start=True, flex_event_id=flex_event_id, flex_codes=flex_codes,
     )
 
 
@@ -751,6 +839,7 @@ def render(
     new_drafters: frozenset[str] = frozenset(),
     voice_url: str | None = None,
     guild: discord.Guild | None = None,
+    flex_standings: list[FlexStanding] | None = None,
 ) -> discord.Embed:
     """Lobby embed. `title` is the thread/event name; `rsvps_yes` / `rsvps_maybe` are sesh display
     names by RSVP type; `in_session` is Draftmancer sessionUsers as (arena_name,
@@ -776,7 +865,9 @@ def render(
     not a first finished pod.
 
     `voice_url` adds a voice-chat link under the header while the pod is gathering, dropped once the
-    draft starts since the draft-end offer takes over there."""
+    draft starts since the draft-end offer takes over there.
+
+    `flex_standings` is the Set Tier List race a FLEX pod shows above the commands until its draft starts."""
     if mock:
         new_drafters = frozenset()
     in_draftmancer = [(arena, dn) for arena, dn in in_session if dn is not None]
@@ -860,6 +951,9 @@ def render(
             value=", ".join(spectators),
             inline=False,
         )
+
+    if is_flex(set_code) and state not in ("drafting", "complete"):
+        embed.add_field(name="​", value=f"{standings_block(flex_standings)}\n​", inline=False)
 
     if state != "complete":
         lines = _command_lines(mock)

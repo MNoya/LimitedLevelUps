@@ -22,7 +22,7 @@ from discord.ext import commands
 
 from bot import emojis
 from bot.commands import descriptions as desc
-from bot.commands.messages import MSG_LOBBY_GATHERING, MSG_PLAYERS_JOINED
+from bot.commands.messages import MSG_LOBBY_GATHERING, MSG_PLAYERS_JOINED, MSG_SET_CODE_PLACEHOLDER
 from bot.commands.pod_rsvp import parse_new_time, post_scheduled_card
 from bot.config import settings
 from bot.discord_helpers import NBSP, resolve_pod_chat_channel, run_detached
@@ -105,7 +105,7 @@ LAUNCHER_SCHEDULING = "⏳ Creating the pod..."
 LAUNCHER_SCHEDULED = "Scheduled for {when}. RSVP card posted: {url}"
 LAUNCHER_SCHEDULE_FAILED = "The scheduled pod card could not be posted. Try again"
 LAUNCHER_SCHEDULE_NO_CHANNEL = "The pod coordination channel could not be reached"
-WHEN_MODAL_BAD_TIME = "Enter a future time like Today 7pm, tomorrow 8:30pm, Fri 9pm, or +3h"
+WHEN_MODAL_BAD_TIME = "Enter a future time like _now_, _in 30 minutes_, _Today 7pm_ or _Fri 9pm_"
 
 
 class PodQueueActions(discord.ui.ActionRow):
@@ -469,7 +469,7 @@ class _LauncherSetSelect(discord.ui.Select):
 class _LauncherSetModal(discord.ui.Modal, title="Write in a format"):
     code = discord.ui.TextInput(
         label="Set code or CubeCobra cube",
-        placeholder="A set code (like FIN, MH3, etc.) or a CubeCobra name or link", min_length=1, max_length=200)
+        placeholder=f"{MSG_SET_CODE_PLACEHOLDER} or a CubeCobra name or link", min_length=1, max_length=200)
 
     def __init__(self, view: "DraftLauncherView") -> None:
         super().__init__()
@@ -548,7 +548,7 @@ class _LauncherWhenSelect(discord.ui.Select):
 
 class _LauncherWhenModal(discord.ui.Modal, title="Schedule a Pod"):
     when = discord.ui.TextInput(
-        label="When (ET)", placeholder="Today 7pm, tomorrow 8:30pm, Fri 9pm, +3h", min_length=2, max_length=32)
+        label="When (ET)", placeholder="in 30 minutes, Today 7pm, Fri 9pm", min_length=2, max_length=32)
 
     def __init__(self, view: "DraftLauncherView") -> None:
         super().__init__()

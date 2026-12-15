@@ -13,19 +13,22 @@ import discord
 from discord import ui
 
 from bot import emojis
+from bot.commands.messages import MSG_SET_CODE_PLACEHOLDER
 from bot.services import pod_format_interest as fi
 from bot.services.pod_format import (
+    FLEX_CODE,
     CHAOS_CODE,
     CUSTOM_FORMATS,
     PEASANT_CODE,
     SELECT_PLACEHOLDER,
+    TENHAVEN_CODE,
     custom_formats,
     format_applied_message,
     format_display,
     is_write_in_cube,
     resolve_write_in,
 )
-from bot.sets import active_set_code, flashback_picker_sets, preview_picker_sets, set_name_for
+from bot.sets import active_set_code, flashback_picker_sets, preview_picker_sets, previous_set_code, set_name_for
 
 
 ApplyFormatCallback = Callable[[discord.Interaction, str], Awaitable[str | None]]
@@ -67,7 +70,7 @@ def format_options(current_code: str | None, when: datetime | None = None) -> li
     preview = preview_picker_sets(when)
     recent = flashback_picker_sets(when)
     picker_sets = {seed.code for seed in preview} | {seed.code for seed in recent}
-    known = {active, CHAOS_CODE} | picker_sets | set(CUSTOM_FORMATS)
+    known = {active, CHAOS_CODE, FLEX_CODE, previous_set_code(active)} | picker_sets | set(CUSTOM_FORMATS)
     options = [write_in_option("Format")]
     if is_write_in_cube(current_code):
         options.append(write_in_cube_option(current_code))
@@ -79,12 +82,15 @@ def format_options(current_code: str | None, when: datetime | None = None) -> li
         active, label=f"Format: {active}",
         description=f"Latest Set: {set_name_for(active)}", default=cur in ("", active),
     ))
+    options.append(flex_select_option(label=f"Format: {FLEX_CODE}", default=cur == FLEX_CODE))
     for seed in preview:
         options.append(set_select_option(
             seed.code, label=f"Format: {seed.code}",
             description=f"Draft {seed.name}", default=(cur == seed.code),
         ))
     for fmt in custom_formats():
+        if fmt.code == TENHAVEN_CODE and cur != TENHAVEN_CODE:
+            continue
         options.append(discord.SelectOption(
             label=f"Format: {fmt.label}",
             value=fmt.code,
@@ -97,12 +103,28 @@ def format_options(current_code: str | None, when: datetime | None = None) -> li
                 CHAOS_CODE, label=f"Format: {set_name_for(CHAOS_CODE)}",
                 description="Mixed packs from every Arena set", default=(cur == CHAOS_CODE),
             ))
+    outgoing = previous_set_code(active)
+    if outgoing is not None:
+        options.append(set_select_option(
+            outgoing, label=f"Format: {outgoing}",
+            description=f"Draft {set_name_for(outgoing)}", default=(cur == outgoing),
+        ))
     for seed in recent:
+        if seed.code == outgoing:
+            continue
         options.append(set_select_option(
             seed.code, label=f"Format: {seed.code}",
             description=f"Draft {seed.name}", default=(cur == seed.code),
         ))
-    return options
+    select_option_limit = 25
+    return options[:select_option_limit]
+
+
+def flex_select_option(*, label: str, default: bool = False) -> discord.SelectOption:
+    return discord.SelectOption(
+        label=label, value=FLEX_CODE, description="The set players rank highest on their Set Tier Lists",
+        emoji=fi.FLEXIBLE_EMOJI, default=default,
+    )
 
 
 class FormatSelectView(ui.View):
@@ -145,7 +167,7 @@ class FormatSelect(ui.Select):
 class FormatWriteInModal(ui.Modal, title="Write in a format"):
     code = ui.TextInput(
         label="Set code or CubeCobra cube",
-        placeholder="A set code (like FIN, MH3, etc.) or a CubeCobra name or link",
+        placeholder=f"{MSG_SET_CODE_PLACEHOLDER} or a CubeCobra name or link",
         min_length=1,
         max_length=200,
         required=True,

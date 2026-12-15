@@ -45,6 +45,8 @@ class PodFormat:
         return "Card List" if self.card_list_file else "Cube List"
 
 
+FLEX_CODE = "FLEX"
+
 PEASANT_CODE = "PEASANT"
 PEASANT_LABEL = "Peasant Cube"
 PEASANT_CUBE_ID = "DaneeliusPeasantAllStars"
@@ -174,11 +176,15 @@ def resolve_format_code(value: str | None) -> str | None:
     if is_write_in_cube(value):
         return value
     code = (value or active_set_code()).strip().upper()
-    if is_custom(code):
+    if is_custom(code) or is_flex(code):
         return code
     if is_known_set(code) and is_draftable_set(code):
         return code
     return None
+
+
+def is_flex(code: str | None) -> bool:
+    return bool(code) and code.upper() == FLEX_CODE
 
 
 def is_custom(code: str | None) -> bool:

@@ -400,6 +400,22 @@ def test_parse_new_time(raw, expected):
     assert parse_new_time(raw, CURRENT, NOW) == expected
 
 
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("now", NOW + timedelta(minutes=1)),
+        ("in 5 minutes", NOW + timedelta(minutes=5)),
+        ("in 1 min", NOW + timedelta(minutes=1)),
+        ("in 2 hours", NOW + timedelta(hours=2)),
+        ("in 1h 30m", NOW + timedelta(hours=1, minutes=30)),
+        ("in 0 minutes", None),
+        ("in a while", None),
+    ],
+)
+def test_parse_new_time_counts_now_and_in_phrases_from_now(raw, expected):
+    assert parse_new_time(raw, CURRENT, NOW) == expected
+
+
 def test_parse_new_time_refuses_a_past_result():
     late_now = CURRENT + timedelta(hours=3)
 

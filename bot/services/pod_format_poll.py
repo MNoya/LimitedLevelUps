@@ -20,6 +20,7 @@ import discord
 from discord import ui
 
 from bot import emojis
+from bot.commands.messages import MSG_SET_CODE_PLACEHOLDER
 from bot.discord_helpers import NBSP
 from bot.services import pod_format_interest as fi
 from bot.sets import active_set_code, set_name_for
@@ -28,7 +29,6 @@ from bot.sets import active_set_code, set_name_for
 FORMAT_POLL_PROMPT = "🗳️ Format Vote!"
 FORMAT_POLL_GATHERING = "Vote for anything you would play"
 FORMAT_POLL_CLOSED = "Voting closed. The tally below is final"
-MSG_VOTE_ALREADY_UP = "A Format Vote is already up here"
 MSG_VOTE_POST_FAILED = "Could not post the Format Vote. Try again"
 CHANNEL_POLL_ID_PREFIX = "channel-"
 ANY_FLASHBACK_CODE = "FLASH"
@@ -42,7 +42,6 @@ ADD_BUTTON_EMOJI_NAME = "plus"
 ADD_BUTTON_EMOJI_FALLBACK = "➕"
 ADD_MODAL_TITLE = "Add Format(s)"
 ADD_MODAL_FIELD = "Set Codes"
-ADD_MODAL_PLACEHOLDER = "e.g. DSK FIN MH3"
 ROW_WIDTH = 5
 MAX_ROWED_OPTIONS = 20
 BAR_WIDTH = 8
@@ -271,7 +270,7 @@ def register_format_poll_click_handler(handler: FormatPollClickHandler) -> None:
 
 
 def add_button_emoji() -> "discord.Emoji | str":
-    """The write-in button glyph: the custom :plus: app emoji when loaded, the unicode ➕ otherwise."""
+    """The write-in button glyph: the custom :plus: app emoji, with the unicode plus only while it is not loaded"""
     return emojis.get_emoji(ADD_BUTTON_EMOJI_NAME) or ADD_BUTTON_EMOJI_FALLBACK
 
 
@@ -350,7 +349,7 @@ def register_format_poll_add_handler(handler: FormatPollAddHandler) -> None:
 class AddFormatModal(ui.Modal, title=ADD_MODAL_TITLE):
     """The write-in dialog: a player types a set code to add it to the poll and vote for it in one step."""
 
-    code = ui.TextInput(label=ADD_MODAL_FIELD, placeholder=ADD_MODAL_PLACEHOLDER, min_length=2, max_length=100)
+    code = ui.TextInput(label=ADD_MODAL_FIELD, placeholder=MSG_SET_CODE_PLACEHOLDER, min_length=2, max_length=100)
 
     def __init__(self, event_id: str, message: discord.Message) -> None:
         super().__init__()

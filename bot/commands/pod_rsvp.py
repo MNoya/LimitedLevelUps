@@ -71,6 +71,14 @@ from bot.services import pod_confirm
 from bot.services import pod_format
 from bot.services import pod_format_interest as fi
 from bot.services import pod_launch
+from bot.services.pod_flex import (
+    FlexStanding,
+    flex_standings_for_event_sync,
+    flex_standings_for_players_sync,
+    is_rank_sets_button,
+    rank_sets_button,
+    standings_block,
+)
 from bot.services.pod_organizer_rotation import add_organizer_on_duty
 from bot.services.pod_deck_color import format_deck_color_emojis
 from bot.services.pod_draft_manager import (
@@ -105,7 +113,11 @@ from bot.services.pod_drafts import (
     new_drafters_in_roster_sync,
     record_ondemand_event,
 )
-from bot.services.pod_registration_embed import build_registered_embed, update_registered_embed
+from bot.services.pod_registration_embed import (
+    build_registered_embed,
+    set_registered_view_factory,
+    update_registered_embed,
+)
 from bot.services.pod_practice import practice_for_event
 from bot.services.pod_roles import find_role, role_mention
 from bot.services.championship_roster_card import (
@@ -185,6 +197,8 @@ def register_launcher_refresh(handler: LauncherRefresh) -> None:
 
 
 OFFSET_RE = re.compile(r"^([+-])?(?:(\d+)h)?(?:(\d+)m)?$")
+FROM_NOW_RE = re.compile(
+    r"^in\s+(?:(\d+)\s*(?:h|hrs?|hours?)\s*)?(?:(\d+)\s*(?:m|mins?|minutes?))?$")
 TIMESTAMP_RE = re.compile(r"^<t:(\d{1,15})(?::[a-z])?>$")
 CLOCK_RE = re.compile(r"^(\d{1,2})(?::(\d{2}))?(am|pm)?$")
 TZ_TOKENS = {"et", "est", "edt"}
@@ -226,13 +240,29 @@ class ScheduledRegisteredView(discord.ui.View):
     render dead. The labels make it clear clicking also signs you up. Its custom_ids are already
     registered through PodRsvpView and the global Settings button, so it needs no registration."""
 
-    def __init__(self, maybe: bool = True) -> None:
+    def __init__(self, maybe: bool = True, flex: bool = False) -> None:
         super().__init__(timeout=None)
         for state in offered_rsvp_states(maybe):
             self.add_item(RsvpButton(state, row=0, labeled=True))
         settings = SettingsButton()
         settings.row = 0
         self.add_item(settings)
+        if flex:
+            self.add_item(rank_sets_button(row=0))
+
+
+def _registered_view_for(message: discord.Message, flex: bool) -> discord.ui.View | None:
+    """The sign-up post's buttons once its format moves onto or off FLEX; None when the Rank Sets link already fits"""
+    children = [child for row in message.components for child in getattr(row, "children", [])]
+    custom_ids = {getattr(child, "custom_id", None) for child in children}
+    if f"pod_rsvp:{RSVP_YES}" not in custom_ids:
+        return None
+    if any(is_rank_sets_button(child) for child in children) == flex:
+        return None
+    return ScheduledRegisteredView(maybe=f"pod_rsvp:{RSVP_MAYBE}" in custom_ids, flex=flex)
+
+
+set_registered_view_factory(_registered_view_for)
 
 
 def offered_rsvp_states(maybe: bool) -> tuple[str, ...]:
@@ -416,6 +446,7 @@ def build_rsvp_embed(
     created_by: str | None = None,
     starts_now: bool = False,
     new_drafters: frozenset[str] = frozenset(),
+    flex_standings: list[FlexStanding] | None = None,
 ) -> discord.Embed:
     """The RSVP surface. Time and the roster columns are embed fields so sesh's vertical breathing
     room comes for free. `role_time` keys the slot emoji; it defaults to `event_time` and callers
@@ -443,6 +474,7 @@ def build_rsvp_embed(
     is nothing to sign up for and nothing to put in a calendar.
     `new_drafters` marks the signups still on their way to a first finished pod, so the room can see who
     to look after. It has nothing to say about a locked or team roster, whose columns are the drafters.
+    `flex_standings` is the live Set Tier List race a FLEX pod shows under its intro until the draft starts.
     """
     unix = int(event_time.timestamp())
     title = f"### {NBSP * 2}🗓️ {_card_title_name(name, set_code, team_draft)}"
@@ -463,15 +495,16 @@ def build_rsvp_embed(
             add_championship_roster_fields(embed, championship_roster)
         return _with_created_by(embed, created_by)
     calendar_url = google_calendar_url(name, event_time)
+    format_line = _cube_list_line(set_code) or _flex_line(set_code, flex_standings)
     if starts_now:
-        middle = _cube_list_line(set_code).lstrip("\n") or None
+        middle = format_line.lstrip("\n") or None
     elif status_line is not None:
-        middle = status_line
+        middle = f"{status_line}{_flex_line(set_code, flex_standings)}"
     elif announcement is not None:
         middle = f"{announcement}\n> {description}" if description else announcement
     else:
         intro = _intro_line(role_time or event_time, description)
-        middle = f"{intro}{_multipod_suffix(rosters)}{_cube_list_line(set_code)}"
+        middle = f"{intro}{_multipod_suffix(rosters)}{format_line}"
     header = title if middle is None else f"{title}\n{middle}"
     embed = discord.Embed(description=header, color=discord.Color.green())
     if not starts_now:
@@ -526,6 +559,22 @@ def _cube_list_line(set_code: str | None) -> str:
     if hint is not None:
         line = f"{line}{EM_SPACE}{hint}"
     return f"\n{line}"
+
+
+def _flex_line(set_code: str | None, standings: list[FlexStanding] | None) -> str:
+    """Own block below the intro, empty for any pod but FLEX"""
+    if not pod_format.is_flex(set_code):
+        return ""
+    return f"\n{standings_block(standings)}"
+
+
+def _with_flex_line(description: str, flex_line: str) -> str:
+    """Swap the FLEX block that closes a fetched card for a fresh one, or close the card with it"""
+    lines = description.split("\n")
+    for index, line in enumerate(lines):
+        if line.startswith(fi.FLEXIBLE_EMOJI):
+            return "\n".join(lines[:index]) + flex_line
+    return description + flex_line
 
 
 def _multipod_suffix(rosters: dict[str, list[str]]) -> str:
@@ -676,11 +725,12 @@ async def move_pod_to_its_own_card(
         return None
     roster = await event_rsvp_rosters(event_id)
     starts_now = pod_is_numbered(name)
+    flex_standings = await _flex_standings_for_event(event_id, set_code)
     try:
         message = await channel.send(
             embed=build_rsvp_embed(
                 name, event_time, roster.names, set_code=set_code, roster_interests=roster.interests,
-                starts_now=starts_now, new_drafters=roster.new_drafters,
+                starts_now=starts_now, new_drafters=roster.new_drafters, flex_standings=flex_standings,
             ),
             view=discord.utils.MISSING if starts_now else PodRsvpView(),
         )
@@ -937,6 +987,7 @@ async def post_scheduled_card(
     rosters[RSVP_MAYBE] = [display for _, display in preseed_maybe]
     preseed_names = [display for _, display in preseed_confirmed + preseed_yes + preseed_maybe]
     new_drafters = await asyncio.to_thread(new_drafters_in_roster_sync, preseed_names)
+    flex_standings = await _flex_standings_for_players(set_code, [uid for uid, _ in preseed_confirmed + preseed_yes])
     guild = channel.guild
     note = description or _practice_note(guild, name, set_code, event_time)
     name = await pod_launch.dedupe_pod_name(channel, name)
@@ -952,7 +1003,7 @@ async def post_scheduled_card(
                 team_draft=pairing_mode == "team", announcement=card_body,
                 championship_roster=championship_card_roster,
                 created_by=opener.display_name if opener is not None else None,
-                starts_now=starts_now, new_drafters=new_drafters,
+                starts_now=starts_now, new_drafters=new_drafters, flex_standings=flex_standings,
             ),
             view=discord.utils.MISSING if starts_now else PodRsvpView(),
             allowed_mentions=discord.AllowedMentions(roles=True),
@@ -992,8 +1043,9 @@ async def post_scheduled_card(
                     set_code, pairing_mode, seating_mode,
                     championship=is_championship(name), rsvp_hint=True,
                     channel_post_url=message.jump_url, guild=guild, event_time=event_time,
+                    flex_standings=flex_standings,
                 ),
-                view=ScheduledRegisteredView(),
+                view=ScheduledRegisteredView(flex=pod_format.is_flex(set_code)),
             )
             await asyncio.to_thread(pod_launch.set_thread_message_sync, signal_id, str(registered.id))
         if description:
@@ -1543,7 +1595,37 @@ async def _render_channel_card(
         embed, rosters, status_line, roster_interests, championship=championship,
         championship_roster=champ_roster, new_drafters=new_drafters,
     )
+    set_code = await asyncio.to_thread(load_event_set_code_sync, event_id)
+    if not pod_format.is_flex(set_code):
+        await _edit_card_embed(message, embed, before, "the channel card")
+        return
+    flex_standings = await _flex_standings_for_event(event_id, set_code)
+    embed.description = _with_flex_line(embed.description or "", _flex_line(set_code, flex_standings))
     await _edit_card_embed(message, embed, before, "the channel card")
+    await _refresh_flex_signup_post(bot, event_id, set_code)
+
+
+async def _refresh_flex_signup_post(bot: commands.Bot, event_id: str, set_code: str) -> None:
+    thread_id = await asyncio.to_thread(pod_launch.event_thread_id_sync, event_id)
+    thread = await fetch_channel(bot, thread_id) if thread_id else None
+    if thread is None:
+        return
+    pairing_mode = await asyncio.to_thread(load_event_pairing_mode_sync, event_id)
+    seating_mode = await asyncio.to_thread(load_event_seating_mode_sync, event_id)
+    await update_registered_embed(
+        thread, client_user=bot.user, set_code=set_code, pairing_mode=pairing_mode, seating_mode=seating_mode)
+
+
+async def _flex_standings_for_event(event_id: str, set_code: str | None) -> list[FlexStanding] | None:
+    if not pod_format.is_flex(set_code):
+        return None
+    return await asyncio.to_thread(flex_standings_for_event_sync, event_id)
+
+
+async def _flex_standings_for_players(set_code: str | None, discord_ids: list[str]) -> list[FlexStanding] | None:
+    if not pod_format.is_flex(set_code):
+        return None
+    return await asyncio.to_thread(flex_standings_for_players_sync, discord_ids)
 
 
 def _embed_snapshot(embed: discord.Embed) -> dict:
@@ -1743,6 +1825,7 @@ async def _edit_scheduled_card(bot: commands.Bot, event_id: str, name: str, even
         locked_roster = await asyncio.to_thread(_own_card_lobby_roster_sync, event_id)
     guild = getattr(channel, "guild", None)
     opener_id = await asyncio.to_thread(pod_launch.scheduled_card_opener_sync, event_id)
+    flex_standings = await _flex_standings_for_event(event_id, set_code)
     try:
         message = await channel.fetch_message(int(message_id))
         await message.edit(embed=build_rsvp_embed(
@@ -1752,7 +1835,8 @@ async def _edit_scheduled_card(bot: commands.Bot, event_id: str, name: str, even
             roster_interests=roster_interests, team_rosters=team_rosters,
             locked_roster=locked_roster, draft_complete=draft_complete,
             championship_roster=await resolve_championship_card_roster(event_id, rosters),
-            created_by=_opener_display_name(guild, opener_id), starts_now=starts_now))
+            created_by=_opener_display_name(guild, opener_id), starts_now=starts_now,
+            flex_standings=flex_standings))
     except discord.HTTPException:
         log.warning(f"could not edit scheduled card {message_id}", exc_info=True)
 
@@ -2083,7 +2167,8 @@ def _opener_display_name(guild: discord.Guild | None, user_id: str | None) -> st
 
 def parse_new_time(raw: str, current: datetime, now: datetime) -> datetime | None:
     """A future event time (ET) from a sesh-style phrase. Understood forms:
-    a pasted Discord timestamp token ('<t:1752624000:F>', in the viewer's own zone); an 'NhNm' offset
+    a pasted Discord timestamp token ('<t:1752624000:F>', in the viewer's own zone); 'now', one minute out;
+    'in 5 minutes' or 'in 2 hours 30 min' counted from now; an 'NhNm' offset
     from the pod's own start with a leading '+' or '-' ('+1h' later, '-30m' earlier); 'YYYY-MM-DD HH:MM';
     a day word ('today', 'tonight', 'tomorrow', or a weekday like 'fri') optionally with 'at'/'on'/'ET'
     filler, followed by a clock ('9 PM', '10pm', '8:30pm', '20:00'); or a bare clock. A bare clock or
@@ -2098,6 +2183,12 @@ def parse_new_time(raw: str, current: datetime, now: datetime) -> datetime | Non
     stamp = TIMESTAMP_RE.match(raw)
     if stamp:
         parsed = datetime.fromtimestamp(int(stamp.group(1)), tz=timezone.utc)
+        return parsed if parsed > now else None
+    if raw == "now":
+        return now + timedelta(minutes=1)
+    from_now = FROM_NOW_RE.match(raw)
+    if from_now and (from_now.group(1) or from_now.group(2)):
+        parsed = now + timedelta(hours=int(from_now.group(1) or 0), minutes=int(from_now.group(2) or 0))
         return parsed if parsed > now else None
     offset = OFFSET_RE.match(raw)
     if offset and (offset.group(2) or offset.group(3)):

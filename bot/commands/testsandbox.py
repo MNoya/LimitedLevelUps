@@ -31,6 +31,7 @@ from bot.models import PodDraftEvent, PodSignal, PodSignalMember
 from bot.services import pod_launch
 from bot.services.pod_confirm import attendance_for_event_sync, seating_plan, set_confirmations_sync
 from bot.services.pod_drafts import load_event_thread_id_sync
+from bot.services.pod_format_poll import add_button_emoji
 from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_NO, RSVP_YES
 from bot.services.pod_split_card import CONFIRM, LEAVE, answer_split_sync, render_split_embed, split_view
@@ -138,7 +139,7 @@ class SandboxButton(
     def __init__(self, action: str, event_id: str) -> None:
         lever = LEVERS[action]
         super().__init__(ui.Button(
-            label=lever.label, emoji=lever.emoji, style=lever.style, row=lever.row,
+            label=lever.label, emoji=_lever_emoji(lever.emoji), style=lever.style, row=lever.row,
             custom_id=f"{BUTTON_PREFIX}:{action}:{event_id}",
         ))
         self.action = action
@@ -166,6 +167,13 @@ def build_sandbox_panel(event_id: str) -> ui.View:
     for action in LEVERS:
         view.add_item(SandboxButton(action, event_id))
     return view
+
+
+ADD_LEVER_EMOJI = "plus"
+
+
+def _lever_emoji(emoji: str) -> "discord.Emoji | str":
+    return add_button_emoji() if emoji == ADD_LEVER_EMOJI else emoji
 
 
 @dataclass(frozen=True)
@@ -247,8 +255,8 @@ async def _restart(bot: commands.Bot, event_id: str) -> None:
 
 
 LEVERS: dict[str, Lever] = {
-    "player": Lever("Player", "\u2795", discord.ButtonStyle.success, 0, _add_yes),
-    "eight": Lever("Add 8p", "\u2795", discord.ButtonStyle.success, 0, _add_eight),
+    "player": Lever("Player", ADD_LEVER_EMOJI, discord.ButtonStyle.success, 0, _add_yes),
+    "eight": Lever("Add 8p", ADD_LEVER_EMOJI, discord.ButtonStyle.success, 0, _add_eight),
     "maybe": Lever("Maybe", "\U0001f937", discord.ButtonStyle.secondary, 0, _add_maybe),
     "decline": Lever("Decline One", "\u274c", discord.ButtonStyle.secondary, 0, _decline_one),
     "confirm": Lever("Confirm One", "\u2705", discord.ButtonStyle.success, 1, _confirm_one),
@@ -270,7 +278,7 @@ class SplitSandboxButton(
     def __init__(self, action: str, event_id: str, card_id: int, starter_id: int) -> None:
         lever = SPLIT_LEVERS[action]
         super().__init__(ui.Button(
-            label=lever.label, emoji=lever.emoji, style=lever.style, row=lever.row,
+            label=lever.label, emoji=_lever_emoji(lever.emoji), style=lever.style, row=lever.row,
             custom_id=f"{SPLIT_BUTTON_PREFIX}:{action}:{event_id}:{card_id}:{starter_id}",
         ))
         self.action = action
@@ -388,7 +396,7 @@ async def _split_panel_body(event_id: str) -> str:
 
 
 SPLIT_LEVERS: dict[str, Lever] = {
-    "arrive": Lever("Arrive", "\u2795", discord.ButtonStyle.success, 0, _arrive),
+    "arrive": Lever("Arrive", ADD_LEVER_EMOJI, discord.ButtonStyle.success, 0, _arrive),
     "confirm": Lever("Confirm One", "\u2705", discord.ButtonStyle.success, 0, _split_confirm_one),
     "decline": Lever("Leave One", "\u274c", discord.ButtonStyle.secondary, 0, _split_leave_one),
     "sitone": Lever("Sit at Table 1", "1\ufe0f\u20e3", discord.ButtonStyle.primary, 1, _sit_at_table_one),

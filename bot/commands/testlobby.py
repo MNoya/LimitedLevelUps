@@ -66,7 +66,7 @@ from bot.services.pod_pairing_select import DEFAULT_PAIRING_MODE, pairing_change
 from bot.services.pod_seating_select import seating_mode_label
 from bot.services.player_stats import rank_players_for_set
 from bot import emojis
-from bot.commands.messages import MSG_LOBBY_FULL_PROMPT, MSG_LOBBY_WAITING
+from bot.commands.messages import MSG_LOBBY_FULL_PROMPT, MSG_LOBBY_WAITING, MSG_SET_CODE_PLACEHOLDER
 from bot.tasks.pod_draft_reminder import build_lobby_open_body
 from bot.commands.pod_draft import build_seeding_image_message_from_names, post_manual_seating_table, post_table
 from bot.commands.pod_table import build_table_view
@@ -1050,7 +1050,7 @@ class _FormatPollPreviewView(discord.ui.View):
 
 class _AddFormatPreviewModal(discord.ui.Modal, title=pod_format_poll.ADD_MODAL_TITLE):
     code = discord.ui.TextInput(
-        label=pod_format_poll.ADD_MODAL_FIELD, placeholder=pod_format_poll.ADD_MODAL_PLACEHOLDER,
+        label=pod_format_poll.ADD_MODAL_FIELD, placeholder=MSG_SET_CODE_PLACEHOLDER,
         min_length=2, max_length=100,
     )
 
