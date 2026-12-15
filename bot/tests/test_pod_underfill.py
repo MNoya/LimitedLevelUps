@@ -39,7 +39,8 @@ def _channel(*role_names: str) -> _Channel:
 def test_nudge_ping_role_silent_when_check_hour_not_in_ping_set(monkeypatch):
     monkeypatch.setattr(settings, "pod_underfill_ping_hours", "1")
 
-    roles = _nudge_ping_roles(_channel("Late Pod"), WEDNESDAY_LATE, "MSH", 7, FLOOR, AIM, hours_before=3)
+    roles = _nudge_ping_roles(
+        _channel("Late Pod"), WEDNESDAY_LATE, "MSH Jun 24 Late Pod", "MSH", 7, FLOOR, AIM, hours_before=3)
 
     assert roles == []
 
@@ -57,7 +58,8 @@ def test_nudge_ping_role_pings_only_close_to_the_number_the_pod_is_chasing(monke
     monkeypatch.setattr(settings, "pod_underfill_ping_hours", "1")
     monkeypatch.setattr(settings, "pod_underfill_ping_close_gap", 2)
 
-    roles = _nudge_ping_roles(_channel("Late Pod"), WEDNESDAY_LATE, "MSH", count, FLOOR, AIM, hours_before=1)
+    roles = _nudge_ping_roles(
+        _channel("Late Pod"), WEDNESDAY_LATE, "MSH Jun 24 Late Pod", "MSH", count, FLOOR, AIM, hours_before=1)
 
     assert bool(roles) is pings
 
@@ -72,20 +74,20 @@ def test_nudge_ping_role_resolves_the_role_owning_the_pod_time(monkeypatch, even
 
     channel = _channel("Late Pod", "Pod Draft Queue")
 
-    roles = _nudge_ping_roles(channel, event_time, "MSH", 7, FLOOR, AIM, hours_before=1)
+    roles = _nudge_ping_roles(channel, event_time, "MSH Jun 24 Pod", "MSH", 7, FLOOR, AIM, hours_before=1)
 
     assert [role.name for role in roles] == [role_name]
 
 
-@pytest.mark.parametrize("set_code, role_names", [
-    ("TRK", ["ALC Practice"]),
-    ("DSK", ["Late Pod"]),
+@pytest.mark.parametrize("name, set_code, role_names", [
+    ("TRK Dec 8 Late ALC Practice", "TRK", ["ALC Practice"]),
+    ("DSK Dec 8 Late Pod", "DSK", ["Late Pod"]),
 ])
-def test_nudge_for_a_practice_pod_pings_only_the_practice_role(monkeypatch, set_code, role_names):
+def test_nudge_for_a_practice_pod_pings_only_the_practice_role(monkeypatch, name, set_code, role_names):
     monkeypatch.setattr(settings, "pod_underfill_ping_hours", "1")
     channel = _channel("Late Pod", "ALC Practice")
 
-    roles = _nudge_ping_roles(channel, PRACTICE_LATE, set_code, 7, FLOOR, AIM, hours_before=1)
+    roles = _nudge_ping_roles(channel, PRACTICE_LATE, name, set_code, 7, FLOOR, AIM, hours_before=1)
 
     assert [role.name for role in roles] == role_names
 

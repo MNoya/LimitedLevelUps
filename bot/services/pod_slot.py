@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from datetime import date, datetime
 
 from bot.services.pod_format import format_display
-from bot.services.pod_practice import practice_for_pod, weekly_practice_at
+from bot.services.pod_practice import PracticeRun, practice_for_pod, weekly_practice_at
 from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.pod_signals import BONUS_BUCKET, PollBucket, is_bonus_time, poll_buckets_for
 
@@ -28,6 +28,10 @@ def pod_event_date(event_time: datetime) -> date:
 
 def pod_display_name(set_code: str, event_time: datetime) -> str:
     return _dated_pod_name(set_code, event_time, pod_slot_label(event_time, set_code))
+
+
+def practice_pod_display_name(set_code: str, event_time: datetime, run: PracticeRun) -> str:
+    return _dated_pod_name(set_code, event_time, practice_slot_label(event_time, run))
 
 
 def regular_pod_display_name(set_code: str, event_time: datetime) -> str:
@@ -61,11 +65,17 @@ def pod_slot_label(event_time: datetime, set_code: str | None = None) -> str:
     weekly = weekly_practice_at(set_code, event_time)
     if weekly is not None:
         return weekly.run.label
-    bucket = slot_bucket_for(event_time)
     practice = practice_for_pod(set_code, event_time)
     if practice is None:
-        return bucket.name
-    return f"{bucket.short_name} {practice.run.label}"
+        return slot_bucket_for(event_time).name
+    return practice_slot_label(event_time, practice.run)
+
+
+def practice_slot_label(event_time: datetime, run: PracticeRun) -> str:
+    bucket = slot_bucket_for(event_time)
+    if bucket is BONUS_BUCKET:
+        return run.label
+    return f"{bucket.short_name} {run.label}"
 
 
 def slot_bucket_for(event_time: datetime) -> PollBucket:

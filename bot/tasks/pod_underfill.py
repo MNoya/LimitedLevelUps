@@ -51,7 +51,7 @@ from bot.database import SessionLocal
 from bot.discord_helpers import resolve_pod_chat_channel
 from bot.models import PodDraftEvent, PodSignal, PodSignalMember
 from bot.services.pod_drafts import is_championship
-from bot.services.pod_practice import practice_role_name
+from bot.services.pod_practice import practice_for_event
 from bot.services.pod_roles import find_role
 from bot.services.pod_draft_manager import set_underfill_fired_hook
 from bot.services.pod_schedule import (
@@ -194,7 +194,7 @@ async def fire_underfill(bot: commands.Bot, event_id: str, hours_before: int, re
     elif show:
         signal_id = await asyncio.to_thread(_scheduled_signal_id, event_id)
         await _post_with_last_call(
-            channel, body, signal_id, event_time, loaded.set_code, yes_count, floor, aim, hours_before,
+            channel, body, signal_id, event_time, name, loaded.set_code, yes_count, floor, aim, hours_before,
         )
     log.info(f"T-{hours_before}h underfill nudge for {event_id}: {yes_count}/{aim} Yes")
 
@@ -235,7 +235,7 @@ async def fire_slot_underfill(
         await _safe_edit(nudge, body)
     elif show:
         await _post_with_last_call(
-            channel, body, signal_id, slot.slot_time, slot.set_code, slot.count, floor, aim, hours_before,
+            channel, body, signal_id, slot.slot_time, slot.name, slot.set_code, slot.count, floor, aim, hours_before,
         )
     log.info(f"T-{hours_before}h slot underfill nudge for {signal_id}: {slot.count} signed up")
 
@@ -541,10 +541,10 @@ async def _find_rally(
 
 async def _post_with_last_call(
     channel: discord.abc.Messageable, body: str, signal_id: str | None, event_time: datetime,
-    set_code: str | None, yes_count: int, floor: int, aim: int, hours_before: int,
+    name: str, set_code: str | None, yes_count: int, floor: int, aim: int, hours_before: int,
 ) -> None:
     """Posts a fresh nudge, showing the last-call roles when due and pinging each once per slot"""
-    roles = _nudge_ping_roles(channel, event_time, set_code, yes_count, floor, aim, hours_before)
+    roles = _nudge_ping_roles(channel, event_time, name, set_code, yes_count, floor, aim, hours_before)
     if not roles:
         await _safe_post(channel, body)
         return
@@ -569,8 +569,8 @@ def claim_slot_ping(role_id: int, event_time: datetime) -> bool:
 
 
 def _nudge_ping_roles(
-    channel: discord.abc.Messageable, event_time: datetime, set_code: str | None, yes_count: int, floor: int,
-    aim: int, hours_before: int,
+    channel: discord.abc.Messageable, event_time: datetime, name: str, set_code: str | None, yes_count: int,
+    floor: int, aim: int, hours_before: int,
 ) -> list[discord.Role]:
     """The practice or slot role a fresh nudge pings when the pod is close to its floor or aim"""
     if hours_before not in settings.pod_underfill_ping_hours_set:
@@ -580,7 +580,8 @@ def _nudge_ping_roles(
     if needed <= 0 or needed > settings.pod_underfill_ping_close_gap:
         return []
     guild = getattr(channel, "guild", None)
-    role_name = practice_role_name(set_code, event_time) or pod_ping_role_name(event_time)
+    practice = practice_for_event(name, set_code, event_time)
+    role_name = practice.run.role_name if practice is not None else pod_ping_role_name(event_time)
     role = find_role(guild, role_name)
     return [role] if role is not None else []
 

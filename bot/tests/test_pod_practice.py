@@ -2,8 +2,9 @@ from datetime import date, datetime
 
 import pytest
 
-from bot.services.pod_practice import practice_for_pod, practice_on
+from bot.services.pod_practice import practice_for_event, practice_for_pod, practice_on, practice_run_offered
 from bot.services.pod_schedule import SCHEDULE_TZ
+from bot.services.pod_slot import practice_pod_display_name, regular_pod_display_name
 
 
 @pytest.mark.parametrize("day, expected", [
@@ -35,3 +36,16 @@ def test_only_a_slot_time_pod_on_the_practice_format_is_practice(set_code, hour,
     practice = practice_for_pod(set_code, event_time)
 
     assert (practice is not None) is is_practice
+
+
+@pytest.mark.parametrize("set_code", ["FRA", "TRK"])
+@pytest.mark.parametrize("hour", [14, 18])
+def test_a_pod_made_by_hand_is_practice_only_when_named_for_it(set_code, hour):
+    event_time = datetime(2026, 12, 15, hour, 0, tzinfo=SCHEDULE_TZ)
+    run = practice_run_offered(set_code, event_time)
+
+    practice_name = practice_pod_display_name(set_code, event_time, run)
+    regular_name = regular_pod_display_name(set_code, event_time)
+
+    assert practice_for_event(practice_name, set_code, event_time).run is run
+    assert practice_for_event(regular_name, set_code, event_time) is None

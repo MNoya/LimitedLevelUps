@@ -44,7 +44,7 @@ from bot.services.pod_confirm import (
     attendance_for_event_sync,
     ready_to_open_early,
 )
-from bot.services.pod_practice import practice_for_event, weekly_practice_at
+from bot.services.pod_practice import practice_for_event
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
     pod_base_name,
@@ -1528,9 +1528,7 @@ def _bonus_slots(session: Session, signals: list[PodSignal], board_date: date) -
 
 def _off_grid_time_key(session: Session, event_id: str, slot_time: datetime) -> str:
     event = session.get(PodDraftEvent, event_id)
-    if event is None or weekly_practice_at(event.set_code, slot_time) is None:
-        return pod_signals.SLOT_BONUS
-    if practice_for_event(event.name, event.set_code, slot_time) is None:
+    if event is None or practice_for_event(event.name, event.set_code, slot_time) is None:
         return pod_signals.SLOT_BONUS
     return pod_signals.ALC_BUCKET.key
 

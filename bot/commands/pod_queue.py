@@ -36,9 +36,10 @@ from bot.services.pod_format_select import (
     WRITE_IN_VALUE, format_options,
 )
 from bot.services.ping_roles import announce_pod_grant
+from bot.services.pod_practice import PracticeRun, practice_for_pod, practice_run_offered
 from bot.services.pod_roles import find_role, grant_pod_drafters
 from bot.services.pod_schedule import CHAT_ANNOUNCE_MARKER, POD_QUEUE_ROLE_NAME
-from bot.services.pod_slot import pod_display_name, queue_display_name
+from bot.services.pod_slot import pod_display_name, practice_pod_display_name, queue_display_name
 from bot.services.pod_settings_view import (
     TIMER_MAX, TIMER_MIN, PodDescriptionModal, description_label, pick_timer_label,
 )
@@ -252,9 +253,13 @@ def role_mention_for(guild: discord.Guild | None, role_name: str | None) -> str 
     return role.mention if role else None
 
 
-def creation_ping_role(scheduled_time: datetime | None, ping_on_creation: bool) -> str | None:
+def creation_ping_role(
+    scheduled_time: datetime | None, ping_on_creation: bool, practice: PracticeRun | None = None,
+) -> str | None:
     if not ping_on_creation:
         return None
+    if practice is not None:
+        return practice.role_name
     if scheduled_time is None:
         return POD_QUEUE_ROLE_NAME
     return pod_ping_role_name(scheduled_time)
@@ -331,7 +336,7 @@ async def _launch_pod(bot: commands.Bot, state) -> None:
     presets = await asyncio.to_thread(pod_launch.queue_presets_sync, state.signal_id)
     set_code = presets.set_code or active_set_code()
     now = datetime.now(timezone.utc)
-    name = await asyncio.to_thread(pod_launch.ondemand_event_name_sync, set_code, now)
+    name = _launched_pod_name(set_code, now, _queue_practice_run(set_code, state.notify_role))
     event_id = await pod_launch.launch_from_signal(
         bot, state.signal_id, set_code=set_code, event_time=now, name=name, open_now=True,
     )
@@ -344,6 +349,20 @@ async def _launch_pod(bot: commands.Bot, state) -> None:
         bot, state.signal_id, event_id, set_code, state.notify_role, state.description,
     )
     await _close_discussion_thread(bot, state.signal_id, event_id)
+
+
+def _launched_pod_name(set_code: str, event_time: datetime, practice: PracticeRun | None) -> str:
+    if practice is not None:
+        return practice_pod_display_name(set_code, event_time, practice)
+    return pod_launch.ondemand_event_name_sync(set_code, event_time)
+
+
+def _queue_practice_run(set_code: str, notify_role: str | None) -> PracticeRun | None:
+    """A practice queue is the one addressed to the practice role, which its signal keeps until it fires"""
+    run = practice_run_offered(set_code, datetime.now(timezone.utc))
+    if run is None or run.role_name != notify_role:
+        return None
+    return run
 
 
 async def _close_discussion_thread(bot: commands.Bot, signal_id: str, event_id: str) -> None:
@@ -402,7 +421,9 @@ async def _maybe_nudge(interaction: discord.Interaction, state) -> None:
     )
     if not claimed:
         return
-    mention = queue_role_mention(interaction.guild)
+    practice = _queue_practice_run(state.set_code or active_set_code(), state.notify_role)
+    role_name = practice.role_name if practice is not None else POD_QUEUE_ROLE_NAME
+    mention = role_mention_for(interaction.guild, role_name)
     if mention is None:
         return
     try:
@@ -427,18 +448,24 @@ class DraftLauncherView(discord.ui.View):
 
     def __init__(self, *, set_code: str | None = None,
                  pick_timer: int | None = None, scheduled_time: datetime | None = None,
-                 ping_on_creation: bool = False, description: str | None = None) -> None:
+                 ping_on_creation: bool = False, description: str | None = None,
+                 practice: bool = False) -> None:
         super().__init__(timeout=300)
         self.set_code = set_code
         self.pick_timer = pick_timer
         self.scheduled_time = scheduled_time
         self.ping_on_creation = ping_on_creation
         self.description = description
+        self.practice = practice
         self.add_item(_LauncherSetSelect(set_code, row=0))
         self.add_item(_LauncherWhenSelect(scheduled_time, row=1))
         self.add_item(_LauncherCreationPingButton(ping_on_creation, row=4))
         self.add_item(_LauncherTimerButton(pick_timer, row=4))
         self.add_item(_LauncherDescriptionButton(description, row=4))
+        offered = self.offered_practice()
+        if offered is not None:
+            enabled = self.chosen_practice() is not None
+            self.add_item(_LauncherPracticeButton(offered.label, enabled, locked=self._slot_runs_practice(), row=4))
         self.add_item(_LauncherStartButton(scheduled=scheduled_time is not None, row=4))
 
     def set_format(self, code: str) -> None:
@@ -446,10 +473,24 @@ class DraftLauncherView(discord.ui.View):
         self.set_code = code
         self.pick_timer = default_pick_timer_for(code)
 
+    def offered_practice(self) -> PracticeRun | None:
+        when = self.scheduled_time or datetime.now(timezone.utc)
+        return practice_run_offered(self.set_code, when)
+
+    def chosen_practice(self) -> PracticeRun | None:
+        if self.practice or self._slot_runs_practice():
+            return self.offered_practice()
+        return None
+
+    def _slot_runs_practice(self) -> bool:
+        if self.scheduled_time is None:
+            return False
+        return practice_for_pod(self.set_code or active_set_code(), self.scheduled_time) is not None
+
     async def rerender(self, interaction: discord.Interaction) -> None:
         await interaction.response.edit_message(view=DraftLauncherView(
             set_code=self.set_code, pick_timer=self.pick_timer, scheduled_time=self.scheduled_time,
-            ping_on_creation=self.ping_on_creation, description=self.description,
+            ping_on_creation=self.ping_on_creation, description=self.description, practice=self.practice,
         ))
 
 
@@ -621,6 +662,17 @@ class _LauncherDescriptionButton(discord.ui.Button):
         await launcher.rerender(interaction)
 
 
+class _LauncherPracticeButton(discord.ui.Button):
+    def __init__(self, label: str, enabled: bool, locked: bool, row: int | None = None) -> None:
+        state = "On" if enabled else "Off"
+        super().__init__(
+            label=f"{label}: {state}", emoji="🏆", style=discord.ButtonStyle.grey, disabled=locked, row=row)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        self.view.practice = not self.view.practice
+        await self.view.rerender(interaction)
+
+
 class _LauncherStartButton(discord.ui.Button):
     def __init__(self, scheduled: bool = False, row: int | None = None) -> None:
         label = "Confirm Draft" if scheduled else "Open Queue"
@@ -634,34 +686,35 @@ class _LauncherStartButton(discord.ui.Button):
         one."""
         view: DraftLauncherView = self.view
         scheduled = view.scheduled_time is not None
+        practice = view.chosen_practice()
         await interaction.response.edit_message(
             content=LAUNCHER_SCHEDULING if scheduled else LAUNCHER_OPENING, view=None)
         if scheduled:
             await _schedule_pod(
                 interaction, view.set_code, view.pick_timer,
-                view.scheduled_time, view.ping_on_creation, view.description,
+                view.scheduled_time, view.ping_on_creation, view.description, practice,
             )
             return
         await _open_queue(
             interaction, view.set_code, view.pick_timer,
-            view.ping_on_creation, view.description,
+            view.ping_on_creation, view.description, practice,
         )
 
 
 async def _open_queue(
     interaction: discord.Interaction, set_code: str | None,
-    pick_timer: int | None, ping_on_creation: bool, description: str | None,
+    pick_timer: int | None, ping_on_creation: bool, description: str | None, practice: PracticeRun | None,
 ) -> None:
     """Post the public queue card from the launcher and wire its signal, carrying the chosen set and
     presets. Dismisses the ephemeral launcher and runs the opener's own join through the normal path."""
-    role = creation_ping_role(None, ping_on_creation)
+    role = practice.role_name if practice is not None else creation_ping_role(None, ping_on_creation)
     mention = role_mention_for(interaction.guild, role)
     message = await interaction.channel.send(
         view=PodQueueView(
             names=[interaction.user.display_name], role_mention=mention, set_code=set_code,
             opened_at=datetime.now(timezone.utc), opened_by=str(interaction.user.id), description=description,
         ),
-        allowed_mentions=discord.AllowedMentions(roles=True, users=False),
+        allowed_mentions=discord.AllowedMentions(roles=ping_on_creation, users=False),
     )
     signal_id = await asyncio.to_thread(
         pod_launch.create_queue_signal_sync,
@@ -769,16 +822,17 @@ async def _remove_from_discussion_thread(
 async def _schedule_pod(
     interaction: discord.Interaction, set_code: str | None,
     pick_timer: int | None, when: datetime, ping_on_creation: bool, description: str | None,
+    practice: PracticeRun | None,
 ) -> None:
     """Post a scheduled RSVP card for a future pod with the launcher's presets and the opener as the first Yes"""
     channel = interaction.client.get_channel(settings.pod_draft_channel_id)
     if not isinstance(channel, discord.TextChannel):
         await interaction.edit_original_response(content=LAUNCHER_SCHEDULE_NO_CHANNEL, view=None)
         return
-    role = creation_ping_role(when, ping_on_creation)
+    role = creation_ping_role(when, ping_on_creation, practice)
     raw_set = set_code or active_set_code()
     resolved_set = raw_set if is_write_in_cube(raw_set) else raw_set.upper()
-    name = await asyncio.to_thread(pod_launch.ondemand_event_name_sync, resolved_set, when)
+    name = _launched_pod_name(resolved_set, when, practice)
     opener = [(str(interaction.user.id), interaction.user.display_name)]
     event_id = await post_scheduled_card(
         interaction.client, channel, set_code=resolved_set, event_time=when, name=name,

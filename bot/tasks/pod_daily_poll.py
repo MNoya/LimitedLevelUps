@@ -116,7 +116,7 @@ from bot.services.pod_launcher_copy import (
     SAVE_BUTTON_LABEL,
 )
 from bot.services.pod_reminder_copy import SLOT_FIRE_PING
-from bot.services.pod_practice import practice_for_pod, practice_on, practice_role_name
+from bot.services.pod_practice import practice_for_event, practice_for_pod, practice_on, practice_role_name
 from bot.services.pod_roles import find_role, role_mention
 from bot.services.pod_signals import (
     OFF_GRID_SLOTS,
@@ -142,7 +142,7 @@ from bot.services.pod_signals import (
     time_key_of,
 )
 from bot.services.pod_drafts import TABLE_SUFFIX_RE
-from bot.services.pod_slot import pod_display_name, pod_slot_label
+from bot.services.pod_slot import pod_display_name, pod_slot_label, practice_slot_label
 from bot.tasks.practice_pods import post_due_practice_pods
 from bot.services.pod_staging import pod_index, pod_is_numbered
 from bot.services.pod_tournament import (
@@ -1141,6 +1141,10 @@ def _slot_table_index(slot: pod_launch.LauncherSlot) -> int:
 
 def _slot_label(slot: pod_launch.LauncherSlot) -> str:
     """A practice pod reads as the practice it is before it fires, `Early ALC Practice`, the name it fires into"""
+    if slot.slot_time is not None and slot.thread_name is not None:
+        practice = practice_for_event(slot.thread_name, slot.set_code, slot.slot_time)
+        if practice is not None:
+            return practice_slot_label(slot.slot_time, practice.run)
     if slot.slot_time is not None and practice_for_pod(slot.set_code, slot.slot_time) is not None:
         return pod_slot_label(slot.slot_time, slot.set_code)
     return _named_pod_label(slot.bucket_key, slot.set_code)

@@ -37,8 +37,11 @@ class PracticeRun:
     thread_id: int | None = None
     weekly_pods: tuple[WeeklyPod, ...] = ()
 
+    def covers(self, day: date) -> bool:
+        return self.first_day <= day <= self.last_day
+
     def format_on(self, day: date) -> str | None:
-        if day < self.first_day or day > self.last_day:
+        if not self.covers(day):
             return None
         offset = (day - self.first_day).days
         if offset % self.every_days:
@@ -46,7 +49,7 @@ class PracticeRun:
         return self.formats[offset // self.every_days % len(self.formats)]
 
     def weekly_pods_on(self, day: date) -> list[tuple[WeeklyPod, datetime]]:
-        if day < self.first_day or day > self.last_day:
+        if not self.covers(day):
             return []
         due = []
         for pod in self.weekly_pods:
@@ -120,6 +123,15 @@ def practice_run_for_thread(thread_id: int, day: date) -> PracticeRun | None:
     return None
 
 
+def practice_run_offered(set_code: str | None, event_time: datetime) -> PracticeRun | None:
+    """The run a player can make a pod for by hand, at any hour while it lasts and only on its own formats"""
+    format_code = resolve_format_code(set_code)
+    for run in PRACTICE_RUNS:
+        if run.covers(event_time.astimezone(SCHEDULE_TZ).date()) and format_code in run.formats:
+            return run
+    return None
+
+
 def practice_for_pod(set_code: str | None, event_time: datetime) -> PracticeDay | None:
     weekly = weekly_practice_at(set_code, event_time)
     if weekly is not None:
@@ -134,10 +146,12 @@ def practice_for_pod(set_code: str | None, event_time: datetime) -> PracticeDay 
 
 def practice_for_event(name: str, set_code: str | None, event_time: datetime) -> PracticeDay | None:
     """The practice a created pod runs, which only a pod named for it does: its overflow tables are normal pods"""
-    practice = practice_for_pod(set_code, event_time)
-    if practice is None or practice.run.label not in name:
+    if not set_code:
         return None
-    return practice
+    run = practice_run_offered(set_code, event_time)
+    if run is None or run.label not in name:
+        return None
+    return PracticeDay(run, resolve_format_code(set_code))
 
 
 def qualified_ids_for_event(name: str, set_code: str | None, event_time: datetime) -> frozenset[str]:
