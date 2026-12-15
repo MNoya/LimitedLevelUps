@@ -80,6 +80,23 @@ async def resolve_target(guild_id: str, set_codes: Sequence[str] = ()) -> RallyT
     return await _resolve_target(guild_id, None)
 
 
+def thread_pod_target_sync(guild_id: str, thread_id: int) -> RallyTarget | None:
+    """The gathering pod whose thread this is, so a bare `!pod` inside it rallies that pod, not the general pick"""
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as session:
+        row = session.execute(
+            select(PodDraftEvent.id, PodDraftEvent.name, PodDraftEvent.event_time, PodDraftEvent.set_code)
+            .where(
+                PodDraftEvent.discord_thread_id == str(thread_id),
+                PodDraftEvent.socket_status.in_(PENDING_STATUSES),
+                PodDraftEvent.event_time > now - LATE_GRACE,
+            )
+        ).first()
+    if row is None:
+        return None
+    return _gathering_pod_target(guild_id, *row)
+
+
 def set_keywords(text: str) -> list[str]:
     """Every set or cube named anywhere in `!pod any BRO enjoyers tonight?`, in the order written. The whole
     message is read because the format is as likely to land mid-sentence as first, and a word that only
@@ -284,19 +301,27 @@ def _pending_pod_targets_sync(guild_id: str, now: datetime) -> list[RallyTarget]
         ).all()
     targets = []
     for event_id, name, event_time, set_code in rows:
-        card = pod_launch.pod_card_ref_sync(event_id)
-        if card is None:
-            continue
-        channel_id, message_id, _ = card
-        targets.append(RallyTarget(
-            KIND_GATHERING, name, message_url(guild_id, channel_id, message_id),
-            yes=len(pod_launch.roster_for_event_sync(event_id)),
-            maybe=len(pod_launch.maybe_roster_for_event_sync(event_id)),
-            event_time=event_time,
-            event_id=event_id,
-            set_code=(set_code or "").upper(),
-        ))
+        target = _gathering_pod_target(guild_id, event_id, name, event_time, set_code)
+        if target is not None:
+            targets.append(target)
     return targets
+
+
+def _gathering_pod_target(
+    guild_id: str, event_id: str, name: str, event_time: datetime, set_code: str | None,
+) -> RallyTarget | None:
+    card = pod_launch.pod_card_ref_sync(event_id)
+    if card is None:
+        return None
+    channel_id, message_id, _ = card
+    return RallyTarget(
+        KIND_GATHERING, name, message_url(guild_id, channel_id, message_id),
+        yes=len(pod_launch.roster_for_event_sync(event_id)),
+        maybe=len(pod_launch.maybe_roster_for_event_sync(event_id)),
+        event_time=event_time,
+        event_id=event_id,
+        set_code=(set_code or "").upper(),
+    )
 
 
 def _signal_target(guild_id: str, signal: pod_launch.JoinableSignal) -> RallyTarget:

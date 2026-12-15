@@ -60,6 +60,7 @@ from bot.services.lobby_embed import (
     announce_table_free,
     SettingsButton,
     hold_leave_button,
+    set_flex_vote_hook,
 )
 from sqlalchemy import select
 
@@ -149,6 +150,7 @@ from bot.tasks.pod_draft_reminder import (
     refresh_or_repost_roster_reminder,
     refresh_roster_reminder_for_event,
 )
+from bot.tasks.pod_flex_card import sync_flex_card
 from bot.tasks.pod_underfill import refresh_underfill_nudge_for_event
 
 
@@ -1058,6 +1060,8 @@ async def post_scheduled_card(
     if not starts_now:
         await add_members_to_thread(thread, preseed_confirmed + preseed_yes + preseed_maybe)
     pod_launch.arm_scheduled_pod_jobs(bot, event_id, event_time, created_at)
+    if pod_format.is_flex(set_code) and not starts_now:
+        await sync_flex_card(bot, event_id)
     log.info(f"posted scheduled pod card for {name} as message {message.id} (event {event_id})")
     await _refresh_launcher(bot, event_time)
     return event_id
@@ -1274,6 +1278,15 @@ async def settle_roster_change(
         ),
         f"the roster change on pod {event_id}",
     )
+
+
+def _settle_flex_vote(bot: commands.Bot, event_id: str) -> None:
+    """A vote moves the race on every card that shows it, queued like a signup since a vote is as crowded"""
+    _roster_renders.request(event_id, lambda: refresh_or_repost_roster_reminder(event_id))
+    _card_renders.request(event_id, lambda: _render_channel_card_fresh(bot, event_id))
+
+
+set_flex_vote_hook(_settle_flex_vote)
 
 
 async def _settle_beyond_the_thread(

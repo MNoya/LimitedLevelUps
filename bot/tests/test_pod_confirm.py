@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import discord
 import pytest
 
+from bot.discord_helpers import BuriedCardCounter
 from bot.models import PodDraftEvent, PodSignal, PodSignalMember
 from bot.services import pod_active, pod_confirm, pod_launch, pod_signals
 from bot.services.pod_confirm import (
@@ -227,18 +228,21 @@ def test_the_roster_card_closes_its_seats_at_the_start_time(minutes_out, closed)
 
 @pytest.mark.parametrize("messages, buried", [(0, False), (9, False), (10, True), (25, True)])
 def test_card_counts_as_buried_only_after_enough_was_said(messages, buried):
-    reminder._messages_since_card[4242] = 0
-    for _ in range(messages):
-        reminder.note_thread_message(4242)
+    counter = BuriedCardCounter()
+    counter.posted(4242)
 
-    assert reminder.card_is_buried(4242) is buried
+    for _ in range(messages):
+        counter.note(4242)
+
+    assert counter.is_buried(4242) is buried
 
 
 def test_an_unseen_thread_is_never_treated_as_buried():
-    reminder._messages_since_card.pop(777, None)
-    reminder.note_thread_message(777)
+    counter = BuriedCardCounter()
 
-    assert reminder.card_is_buried(777) is False
+    counter.note(777)
+
+    assert counter.is_buried(777) is False
 
 
 def test_a_long_column_stays_inside_the_discord_field_limit():

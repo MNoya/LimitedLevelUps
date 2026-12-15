@@ -17,7 +17,7 @@ from discord.ext import commands
 from sqlalchemy import select
 
 from bot.database import SessionLocal
-from bot.discord_helpers import BLANK_LINE, EM_SPACE, NBSP
+from bot.discord_helpers import BLANK_LINE, EM_SPACE, NBSP, BuriedCardCounter
 from bot.models import Player, PodDraftEvent, PodSignal, PodSignalMember
 from bot.services.championship_roster_card import (
     ChampionshipRoster,
@@ -61,30 +61,29 @@ from bot.services.pod_confirm import (
     plan_tables,
     seat_priority_first,
 )
-from bot.services import pod_active, pod_event_settings
+from bot.services import pod_active, pod_event_settings, pod_format
+from bot.services.pod_flex import FlexRace, flex_race_for_event_sync, standings_block
 from bot.services.pod_drafts import new_drafter_column
 from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
 from bot.services.pod_roster_fields import add_roster_fields, add_table_plan_fields
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_NO, RSVP_YES
+from bot.tasks.pod_flex_card import flex_card_counter, leading_codes, sync_flex_card
 
 
 REMINDER_LEAD_MIN = 10
 ROSTER_REMINDER_LEAD_MIN = 60
 ROSTER_SEARCH_LIMIT = 50
 ROSTER_CATCHUP_DELAY_S = 30
-BURIED_AFTER_MESSAGES = 10
 ROSTER_CARD_MIN_SIGNUPS = 4
 WIDE_GAP = EM_SPACE * 4
 
-_messages_since_card: dict[int, int] = {}
-
-
+roster_card_counter = BuriedCardCounter()
 
 log = logging.getLogger(__name__)
 
 _bot: commands.Bot | None = None
 
-ReminderViewBuilder = Callable[[str, bool, bool, bool], "discord.ui.View"]
+ReminderViewBuilder = Callable[[str, bool, bool, bool, "tuple[str, ...] | None"], "discord.ui.View"]
 _reminder_view_builder: ReminderViewBuilder | None = None
 
 
@@ -154,20 +153,9 @@ async def fire_roster_reminder(event_id: str) -> None:
 
 
 def note_thread_message(thread_id: int) -> None:
-    """Count a message posted in a pod thread, so `!confirm` knows whether the roster card has been
-    buried without asking Discord. Counting what arrives is free; reading history back on every call is
-    not, and the answer is only ever used to decide between an edit and a repost."""
-    if thread_id in _messages_since_card:
-        _messages_since_card[thread_id] += 1
-
-
-def card_is_buried(thread_id: int) -> bool:
-    """Whether enough has been said since the card went up to be worth moving it.
-
-    An unknown thread counts as not buried. That is the state after a restart, and the safe reading: an
-    unnecessary repost churns a thread people are reading, while a missed one costs an edit in place that
-    still shows the right roster."""
-    return _messages_since_card.get(thread_id, 0) >= BURIED_AFTER_MESSAGES
+    """Count a message posted in a pod thread against both cards that stay at its bottom"""
+    roster_card_counter.note(thread_id)
+    flex_card_counter.note(thread_id)
 
 
 def gathering_is_over(event_id: str, event_time: datetime) -> bool:
@@ -176,15 +164,21 @@ def gathering_is_over(event_id: str, event_time: datetime) -> bool:
 
 
 async def refresh_or_repost_roster_reminder(event_id: str) -> None:
-    """Put the roster card in front of the pod again, moving it only when it needs moving. A burst of
-    confirmations one after another edits one card in place; a card that chat has pushed away gets
-    reposted at the bottom.
+    """Put the roster card in front of the pod again, moving it only when it needs moving, then bring a FLEX
+    pod's vote card along. A burst of confirmations one after another edits one card in place; a card that
+    chat has pushed away gets reposted at the bottom.
 
     An edit that found nothing to edit falls through to posting. A pod whose card the bot cannot locate
     has, as far as anyone reading the thread is concerned, no card at all: that is every pod whose card
     predates a restart, since the id is what survives one and the buried count is not."""
+    await _refresh_or_repost_confirm_card(event_id)
+    if _bot is not None:
+        await sync_flex_card(_bot, event_id)
+
+
+async def _refresh_or_repost_confirm_card(event_id: str) -> None:
     thread_id = await asyncio.to_thread(load_event_thread_id_for_roster_sync, event_id)
-    if thread_id is not None and not card_is_buried(thread_id):
+    if thread_id is not None and not roster_card_counter.is_buried(thread_id):
         if await refresh_roster_reminder_for_event(event_id):
             return
     await repost_roster_reminder(event_id)
@@ -222,19 +216,21 @@ async def repost_roster_reminder(event_id: str) -> "discord.Message | None":
     if championship_roster is None and roster.attendance().signed_up < ROSTER_CARD_MIN_SIGNUPS:
         log.info(f"repost_roster_reminder: event {event_id} has too few signups; skipping")
         return None
-    embed = reminder_embed(event_name, event_time, roster, championship_roster, set_code)
-    view = _build_reminder_view(event_id, event_time, opens_by_hand)
+    flex_race = await _flex_race(event_id, set_code)
+    embed = reminder_embed(event_name, event_time, roster, championship_roster, set_code, flex_race)
+    view = _build_reminder_view(event_id, event_time, opens_by_hand, flex_race)
     existing = await _find_roster_reminder(thread, event_id) or await _scan_for_roster_reminder(thread)
     try:
         posted = await thread.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
     except discord.HTTPException:
         log.warning(f"repost_roster_reminder: could not post in thread {thread_id}", exc_info=True)
         return None
-    _messages_since_card[thread.id] = 0
+    roster_card_counter.posted(thread.id)
     await asyncio.to_thread(_remember_confirm_card_sync, event_id, str(posted.id))
     if existing is not None:
         with contextlib.suppress(discord.HTTPException):
             await existing.delete()
+    await sync_flex_card(_bot, event_id)
     return posted
 
 
@@ -256,7 +252,7 @@ async def refresh_roster_reminder_for_event(event_id: str) -> bool:
 
 def reminder_embed(
     event_name: str, event_time: datetime, roster: SignalRosters,
-    championship_roster: ChampionshipRoster | None, set_code: str = "",
+    championship_roster: ChampionshipRoster | None, set_code: str = "", flex_race: FlexRace | None = None,
 ) -> discord.Embed:
     """The roster as the tables it makes, at every size.
 
@@ -269,11 +265,14 @@ def reminder_embed(
     practice = practice_for_event(event_name, set_code, event_time) is not None
     attendance = roster.attendance(practice=practice)
     plan, seat_pending = card_tables(attendance)
-    return build_table_plan_embed(event_name, event_time, attendance, plan, seat_pending, set_code)
+    embed = build_table_plan_embed(event_name, event_time, attendance, plan, seat_pending, set_code)
+    if flex_race is not None:
+        embed.add_field(name=NBSP, value=standings_block(flex_race.shown), inline=False)
+    return embed
 
 
 def _build_reminder_view(
-    event_id: str, event_time: datetime, opens_by_hand: bool = False,
+    event_id: str, event_time: datetime, opens_by_hand: bool = False, flex_race: FlexRace | None = None,
 ) -> "discord.ui.View | None":
     """The reminder's buttons. The seat button is Confirm on every pod, busy or not: the ask is what turns
     a signup from days ago into a seat somebody has answered for, and a pod of six needs that answer as much
@@ -284,9 +283,16 @@ def _build_reminder_view(
     left as whatever render last touched it, and the press itself is refused."""
     if _reminder_view_builder is None:
         return None
+    flex_codes = leading_codes(flex_race) if flex_race is not None else None
     return _reminder_view_builder(
-        event_id, True, gathering_is_over(event_id, event_time), opens_by_hand,
+        event_id, True, gathering_is_over(event_id, event_time), opens_by_hand, flex_codes,
     )
+
+
+async def _flex_race(event_id: str, set_code: str | None) -> FlexRace | None:
+    if not pod_format.is_flex(set_code):
+        return None
+    return await asyncio.to_thread(flex_race_for_event_sync, event_id)
 
 
 async def _edit_roster_reminder(
@@ -300,8 +306,9 @@ async def _edit_roster_reminder(
     if reminder is None:
         return False
     championship_roster = await asyncio.to_thread(championship_roster_for_event_sync, event_id, roster.names)
-    embed = reminder_embed(event_name, event_time, roster, championship_roster, set_code)
-    view = _build_reminder_view(event_id, event_time, opens_by_hand)
+    flex_race = await _flex_race(event_id, set_code)
+    embed = reminder_embed(event_name, event_time, roster, championship_roster, set_code, flex_race)
+    view = _build_reminder_view(event_id, event_time, opens_by_hand, flex_race)
     try:
         await reminder.edit(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
     except discord.HTTPException:

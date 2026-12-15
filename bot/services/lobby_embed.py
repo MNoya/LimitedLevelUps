@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import discord
@@ -94,10 +95,8 @@ class LobbyReadyButtonView(discord.ui.View):
                 emoji="👀",
             ))
         if flex_event_id:
-            self.add_item(rank_sets_button(row=2))
-            for code in flex_codes:
-                self.add_item(FlexVoteButton(flex_event_id, code, row=2))
-            self.add_item(FlexOtherSetButton(flex_event_id, row=2))
+            for item in flex_vote_items(flex_event_id, flex_codes, row=2):
+                self.add_item(item)
 
     @discord.ui.button(
         label=START_READY_CHECK_LABEL, style=discord.ButtonStyle.success,
@@ -107,6 +106,14 @@ class LobbyReadyButtonView(discord.ui.View):
         self, interaction: discord.Interaction, button: discord.ui.Button,
     ) -> None:
         await start_ready_check_from_button(interaction)
+
+
+def flex_vote_items(event_id: str, codes: tuple[str, ...], row: int = 1) -> list[discord.ui.Item]:
+    """The FLEX vote row every pod surface shares: Rank Sets, the leading sets, then Other Set"""
+    items: list[discord.ui.Item] = [rank_sets_button(row=row)]
+    items.extend(FlexVoteButton(event_id, code, row=row) for code in codes)
+    items.append(FlexOtherSetButton(event_id, row=row))
+    return items
 
 
 class FlexVoteButton(
@@ -174,6 +181,17 @@ async def cast_flex_vote(interaction: discord.Interaction, event_id: str, code: 
     manager = ACTIVE_POD_MANAGERS.get(event_id)
     if manager is not None:
         run_detached(manager.refresh_lobby_now())
+    if _flex_vote_hook is not None:
+        _flex_vote_hook(interaction.client, event_id)
+
+
+_flex_vote_hook: Callable[[discord.Client, str], None] | None = None
+
+
+def set_flex_vote_hook(callback: Callable[[discord.Client, str], None]) -> None:
+    """The pod cards a vote repaints beyond the lobby, registered by the RSVP module this one cannot import"""
+    global _flex_vote_hook
+    _flex_vote_hook = callback
 
 
 async def start_ready_check_from_button(interaction: discord.Interaction) -> None:

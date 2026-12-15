@@ -1,10 +1,11 @@
 """`!pod` — put the pod in front of whoever is reading, in whatever form the channel needs.
 
 Inside a pod thread, a mock's included, it moves the lobby card back to the bottom, for a lobby that chat has
-buried. Anywhere else it posts one line for the pod most worth filling: how many seats are missing, how many
-players are already sitting in Draftmancer, and where to join. A set or cube code anywhere in the message
-asks for that format instead. Open to everyone and nothing is pinged. The message is left up, since anything
-a player writes after `!pod` is their own words and the answer posts under it either way.
+buried, and before the lobby opens it rallies that thread's pod. Anywhere else it posts one line for the pod
+most worth filling: how many seats are missing, how many players are already sitting in Draftmancer, and
+where to join. A set or cube code anywhere in the message asks for that format instead. Open to everyone and
+nothing is pinged. The message is left up, since anything a player writes after `!pod` is their own words and
+the answer posts under it either way.
 """
 from __future__ import annotations
 
@@ -56,7 +57,7 @@ async def setup(bot: commands.Bot) -> None:
         manager = active_manager_for_channel(channel_id)
         if not set_codes and manager is not None and await _answer_from_pod_channel(ctx, manager):
             return
-        await _rally(ctx, set_codes)
+        await _rally(ctx, set_codes, thread_pod=not set_codes)
 
 
 async def _answer_from_pod_channel(ctx: commands.Context, manager) -> bool:
@@ -77,10 +78,14 @@ async def _answer_from_pod_channel(ctx: commands.Context, manager) -> bool:
     return True
 
 
-async def _rally(ctx: commands.Context, set_codes: Sequence[str] = ()) -> None:
+async def _rally(ctx: commands.Context, set_codes: Sequence[str] = (), thread_pod: bool = False) -> None:
     guild = _guild(ctx)
     guild_id = str(guild.id) if guild is not None else ""
-    target = await pod_rally.resolve_target(guild_id, set_codes)
+    target = None
+    if thread_pod and isinstance(ctx.channel, discord.Thread):
+        target = await asyncio.to_thread(pod_rally.thread_pod_target_sync, guild_id, ctx.channel.id)
+    if target is None:
+        target = await pod_rally.resolve_target(guild_id, set_codes)
     if target is not None and pod_rally.lobby_is_full(target):
         await ctx.send(MSG_POD_ALREADY_FULL, delete_after=NOTICE_LIFETIME_S)
         return

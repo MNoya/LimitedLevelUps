@@ -28,7 +28,8 @@ from bot.commands.pod_second_table import SecondTable, track_second_table
 from bot.commands.test_group import HALL_OF_FAME, test_group
 from bot.database import SessionLocal
 from bot.models import PodDraftEvent, PodSignal, PodSignalMember
-from bot.services import pod_launch
+from bot.services import pod_format, pod_launch
+from bot.services.pod_flex import toggle_pod_vote_sync
 from bot.services.pod_confirm import attendance_for_event_sync, seating_plan, set_confirmations_sync
 from bot.services.pod_drafts import load_event_thread_id_sync
 from bot.services.pod_format_poll import add_button_emoji
@@ -39,10 +40,11 @@ from bot.services.pod_table_seating import TABLE_ROOMS
 from bot.services.pod_table_trim import Seat
 from bot.services.pod_staging import Signup, confirmed_first_roster_sync
 from bot.sets import active_set_code
-from bot.tasks.pod_draft_reminder import refresh_or_repost_roster_reminder, repost_roster_reminder
+from bot.tasks.pod_draft_reminder import refresh_or_repost_roster_reminder
 
 
 SANDBOX_LEAD_MIN = 90
+SANDBOX_FLEX_VOTES = ("TLA", "STX", "KHM")
 SEED_PREFIX = "sandbox-"
 TABLE_WORTH = 8
 
@@ -52,7 +54,7 @@ log = logging.getLogger(__name__)
 async def setup(bot: commands.Bot) -> None:
     @test_group.command(name="sandbox")
     @commands.is_owner()
-    async def test_sandbox(ctx: commands.Context, players: int = 0, confirmed: int = 0) -> None:
+    async def test_sandbox(ctx: commands.Context, players: int = 0, confirmed: int = 0, set_code: str = "") -> None:
         """Owner-only. A pod you drive by hand, to watch the card answer one roster at a time.
 
         Opens a real pod ninety minutes out, so it starts outside the confirmation hour and a fresh
@@ -62,12 +64,16 @@ async def setup(bot: commands.Bot) -> None:
         Confirm to see the refusal.
 
         `players` and `confirmed` pre-fill it, so `!test sandbox 6 4` starts from six signups with four
-        of them confirmed. With no arguments the pod starts empty. Clear it with `!test reset`."""
-        event_id = await _open_sandbox_pod(ctx)
+        of them confirmed. `set_code` picks the format, so `!test sandbox 2 0 FLEX` opens a FLEX pod whose
+        seeded players each vote a set. With no arguments the pod starts empty. Clear it with `!test reset`."""
+        event_id = await _open_sandbox_pod(ctx, set_code.upper() or active_set_code())
         if event_id is None:
             return
         for seat in range(players):
             await _seat_rsvp(event_id, seat, RSVP_YES)
+            if pod_format.is_flex(set_code):
+                vote = SANDBOX_FLEX_VOTES[seat % len(SANDBOX_FLEX_VOTES)]
+                await asyncio.to_thread(toggle_pod_vote_sync, event_id, _seat_id(seat), vote)
         if confirmed:
             await asyncio.to_thread(
                 set_confirmations_sync, event_id,
@@ -78,7 +84,7 @@ async def setup(bot: commands.Bot) -> None:
             await ctx.send("Could not reach the pod thread. Check the logs")
             return
         await refresh_card_embed(ctx.bot, event_id)
-        await repost_roster_reminder(event_id)
+        await refresh_or_repost_roster_reminder(event_id)
         await thread.send(await _panel_body(event_id), view=build_sandbox_panel(event_id))
 
 
@@ -91,7 +97,7 @@ async def setup(bot: commands.Bot) -> None:
         confirmed. Posts the card in the pod thread with links to that thread and a stand-in Table 2 thread,
         and a panel of levers under it that confirm, drop, or seat fake players in either room. Press Confirm,
         Leave or Move Players on the card yourself. Clear it with `!test reset`."""
-        event_id = await _open_sandbox_pod(ctx)
+        event_id = await _open_sandbox_pod(ctx, active_set_code())
         if event_id is None:
             return
         for seat in range(seated + arriving):
@@ -113,12 +119,11 @@ async def setup(bot: commands.Bot) -> None:
         await thread.send(await _split_panel_body(event_id), view=build_split_panel(event_id, card.id, ctx.author.id))
 
 
-async def _open_sandbox_pod(ctx: commands.Context) -> str | None:
+async def _open_sandbox_pod(ctx: commands.Context, set_code: str) -> str | None:
     if not isinstance(ctx.channel, discord.TextChannel):
         await ctx.send("Run this in a server text channel")
         return None
     event_time = datetime.now(SCHEDULE_TZ) + timedelta(minutes=SANDBOX_LEAD_MIN)
-    set_code = active_set_code()
     name = await asyncio.to_thread(pod_launch.ondemand_event_name_sync, set_code, event_time)
     event_id = await post_scheduled_card(ctx.bot, ctx.channel, set_code=set_code, event_time=event_time, name=name)
     if event_id is None:

@@ -3,6 +3,7 @@ import asyncio
 
 import pytest
 
+from bot.discord_helpers import BuriedCardCounter
 from bot.tasks import pod_draft_reminder as reminder
 
 
@@ -15,6 +16,7 @@ def calls(monkeypatch):
 
     monkeypatch.setattr(reminder, "repost_roster_reminder", fake_repost)
     monkeypatch.setattr(reminder, "load_event_thread_id_for_roster_sync", lambda event_id: 4242)
+    monkeypatch.setattr(reminder, "roster_card_counter", BuriedCardCounter())
     return seen
 
 
@@ -27,7 +29,6 @@ def _edit_returning(value, seen):
 
 def test_a_card_that_cannot_be_located_is_posted_instead(calls, monkeypatch):
     monkeypatch.setattr(reminder, "refresh_roster_reminder_for_event", _edit_returning(False, calls))
-    reminder._messages_since_card.clear()
 
     asyncio.run(reminder.refresh_or_repost_roster_reminder("evt"))
 
@@ -36,7 +37,6 @@ def test_a_card_that_cannot_be_located_is_posted_instead(calls, monkeypatch):
 
 def test_a_card_edited_in_place_is_not_reposted(calls, monkeypatch):
     monkeypatch.setattr(reminder, "refresh_roster_reminder_for_event", _edit_returning(True, calls))
-    reminder._messages_since_card.clear()
 
     asyncio.run(reminder.refresh_or_repost_roster_reminder("evt"))
 
@@ -45,7 +45,9 @@ def test_a_card_edited_in_place_is_not_reposted(calls, monkeypatch):
 
 def test_a_buried_card_skips_the_edit_and_moves(calls, monkeypatch):
     monkeypatch.setattr(reminder, "refresh_roster_reminder_for_event", _edit_returning(True, calls))
-    reminder._messages_since_card[4242] = reminder.BURIED_AFTER_MESSAGES
+    reminder.roster_card_counter.posted(4242)
+    for _ in range(BuriedCardCounter.BURIED_AFTER_MESSAGES):
+        reminder.roster_card_counter.note(4242)
 
     asyncio.run(reminder.refresh_or_repost_roster_reminder("evt"))
 

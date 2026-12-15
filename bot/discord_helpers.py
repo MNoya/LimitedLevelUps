@@ -71,6 +71,26 @@ class RenderQueue:
             self._tasks.pop(key, None)
 
 
+class BuriedCardCounter:
+    """Counts the messages said in a thread since the bot's card went up, so a refresh can decide between an
+    edit in place and a repost at the bottom without reading history. An unknown thread counts as not buried."""
+
+    BURIED_AFTER_MESSAGES = 10
+
+    def __init__(self) -> None:
+        self._since_post: dict[int, int] = {}
+
+    def posted(self, thread_id: int) -> None:
+        self._since_post[thread_id] = 0
+
+    def note(self, thread_id: int) -> None:
+        if thread_id in self._since_post:
+            self._since_post[thread_id] += 1
+
+    def is_buried(self, thread_id: int) -> bool:
+        return self._since_post.get(thread_id, 0) >= self.BURIED_AFTER_MESSAGES
+
+
 def run_detached(coro: "Coroutine", label: str) -> "asyncio.Task":
     """Run follow-on work off the interaction that started it, for a click already answered. A failure
     has no one left to tell and is logged. The task is held until it finishes: the event loop keeps only

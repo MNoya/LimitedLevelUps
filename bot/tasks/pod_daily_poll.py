@@ -58,6 +58,7 @@ from bot.services import pod_format_interest as fi
 from bot.services import pod_format_poll
 from bot.services import pod_launch
 from bot.services.championship_dates import voting_open
+from bot.services.lobby_embed import flex_vote_items
 from bot.services.pod_format_vote import VoteFormatsButton
 from bot.services.pod_hold_view import build_hold_items
 from bot.services.pod_active import set_pod_complete_hook, set_pod_drafting_hook, set_podium_posted_hook
@@ -1241,6 +1242,7 @@ async def open_interest_prompt_from_card(interaction: discord.Interaction) -> No
 
 def build_reminder_view(
     event_id: str, confirming: bool = False, closed: bool = False, shuffles: bool = False,
+    flex_codes: tuple[str, ...] | None = None,
 ) -> discord.ui.View:
     """The roster reminder's controls, carrying the event id so they resolve the pod after a restart.
 
@@ -1248,7 +1250,8 @@ def build_reminder_view(
     that records something, and carries the organizer tick list for as long as the card stands. Opening
     the tables ends a hold, so that one appears only once there is a hold to end.
 
-    `closed` greys the seat pair, for a card whose pod has started."""
+    `closed` greys the seat pair, for a card whose pod has started. `flex_codes` adds a FLEX pod's vote row
+    while it gathers."""
     view = discord.ui.View(timeout=None)
     seat_state = REMINDER_CONFIRM_STATE if confirming else RSVP_YES
     view.add_item(ReminderRsvpButton(seat_state, event_id, disabled=closed))
@@ -1258,6 +1261,9 @@ def build_reminder_view(
         holding=pod_launch.is_holding(event_id) and not closed, shuffles=shuffles,
     ):
         view.add_item(item)
+    if flex_codes is not None and not closed:
+        for item in flex_vote_items(event_id, flex_codes):
+            view.add_item(item)
     return view
 
 
