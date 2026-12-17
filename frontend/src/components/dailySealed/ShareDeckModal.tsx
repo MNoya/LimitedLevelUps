@@ -177,7 +177,7 @@ export const ShareDeckModal = ({ view, onClose }: { view: BuilderView; onClose: 
                 ? failed
                   ? "basis-full"
                   : "hidden"
-                : "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
+                : "flex-1",
             )}
           >
             {failed ? (
