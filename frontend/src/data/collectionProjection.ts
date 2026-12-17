@@ -107,6 +107,8 @@ const SET_PACK_RULES: Record<string, SetPackRules> = {
 };
 
 const WILDCARD_RATE = 1 / 30;
+const WILDCARD_TRACK_PACKS = 6;
+const RARE_TRACK_SHARE = 4 / 5;
 const GOLDEN_RARE_SLOTS = 5;
 const GOLDEN_MYTHIC_UPGRADE = 7.1;
 const GOLDEN_PACK_YIELD: PackYield = {
@@ -214,6 +216,42 @@ export function packsToRareComplete(
   };
 }
 
+/** Copies held per card, indexed by copy count: `[0]` is cards with none, `[4]` full playsets */
+export type CopyHistogram = [number, number, number, number, number];
+
+export interface SinglesOutlook {
+  missing: number;
+  wildcards: number;
+}
+
+/** Rares still missing a first copy once every owned and future pack is opened, beside the Rare Wildcards they yield */
+export function rareSinglesOutlook(economy: PackEconomy, copies: CopyHistogram, rules: SetPackRules): SinglesOutlook {
+  const draws = packsToOpen(economy, rules) * packYield(rules).rares + economy.goldenPacks * GOLDEN_PACK_YIELD.rares;
+  return {
+    missing: expectedSinglesMissing(copies, draws, 0),
+    wildcards: expectedWildcards(economy, rules).rare,
+  };
+}
+
+/** Mythics still missing a first copy once every owned and future pack and ICR is claimed, beside the Mythic Wildcards */
+export function mythicSinglesOutlook(economy: PackEconomy, copies: CopyHistogram, rules: SetPackRules): SinglesOutlook {
+  const packDraws =
+    packsToOpen(economy, rules) * packYield(rules).mythics + economy.goldenPacks * GOLDEN_PACK_YIELD.mythics;
+  const icrs = remainingMythicIcrs(economy.masteryLevel, rules.track, economy.passUnlocked);
+  return {
+    missing: expectedSinglesMissing(copies, packDraws, icrs),
+    wildcards: expectedWildcards(economy, rules).mythic,
+  };
+}
+
+/** Pack cards skip playsets under duplicate protection, while an ICR picks from the whole set and wastes a hit on one */
+export function expectedSinglesMissing(copies: CopyHistogram, packDraws: number, icrDraws: number): number {
+  const counts: CopyHistogram = [...copies];
+  drawUniformly(counts, icrDraws, true);
+  drawUniformly(counts, packDraws, false);
+  return counts[0];
+}
+
 export interface DraftRates {
   avgRares: number | null;
   avgMythics: number | null;
@@ -292,6 +330,31 @@ function mythicCompletionMath(
     remainingIcrs,
     projected:
       mythics.owned + toOpen * mythicsPerPack + economy.goldenPacks * GOLDEN_PACK_YIELD.mythics + remainingIcrs,
+  };
+}
+
+function drawUniformly(counts: CopyHistogram, draws: number, includePlaysets: boolean) {
+  for (let left = draws; left > 0; left -= 1) {
+    const step = Math.min(left, 1);
+    const open = counts[0] + counts[1] + counts[2] + counts[3];
+    const pool = includePlaysets ? open + counts[4] : open;
+    if (open === 0 || pool === 0) {
+      return;
+    }
+    for (let held = 3; held >= 0; held -= 1) {
+      const moved = (counts[held] * step) / pool;
+      counts[held] -= moved;
+      counts[held + 1] += moved;
+    }
+  }
+}
+
+function expectedWildcards(economy: PackEconomy, rules: SetPackRules): { rare: number; mythic: number } {
+  const packs = packsToOpen(economy, rules);
+  const trackRewards = (packs + economy.goldenPacks) / WILDCARD_TRACK_PACKS;
+  return {
+    rare: packs * WILDCARD_RATE + trackRewards * RARE_TRACK_SHARE,
+    mythic: packs * WILDCARD_RATE + trackRewards * (1 - RARE_TRACK_SHARE),
   };
 }
 

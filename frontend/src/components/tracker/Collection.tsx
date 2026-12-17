@@ -14,6 +14,7 @@ import { cardImageSources, cardImagesFromUrls } from "../../data/cardImages";
 import { useSetCardPool } from "../../data/setCards";
 import type { SetCard, SetCardPool } from "../../data/setCardPool";
 import { useDraftRates } from "../../data/trackerDrafts";
+import { CompletionPanel, type CompletionStats, type ProjectionLedger } from "./CompletionPanel";
 import {
   fetchCollection,
   fetchSetEconomy,
@@ -25,11 +26,14 @@ import {
 import {
   draftsToMythicComplete,
   draftsToRareComplete,
+  mythicSinglesOutlook,
   mythicsToComplete,
   packsToRareComplete,
+  rareSinglesOutlook,
   projectCompletion,
   remainingMasteryPacks,
   setPackRulesFor,
+  type CopyHistogram,
   type MythicCompletionMath,
   type RareCompletionMath,
 } from "../../data/collectionProjection";
@@ -59,10 +63,15 @@ function collectionLookup(counts: CollectionCount[] | undefined): (name: string)
 /** owned counts copies so a playset is `cards * 4`, held counts cards with at least one copy */
 function tallySections(sections: ColorSection[], lookup: (name: string) => number) {
   const cards = sections.flatMap((s) => s.cards);
+  const copies: CopyHistogram = [0, 0, 0, 0, 0];
+  for (const card of cards) {
+    copies[Math.min(lookup(card), 4)] += 1;
+  }
   const owned = cards.reduce((n, c) => n + lookup(c), 0);
   const held = cards.reduce((n, c) => n + (lookup(c) > 0 ? 1 : 0), 0);
   return {
     cards: cards.length,
+    copies,
     owned,
     held,
     pct: cards.length ? Math.round((owned / (cards.length * 4)) * 100) : 0,
@@ -149,9 +158,15 @@ export function Collection({
       total: playsets ? rare.cards * 4 : rare.cards,
       pct: playsets ? rare.pct : rare.heldPct,
       projected: playsets ? projection?.rarePct ?? null : null,
-      missing: rare.cards - rare.held,
-      extraLine: packRules && `${draftsToRareComplete(eco, rare, draftRates, packRules)} drafts to complete`,
-      mathLine: playsets && rareMath ? rareCompletionFormula(rareMath) : null,
+      stats: {
+        rarity: "Rare",
+        accent: RARITY_STYLE.rare.color,
+        singlesMissing: rare.cards - rare.held,
+        draftsToComplete: packRules && draftsToRareComplete(eco, rare, draftRates, packRules),
+        copiesToComplete: null,
+        outlook: packRules && rareSinglesOutlook(eco, rare.copies, packRules),
+        ledger: playsets && rareMath ? rareLedger(rareMath) : null,
+      } satisfies CompletionStats,
     },
     {
       key: "mythic" as const, label: "MYTHICS", sections: lists.mythics, rarity: RARITY_STYLE.mythic,
@@ -159,10 +174,15 @@ export function Collection({
       total: playsets ? myth.cards * 4 : myth.cards,
       pct: playsets ? myth.pct : myth.heldPct,
       projected: playsets ? projection?.mythicPct ?? null : null,
-      missing: myth.cards - myth.held,
-      extraLine: packRules && `${draftsToMythicComplete(eco, myth, draftRates, packRules)} drafts or `
-        + `${mythicsToComplete(eco, myth, packRules)} Mythics to complete`,
-      mathLine: playsets && projection ? mythicCompletionFormula(projection.mythicMath) : null,
+      stats: {
+        rarity: "Mythic",
+        accent: RARITY_STYLE.mythic.color,
+        singlesMissing: myth.cards - myth.held,
+        draftsToComplete: packRules && draftsToMythicComplete(eco, myth, draftRates, packRules),
+        copiesToComplete: packRules && mythicsToComplete(eco, myth, packRules),
+        outlook: packRules && mythicSinglesOutlook(eco, myth.copies, packRules),
+        ledger: playsets && projection ? mythicLedger(projection.mythicMath) : null,
+      } satisfies CompletionStats,
     },
   ];
 
@@ -220,7 +240,7 @@ export function Collection({
             >
               <CompletionBar
                 label={col.label} owned={col.owned} total={col.total} pct={col.pct} projected={col.projected}
-                rarity={col.rarity} missing={col.missing} extraLine={col.extraLine} mathLine={col.mathLine}
+                rarity={col.rarity} stats={col.stats}
                 onToggleMode={() => (col.key === shownRarity ? toggleCopiesMode() : setShownRarity(col.key))}
               />
             </div>
@@ -231,12 +251,12 @@ export function Collection({
       <div className={cn("grid gap-4 items-start", columnsCls)}>
         {columns
           .filter((col) => !isMobile || col.key === shownRarity)
-          .map(({ key, label, sections, rarity, owned, total, pct, projected, missing, extraLine, mathLine }) => (
+          .map(({ key, label, sections, rarity, owned, total, pct, projected, stats }) => (
           <div key={key} className={cn(!narrow && !isMobile && "xl:col-span-2")}>
             {!isMobile && (
               <div className="border border-border bg-surface mb-3">
                 <CompletionBar label={label} owned={owned} total={total} pct={pct} projected={projected}
-                               rarity={rarity} missing={missing} extraLine={extraLine} mathLine={mathLine}
+                               rarity={rarity} stats={stats}
                                onToggleMode={toggleCopiesMode} />
               </div>
             )}
@@ -430,21 +450,17 @@ function OpenedCard({ card, sources, onClose }: { card: string; sources: string[
 // The faint bar behind the solid one is the spreadsheet's "after packs + future" projection, and the
 // owned count doubles as the playset/singles switch
 function CompletionBar({
-  label, owned, total, pct, projected, rarity, missing, extraLine, mathLine, onToggleMode,
+  label, owned, total, pct, projected, rarity, stats, onToggleMode,
 }: {
   label: string; owned: number; total: number; pct: number; projected: number | null; rarity: RarityStyle;
-  missing: number;
-  /** appended to the tooltip where the section has one, as rares do with their drafts estimate */
-  extraLine: string | null;
-  mathLine: string | null;
+  stats: CompletionStats;
   onToggleMode: () => void;
 }) {
-  const tip = [`${missing} singles missing`, extraLine].filter(Boolean).join("\u00a0\u00a0-\u00a0\u00a0");
   // Radix closes an uncontrolled tooltip on pointer down, and this trigger is also the mode switch
   const [hovered, setHovered] = useState(false);
 
   return (
-    <Tooltip label={<TooltipLines first={tip} second={mathLine} />} open={hovered}>
+    <Tooltip label={<CompletionPanel stats={stats} />} open={hovered} className="px-3 py-2">
       <button
         onClick={onToggleMode}
         onPointerEnter={() => setHovered(true)}
@@ -527,32 +543,38 @@ function EconomyCell({
   );
 }
 
-function TooltipLines({ first, second }: { first: string; second: string | null }) {
-  return (
-    <>
-      <div>{first}</div>
-      {second && <div className="mt-1 text-muted tabular-nums">{withGreenOperators(second)}</div>}
-    </>
-  );
+function rareLedger(math: RareCompletionMath): ProjectionLedger {
+  const terms = [
+    { label: "Owned copies", value: math.owned },
+    { label: `${math.packsToOpen} Packs × ${math.raresPerPack.toFixed(3)}`, value: math.packsToOpen * math.raresPerPack },
+  ];
+  if (math.goldenPacks) {
+    terms.push({
+      label: `${math.goldenPacks} Golden × ${math.raresPerGoldenPack.toFixed(1)}`,
+      value: math.goldenPacks * math.raresPerGoldenPack,
+    });
+  }
+  return { terms, projected: math.projected, total: math.playsetTotal };
 }
 
-function withGreenOperators(formula: string): ReactNode[] {
-  return formula.split(/([+×])/).map((part, i) => (
-    part === "+" || part === "×" ? <span key={i} className="text-green">{part}</span> : part
-  ));
-}
-
-function rareCompletionFormula(math: RareCompletionMath): string {
-  const golden = math.goldenPacks ? ` + ${math.goldenPacks} Golden × ${math.raresPerGoldenPack.toFixed(1)}` : "";
-  return `${math.owned} + ${math.packsToOpen} Packs × ${math.raresPerPack.toFixed(3)}${golden}`
-    + ` = ${Math.floor(math.projected)} of ${math.playsetTotal}`;
-}
-
-function mythicCompletionFormula(math: MythicCompletionMath): string {
-  const golden = math.goldenPacks ? ` + ${math.goldenPacks} Golden × ${math.mythicsPerGoldenPack.toFixed(2)}` : "";
-  const icrs = math.remainingIcrs ? ` + ${math.remainingIcrs} ICR` : "";
-  return `${math.owned} + ${math.packsToOpen} Packs × ${math.mythicsPerPack.toFixed(3)}${golden}${icrs}`
-    + ` = ${Math.floor(math.projected)} of ${math.playsetTotal}`;
+function mythicLedger(math: MythicCompletionMath): ProjectionLedger {
+  const terms = [
+    { label: "Owned copies", value: math.owned },
+    {
+      label: `${math.packsToOpen} Packs × ${math.mythicsPerPack.toFixed(3)}`,
+      value: math.packsToOpen * math.mythicsPerPack,
+    },
+  ];
+  if (math.goldenPacks) {
+    terms.push({
+      label: `${math.goldenPacks} Golden × ${math.mythicsPerGoldenPack.toFixed(2)}`,
+      value: math.goldenPacks * math.mythicsPerGoldenPack,
+    });
+  }
+  if (math.remainingIcrs) {
+    terms.push({ label: `${math.remainingIcrs} Mastery ICRs`, value: math.remainingIcrs });
+  }
+  return { terms, projected: math.projected, total: math.playsetTotal };
 }
 
 /** Computed from the economy inputs, so it carries no input affordance */
