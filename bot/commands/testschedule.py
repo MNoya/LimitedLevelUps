@@ -31,6 +31,7 @@ from bot.services.lobby_embed import (
     table_free_view,
 )
 from bot.services.pod_confirm import Attendance, card_tables
+from bot.services.pod_contested_seats import ContestedPlayer, ContestedSeats, contested_seats_body
 from bot.services.pod_join_button import build_join_view
 from bot.services.pod_flex import FlexStanding
 from bot.services.pod_launch import ondemand_event_name_sync
@@ -209,6 +210,16 @@ async def setup(bot: commands.Bot) -> None:
             allowed_mentions=discord.AllowedMentions.none(),
         )
         await ctx.send(MSG_PRACTICE_TABLE_FREE, view=table_free_view())
+
+    @test_group.command(name="contested")
+    @commands.is_owner()
+    async def test_contested(ctx: commands.Context) -> None:
+        """Owner-only. Post the contested seats list an ALC Practice shows under its lobby link"""
+        contested = ContestedSeats(seats=3, players=tuple(
+            ContestedPlayer(number, name, pods)
+            for number, name, pods in zip((6, 7, 8, 9), HALL_OF_FAME[5:9], (2, 0, 5, 1))
+        ))
+        await ctx.send(contested_seats_body(contested), allowed_mentions=discord.AllowedMentions.none())
 
     @test_group.command(name="rolegrant")
     @commands.is_owner()

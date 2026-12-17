@@ -44,6 +44,7 @@ from bot.services.pod_confirm import (
     attendance_for_event_sync,
     ready_to_open_early,
 )
+from bot.services.pod_contested_seats import contested_seats_body, contested_seats_sync
 from bot.services.pod_practice import practice_for_event
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
@@ -2149,25 +2150,7 @@ async def launch_from_signal(
 async def open_ondemand_lobby(
     bot: commands.Bot, event_id: str, allow_hold: bool = True, *, pairing_chosen: bool = False,
 ) -> None:
-    """Seat the bot in the Draftmancer session, then post the link and ping the roster. Draftmancer makes
-    whoever enters an empty session first its owner, so the bot has to be holding ownership before any
-    player can see the link. A session it could not own is abandoned for a fresh one, which makes the
-    announced link always a session the bot controls.
-
-    A pod expecting more players than one session seats holds instead, since opening a room is what
-    commits the pod to a shape and nobody yet knows which shape the answers make. `allow_hold` is False
-    on the release at the other end of that hold, which is this same path with the question settled.
-
-    A table a split staged never holds, whatever it is carrying. The hold is the step that made it, so
-    asking its players to confirm again re-opens a question they already answered, and a table wanting to
-    split a second time five minutes out is `/pod-table` by hand.
-
-    A table a split staged DMs the link to the players holding a seat on it, so nobody who left the
-    confirmation unanswered is handed it ahead of the roster the table planned for. Its riders keep the
-    link in the thread and are asked in by the rider window.
-
-    Every other pod DMs its whole Yes roster, confirmed or not. One table short of firing needs every body
-    it can reach, and there is no second table for a late arrival to take a seat away from."""
+    """Own the Draftmancer session, post its link, ping seat holders and list who wants the last Practice seats"""
     loaded = await asyncio.to_thread(_load_event_for_lobby_sync, event_id)
     if loaded is None:
         log.warning(f"open_ondemand_lobby: event {event_id} not found")
@@ -2237,6 +2220,8 @@ async def open_ondemand_lobby(
     else:
         if manager is not None:
             manager.lobby_link_message = link_message
+    if practice and not split:
+        await _post_contested_seats(thread, event_id, POD_AIM)
 
     await asyncio.to_thread(_mark_lobby_reminded_sync, event_id)
 
@@ -2252,6 +2237,16 @@ async def open_ondemand_lobby(
         await _apply_scheduled_pick_timer(event_id, manager)
         await _offer_pick_2_at_lobby_open(manager, len(roster), single_table, split, set_code)
 
+
+
+async def _post_contested_seats(thread: discord.Thread, event_id: str, capacity: int) -> None:
+    contested = await asyncio.to_thread(contested_seats_sync, event_id, capacity)
+    if contested is None:
+        return
+    try:
+        await thread.send(contested_seats_body(contested), allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException:
+        log.warning(f"open_ondemand_lobby: could not post contested seats in thread {thread.id}", exc_info=True)
 
 
 def _load_event_for_lobby_sync(event_id: str) -> tuple[str, int, str, str, str, datetime] | None:
@@ -2323,11 +2318,17 @@ async def _lobby_rosters(
         roster = await asyncio.to_thread(championship_seeds.playing_roster_sync, event_id, roster)
     maybe = [] if single_table else await asyncio.to_thread(maybe_roster_for_event_sync, event_id)
     seated, unconfirmed = await _seated_and_unconfirmed(event_id, roster, single_table)
-    if not practice:
+    capacity = _lobby_capacity(practice)
+    if single_table or len(seated) < capacity:
         return LobbyRosters(roster, seated, unconfirmed, maybe)
-    waitlist = {discord_id for discord_id, _name in seated[POD_AIM:]}
-    roster = [entry for entry in roster if entry[0] not in waitlist]
-    return LobbyRosters(roster, seated[:POD_AIM], unconfirmed, maybe)
+    seat_holders = seated[:capacity]
+    seat_holder_ids = {discord_id for discord_id, _name in seat_holders}
+    roster = [entry for entry in roster if entry[0] in seat_holder_ids]
+    return LobbyRosters(roster, seat_holders, unconfirmed, maybe)
+
+
+def _lobby_capacity(practice: bool) -> int:
+    return POD_AIM if practice else SESSION_SEATS
 
 
 async def lobby_rosters_for_event(event_id: str) -> LobbyRosters | None:

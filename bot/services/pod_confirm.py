@@ -275,7 +275,11 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
 
 def seat_priority_first(confirmed: list, pinned: set, qualified: set, key=lambda seat: seat) -> list:
     """Confirmed seats in Table 1 order: practice role holders, then organizer pins, then the rest"""
-    return sorted(confirmed, key=lambda seat: (key(seat) not in qualified, key(seat) not in pinned))
+    return sorted(confirmed, key=lambda seat: seat_priority(key(seat), pinned, qualified))
+
+
+def seat_priority(seat: str, pinned: set, qualified: set) -> tuple[bool, bool]:
+    return seat not in qualified, seat not in pinned
 
 
 def confirm_present_players_sync(event_id: str, discord_ids: Iterable[str]) -> int:

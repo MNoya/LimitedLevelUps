@@ -63,6 +63,8 @@ LOBBY_OPEN_TABLE = (
 )
 
 LOBBY_OPEN_SEATED = "**{seated}**"
+CONTESTED_SEATS_HEADLINE = "🪑 **{players} Players for {seats} {seat_word}** in signup order"
+CONTESTED_SEATS_COLUMNS = ("#", "Player", "Pods 7d")
 LOBBY_OPEN_CONFIRMED_GROUP = "✅ **Confirmed:** {mentions}"
 
 STAGED_TABLES_TITLE = "### 🪑 {count} Tables Created"
