@@ -223,14 +223,7 @@ async def _create_team_threads(
     data: TeamBoardData,
     seating_png: bytes | None,
 ) -> None:
-    """Open a private thread per team off the pod's parent channel, add each side's linked members,
-    and post the intro pointing at the board over the opposing roster and the seating ring, so a team
-    scouts who they play without leaving the room, then the team's own voice room under it — and after
-    that the bot never posts there again.
-
-    Best-effort: a pod without a parent text channel (or lacking the private-thread permission) skips
-    the threads rather than failing the tournament. Matches stay reportable on the shared board.
-    """
+    """Open a private thread per team with its members and the Scryfall bot, then post the intro and voice room"""
     pod_thread = await manager._fetch_thread()
     if isinstance(pod_thread, discord.Thread):
         parent = pod_thread.parent
@@ -247,6 +240,7 @@ async def _create_team_threads(
     thread_ids: dict[str, str | None] = {pod_team.TEAM_A: None, pod_team.TEAM_B: None}
     existing_by_name = {t.name: t for t in parent.threads}
     rooms = dict(zip((pod_team.TEAM_A, pod_team.TEAM_B), manager.team_voice_rooms))
+    scryfall_bot_id = "268547439714238465"
 
     for team in (pod_team.TEAM_A, pod_team.TEAM_B):
         name = f"{pod_team.team_emoji(team)} Team - {event_name}"[:100]
@@ -265,7 +259,7 @@ async def _create_team_threads(
                 log.warning(f"[TEAM] thread_create_failed event={manager.event_id} team={team}", exc_info=True)
                 continue
         thread_ids[team] = str(thread.id)
-        for discord_id in discord_ids.get(team, []):
+        for discord_id in [*discord_ids.get(team, []), scryfall_bot_id]:
             try:
                 await thread.add_user(discord.Object(id=int(discord_id)))
             except (discord.HTTPException, ValueError):
