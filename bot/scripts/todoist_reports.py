@@ -19,7 +19,6 @@ from pathlib import Path
 import requests
 
 from bot.config import OWNER_DISCORD_ID, USER_AGENT, settings
-from bot.listeners.todo_reaction import REPORT_LABEL
 
 API_URL = "https://api.todoist.com/api/v1"
 DISCORD_API_URL = "https://discord.com/api/v10"
@@ -45,7 +44,7 @@ def main() -> None:
         sys.exit("TODOIST_API_TOKEN is not set in .env")
     client = TodoistClient(settings.todoist_api_token.get_secret_value())
     if args.command == "list":
-        reports = client.new_reports()
+        reports = client.todo_cards()
         add_discord_context(reports)
         print(json.dumps(reports, indent=2, ensure_ascii=False))
     elif args.command == "start":
@@ -69,13 +68,14 @@ class TodoistClient:
         self.http = requests.Session()
         self.http.headers["Authorization"] = f"Bearer {token}"
 
-    def new_reports(self) -> list[dict]:
-        reports = []
-        for task in self._tasks_labelled(REPORT_LABEL):
-            if task["section_id"] != settings.todoist_section_id:
-                continue
-            reports.append({"id": task["id"], "title": task["content"], "description": task["description"]})
-        return reports
+    def todo_cards(self) -> list[dict]:
+        cards = []
+        for task in self._tasks_in(settings.todoist_section_id):
+            cards.append({
+                "id": task["id"], "title": task["content"], "description": task["description"],
+                "labels": task["labels"],
+            })
+        return cards
 
     def move(self, task_id: str, section_id: str) -> None:
         self._post(f"tasks/{task_id}/move", {"section_id": section_id})
@@ -95,9 +95,6 @@ class TodoistClient:
 
     def comment(self, task_id: str, comment: str) -> None:
         self._post("comments", {"task_id": task_id, "content": comment})
-
-    def _tasks_labelled(self, label: str) -> list[dict]:
-        return self._all_tasks({"label": label, "project_id": settings.todoist_project_id})
 
     def _tasks_in(self, section_id: str) -> list[dict]:
         return self._all_tasks({"section_id": section_id})
