@@ -153,8 +153,17 @@ export function ShareButton({
   );
 }
 
-export function ShareTierListModal({ image, onClose }: { image: TierListImage; onClose: () => void }) {
+export function ShareTierListModal({
+  image,
+  onClose,
+  options,
+}: {
+  image: TierListImage;
+  onClose: () => void;
+  options?: ReactNode;
+}) {
   const { blob, failed, fileName, aspect } = image;
+  const [frameAspect] = useState(aspect);
   const [copied, setCopied] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const file = useMemo(() => (blob ? new File([blob], fileName, { type: "image/png" }) : null), [blob, fileName]);
@@ -163,6 +172,7 @@ export function ShareTierListModal({ image, onClose }: { image: TierListImage; o
 
   useEffect(() => {
     if (!blob) {
+      setImageUrl(null);
       return;
     }
     const url = URL.createObjectURL(blob);
@@ -191,7 +201,7 @@ export function ShareTierListModal({ image, onClose }: { image: TierListImage; o
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-2" onClick={onClose}>
       <div
         className="flex max-h-full w-full flex-col gap-2 rounded-md border border-border2 bg-surface p-2 lg:gap-3 lg:p-3"
-        style={{ maxWidth: Math.round(MODAL_PREVIEW_HEIGHT * aspect) + MODAL_CHROME_X }}
+        style={{ maxWidth: Math.round(MODAL_PREVIEW_HEIGHT * frameAspect) + MODAL_CHROME_X }}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="relative flex items-center justify-center">
@@ -218,6 +228,7 @@ export function ShareTierListModal({ image, onClose }: { image: TierListImage; o
           )}
         </div>
         <div className="flex items-center justify-end gap-2 max-lg:[&>*]:flex-1">
+          {options ? <div className="mr-auto flex items-center max-lg:hidden">{options}</div> : null}
           {canShare ? <ModalAction disabled={!file} onClick={share} icon={<Share2 size={15} />} label="SHARE" /> : null}
           {imageUrl ? (
             <a
@@ -298,7 +309,7 @@ function ShareCard<S extends ShareSet>({ rows, spec }: { rows: ShareRow<S>[]; sp
               className={cn(
                 "flex shrink-0 items-center justify-center font-display",
                 tier === SKIP_TIER
-                  ? "bg-surface2 text-center text-[17px] leading-[1.1] tracking-[0.06em] text-muted"
+                  ? "border border-border2 text-center text-[17px] leading-[1.1] tracking-[0.06em] text-muted"
                   : "text-[32px] text-bg",
               )}
               style={{ width: CARD.letterWidth, ...(tier === SKIP_TIER ? {} : { backgroundColor: tierColor(tier) }) }}
@@ -357,6 +368,12 @@ function cardLayout<S extends ShareSet>(rows: ShareRow<S>[], spec: ShareCardSpec
     linesPerRow[longest] = 2;
     tileHeight = lineTileHeight(linesPerRow);
   }
+  const fittingPerLine = tilesPerLine(tileHeight, spec.tileAspect);
+  counts.forEach((count, index) => {
+    if (count <= fittingPerLine) {
+      linesPerRow[index] = 1;
+    }
+  });
   let widest = 0;
   counts.forEach((count, index) => {
     widest = Math.max(widest, Math.ceil(count / linesPerRow[index]));

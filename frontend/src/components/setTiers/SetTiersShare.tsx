@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { SKIP_TIER, TIERS } from "../../data/setPoll";
-import { tierMembers, type SetTiers } from "../../data/setTiers";
+import { isPlaced, tierMembers, type SetTiers } from "../../data/setTiers";
 import type { PlayerIdentity, SetSummary } from "../../types/leaderboard";
 import { ShareButton, ShareTierListModal, useTierListImage, type ShareCardSpec } from "../setPoll/ShareTierList";
 import { DIDNT_PLAY_CAPTION, GlyphFace } from "./parts";
@@ -15,10 +15,12 @@ export function SetTiersShare({
   tiers: SetTiers;
 }) {
   const [sharing, setSharing] = useState(false);
+  const [includeDidntPlay, setIncludeDidntPlay] = useState(true);
   const members = tierMembers(sets, tiers);
+  const hasDidntPlay = members.get(SKIP_TIER)!.length > 0;
   const rows = [...TIERS, SKIP_TIER]
     .map((tier) => ({ tier, sets: members.get(tier)! }))
-    .filter((row) => row.tier !== SKIP_TIER || row.sets.length > 0);
+    .filter((row) => row.tier !== SKIP_TIER || (hasDidntPlay && includeDidntPlay));
   const spec: ShareCardSpec<SetSummary> = {
     owner: { username: identity.displayName, avatarUrl: identity.avatarUrl },
     title: <span className="text-green">SET TIER LIST</span>,
@@ -41,7 +43,7 @@ export function SetTiersShare({
   };
   const image = useTierListImage(rows, spec, sharing);
 
-  if (!rows.some((row) => row.sets.length > 0)) {
+  if (tiers.order.every((code) => !isPlaced(tiers, code))) {
     return null;
   }
   return (
@@ -49,7 +51,25 @@ export function SetTiersShare({
       <ShareButton iconOnly onClick={() => setSharing(true)} className="lg:hidden" />
       <ShareButton onClick={() => setSharing(true)} className="max-lg:hidden" />
       {image.stage}
-      {sharing ? <ShareTierListModal image={image} onClose={() => setSharing(false)} /> : null}
+      {sharing ? (
+        <ShareTierListModal
+          image={image}
+          onClose={() => setSharing(false)}
+          options={
+            hasDidntPlay ? (
+              <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-text">
+                <input
+                  type="checkbox"
+                  checked={includeDidntPlay}
+                  onChange={(event) => setIncludeDidntPlay(event.target.checked)}
+                  className="h-4 w-4 cursor-pointer accent-green"
+                />
+                Include Didn't Play
+              </label>
+            ) : null
+          }
+        />
+      ) : null}
     </>
   );
 }
