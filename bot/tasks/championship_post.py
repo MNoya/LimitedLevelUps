@@ -43,7 +43,7 @@ SEEDING_TALLY_OFFSET_MIN = WAVE_OFFSETS_MIN[-1] + 60
 
 
 def init_championship_schedule(bot: commands.Bot) -> None:
-    set_championship_crowned_hook(draft_champion_congrats)
+    set_championship_crowned_hook(close_out_championship)
     bot.pod_scheduler.add_job(
         fire_championship_tick, "cron", args=[bot], hour=championship.CREATION_HOUR_ET, minute=0,
         timezone=SCHEDULE_TZ, id="championship-create", replace_existing=True,
@@ -116,10 +116,16 @@ async def pin_championship_card(channel: discord.TextChannel, event_id: str) -> 
     if surfaces is None:
         return
     card_id = int(surfaces[1])
-    async for pinned in channel.pins():
-        if pinned.id != card_id and _is_championship_card(pinned):
-            await pinned.unpin(reason="newer Set Championship card")
+    await _unpin_championship_cards(channel, reason="newer Set Championship card", keep_card_id=card_id)
     await pin_quietly(channel.get_partial_message(card_id), reason="Set Championship card")
+
+
+async def _unpin_championship_cards(
+    channel: discord.TextChannel, *, reason: str, keep_card_id: int | None = None,
+) -> None:
+    async for pinned in channel.pins():
+        if pinned.id != keep_card_id and _is_championship_card(pinned):
+            await pinned.unpin(reason=reason)
 
 
 def _is_championship_card(message: discord.Message) -> bool:
@@ -215,12 +221,22 @@ async def lock_top_eight(bot: commands.Bot, event_id: str) -> None:
         log.warning(f"championship: could not post the Top 8 in thread {thread.id}", exc_info=True)
 
 
-async def draft_champion_congrats(bot: commands.Bot, set_code: str, champion_discord_ids: set[str]) -> None:
+async def close_out_championship(bot: commands.Bot, set_code: str, champion_discord_ids: set[str]) -> None:
+    """Unpin the championship card and draft the congrats once the champion holds the role"""
     channel = bot.get_channel(settings.pod_draft_channel_id)
     if not isinstance(channel, discord.TextChannel):
-        log.warning(f"championship {set_code}: coordination channel unresolved, congrats draft skipped")
+        log.warning(f"championship {set_code}: coordination channel unresolved, unpin and congrats draft skipped")
         return
-    guild = channel.guild
+    try:
+        await _unpin_championship_cards(channel, reason="Set Championship won")
+    except discord.HTTPException:
+        log.warning(f"championship {set_code}: could not unpin the card", exc_info=True)
+    await _draft_champion_congrats(bot, channel.guild, set_code, champion_discord_ids)
+
+
+async def _draft_champion_congrats(
+    bot: commands.Bot, guild: discord.Guild, set_code: str, champion_discord_ids: set[str],
+) -> None:
     role_mention = _role_mention(guild, SET_CHAMPION_ROLE_NAME)
     title_mention = _role_mention(guild, set_champion_title_name(set_code))
     for discord_id in sorted(champion_discord_ids):

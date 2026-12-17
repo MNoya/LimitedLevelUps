@@ -54,7 +54,7 @@ from bot.services.pod_signals import (
     named_bucket_key,
     slot_event_time,
 )
-from bot.tasks.championship_post import draft_champion_congrats, pin_championship_card
+from bot.tasks.championship_post import close_out_championship, pin_championship_card
 from bot.tasks.pod_daily_poll import PodPollView, build_poll_embed
 from bot.tasks.pod_draft_reminder import build_roster_embed
 from bot.services.pod_swiss import MatchOutcome
@@ -190,8 +190,8 @@ async def setup(bot: commands.Bot) -> None:
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-        await _stage(channel, "Sent to bot-spam when the champion is crowned, with you standing in as champion")
-        await draft_champion_congrats(ctx.bot, plan.set_code, {str(ctx.author.id)})
+        await _stage(channel, "When the champion is crowned, the card is unpinned and a note goes to bot-spam")
+        await close_out_championship(ctx.bot, plan.set_code, {str(ctx.author.id)})
 
         await _stage(channel, "Posted on the Daily Pod Launcher, championship day")
         slots = _preview_launcher_slots(plan.set_code, event_at, names, str(thread.id))
