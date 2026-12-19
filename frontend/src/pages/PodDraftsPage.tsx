@@ -56,6 +56,7 @@ import {
   cubeCobraUrl,
   MIN_BOARD_PODS,
   onPodBoard,
+  PAIRED_GLYPH_SEPARATOR,
   podBoardCode,
   podBoardSet,
   podBoardWindowFor,
@@ -315,6 +316,9 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
   const formatHeld = setCode ? boardHasMocks && requestedFormat === "mock" : seasonHasFormat;
   const format = !scopeEvents || formatHeld ? requestedFormat : undefined;
 
+  const practice = practiceBoard(setCode);
+  const practiceSetCode = practice?.setCodes.find((c) => c === searchParams.get(AXIS_PARAM_FORMAT)?.toUpperCase());
+
   const opensOnLatestSeason = !!setCode && !!podBoardWindowFor(setCode) && boardSeasons.length >= MIN_BOARD_SEASONS;
   const boardWindow = useMemo(() => {
     if (!setCode || seasonAxis === AXIS_ALL) return undefined;
@@ -330,11 +334,12 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
     if (setCode) {
       if (format === "mock") return scopeEvents.filter((e) => e.kind === "mock");
       const boardPods = setMeta?.early ? scopeEvents : scopeEvents.filter((e) => e.kind !== "mock");
-      return boardWindow ? boardPods.filter((e) => inSeasonWindow(boardWindow, e.eventDate)) : boardPods;
+      const setPods = practiceSetCode ? boardPods.filter((e) => e.setCode === practiceSetCode) : boardPods;
+      return boardWindow ? setPods.filter((e) => inSeasonWindow(boardWindow, e.eventDate)) : setPods;
     }
     if (format && bucketFor) return scopeEvents.filter((e) => bucketFor(e) === format);
     return scopeEvents.filter((e) => e.kind !== "mock");
-  }, [scopeEvents, setCode, setMeta, boardWindow, format, bucketFor]);
+  }, [scopeEvents, setCode, setMeta, practiceSetCode, boardWindow, format, bucketFor]);
 
   // Scoped by event id, since `event_time` is UTC and a late pod crosses a boundary its ET date does not
   const eventIds = useMemo(() => events && new Set(events.map((e) => e.eventId)), [events]);
@@ -389,7 +394,7 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
   // A season, and a board for the upcoming or live set, print the set's own run; any other board prints its pods
   const boardRange = useMemo(() => {
     const isCurrentSet = !!setMeta?.endDate && (!!setMeta.early || setMeta.code === liveSeasonCode);
-    const runsOwnWindow = isCurrentSet || !!practiceBoard(setCode);
+    const runsOwnWindow = isCurrentSet || !!practice;
     const window = season ?? boardWindow ?? (setCode && runsOwnWindow ? setMeta : undefined);
     if (window) {
       return fmtRange(window.startDate, window.endDate);
@@ -399,7 +404,7 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
       .map((e) => e.eventDate)
       .sort();
     return dates.length > 0 ? fmtRange(dates[0], dates[dates.length - 1]) : null;
-  }, [season, boardWindow, setCode, setMeta, liveSeasonCode, events]);
+  }, [season, boardWindow, setCode, setMeta, practice, liveSeasonCode, events]);
   const iconSize = isMobile ? 16 : 18;
 
   const scopeOptions = useMemo<SetFilterOption[]>(() => {
@@ -454,6 +459,24 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
     };
     return [all, ...boardSeasons.map(windowRow)];
   }, [setCode, boardSeasons]);
+
+  const practiceSetOptions = useMemo<SetFilterOption[]>(() => {
+    if (!practice) return [];
+    const allLabel = practice.setCodes.length === 2 ? "Both Sets" : "All Sets";
+    const all: SetFilterOption = {
+      value: AXIS_ALL,
+      label: allLabel,
+      triggerLabel: allLabel,
+      icon: <SideBySideSetGlyphs code={practice.setCodes.join(PAIRED_GLYPH_SEPARATOR)} size={18} />,
+    };
+    const setRow = (code: string): SetFilterOption => ({
+      value: code,
+      label: code,
+      triggerLabel: code,
+      glyphCode: code,
+    });
+    return [all, ...practice.setCodes.map(setRow)];
+  }, [practice]);
 
   const formatOptions = useMemo<InlineFilterOption[]>(() => {
     if (boardHasMocks) {
@@ -534,9 +557,21 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
       />
     ) : null;
 
+  const practiceSetSelector =
+    practiceSetOptions.length > 0 ? (
+      <SetFilterDropdown
+        value={practiceSetCode ?? AXIS_ALL}
+        options={practiceSetOptions}
+        hrefFor={(value) => axisHref(AXIS_PARAM_FORMAT, value)}
+        variant={selectorVariant}
+        triggerClassName={isMobile ? undefined : "!min-w-0"}
+      />
+    ) : null;
+
   const standingsControls = (
     <div className="flex items-center gap-3 ml-4">
       {scopeSelector}
+      {practiceSetSelector}
       {windowSelector}
       {formatSelector}
     </div>
@@ -586,7 +621,7 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
 
   // The season view spans every set, so a name lands on the lifetime profile's pods
   const profileHref = (row: LeaderboardTableRow) => {
-    if (setCode && !practiceBoard(setCode)) {
+    if (setCode && !practice) {
       const profileBoard = podBoardWindowFor(setCode) ? podBoardCode(setCode, boardWindow?.code) : setCode;
       return playerPath(row.slug, profileBoard);
     }

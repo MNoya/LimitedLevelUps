@@ -879,7 +879,7 @@ const podEventSummary = (event: PodEventRow, sets: SetRow[] | null): PodEventSum
 const practiceBoardMeta = (board: PodPracticeBoard): RouteMeta =>
   page(`${board.label} Pod Drafts`, `${board.setCodes.join(" + ")} practice pod standings`, {
     kind: "setSymbol",
-    code: board.setCodes[0],
+    code: board.code,
   });
 
 const podSlugMeta = (rawSlug: string, sets: SetRow[] | null, formatLabel: string | null): RouteMeta => {
