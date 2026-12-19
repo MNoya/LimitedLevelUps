@@ -63,6 +63,7 @@ import {
   practiceBoard,
   practiceBoards,
   practiceBoardLive,
+  practiceBoardSummary,
   practiceBoardTitle,
 } from "../data/podFormats";
 import { cn } from "../lib/utils";
@@ -293,7 +294,10 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
   // A set below the board threshold still resolves its name when opened directly by code
   const directPod = podSetCodes?.find((p) => p.code === activeSet);
   const setMeta =
-    season ?? legacySets.find((s) => s.code === activeSet) ?? (directPod ? podBoardSet(directPod) : undefined);
+    season ??
+    legacySets.find((s) => s.code === activeSet) ??
+    (directPod ? podBoardSet(directPod) : undefined) ??
+    practiceBoardSummary(setCode);
   const boardSeasons = useMemo(() => seasonsPlayed(boardEvents, allSets), [boardEvents, allSets]);
 
   // A format board is already one format, so only a season board buckets. Across every season an

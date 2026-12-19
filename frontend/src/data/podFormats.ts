@@ -116,6 +116,11 @@ export function practiceBoard(code: string | undefined): PodPracticeBoard | unde
   return undefined;
 }
 
+export function practiceBoardSummary(code: string | undefined): SetSummary | undefined {
+  const board = practiceBoard(code);
+  return board ? practiceBoardSet(board) : undefined;
+}
+
 export function practiceBoardTitle(code: string): { title: string; label: string; sets: string } | undefined {
   const board = practiceBoard(code);
   if (!board) {
