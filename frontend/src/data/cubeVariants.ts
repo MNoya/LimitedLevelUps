@@ -1,6 +1,6 @@
 import variantsConfig from "../../../cube_variants.json";
 import type { CubeSeason, SetSummary } from "../types/leaderboard";
-import { CUBE_BASE, CUBE_LIFETIME } from "./utils";
+import { CUBE_BASE, CUBE_LIFETIME, todayIso } from "./utils";
 
 // Arena's cubes, in dropdown order. Same file bot/sets.py reads, so the two never drift.
 export interface CubeVariant {
@@ -148,13 +148,6 @@ export function isCubeBoardLive(board: string | undefined, today = todayIso()): 
   }
   const windows = variant.seasons ?? [];
   return windows.some((r) => today >= r.start_date && today <= r.end_date);
-}
-
-function todayIso(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 function newestBoard(rows: CubeSeason[]): CubeSeason | undefined {

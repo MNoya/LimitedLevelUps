@@ -16,7 +16,7 @@ import { orderByPins, SetSwitcherDesktop, SwitcherChip } from "../components/Set
 import { type InlineFilterOption } from "../components/InlineFilterSelect";
 import { FilterDropdown, type FilterOption } from "../components/FilterDropdown";
 import { SetFilterDropdown, type SetFilterOption } from "../components/SetFilterDropdown";
-import { AAvatar, podEventGlyphCode, setGlyphCode, SetGlyph, Trophy } from "../components/Brand";
+import { AAvatar, podEventGlyphCode, setGlyphCode, SetGlyph, SideBySideSetGlyphs, Trophy } from "../components/Brand";
 import {
   ArrowRight,
   BsAsterisk,
@@ -52,7 +52,18 @@ import {
 import { useNow } from "../lib/countdown";
 import { useIsMobile } from "../lib/use-is-mobile";
 import { POD_SLOTS, easternHourInLocalTime, viewerTimeZoneAbbr } from "../lib/podSlots";
-import { cubeCobraUrl, MIN_BOARD_PODS, podBoardCode, podBoardSet, podBoardWindowFor } from "../data/podFormats";
+import {
+  cubeCobraUrl,
+  MIN_BOARD_PODS,
+  onPodBoard,
+  podBoardCode,
+  podBoardSet,
+  podBoardWindowFor,
+  practiceBoard,
+  practiceBoards,
+  practiceBoardLive,
+  practiceBoardTitle,
+} from "../data/podFormats";
 import { cn } from "../lib/utils";
 import { useSearchParamHref } from "../lib/search-param-href";
 import {
@@ -162,6 +173,11 @@ export function PodsRoute() {
   const legacyBoard = searchParams.get(AXIS_PARAM_SET);
   if (!slug && legacyBoard) return <Navigate to={boardPath(legacyBoard)} replace />;
   if (!slug) return <PodDraftsPage />;
+  const practice = practiceBoard(slug);
+  if (practice) {
+    if (slug !== practice.code) return <Navigate to={{ pathname: `/pods/${practice.code}`, hash }} replace />;
+    return <PodDraftsPage setCode={practice.code} />;
+  }
   if (podSetCodes === undefined || allSets === undefined) {
     return (
       <div className="bg-bg text-text min-h-screen flex flex-col">
@@ -243,8 +259,8 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
     const synthesized = podSetCodes
       .filter((p) => !byCode.has(p.code) && (p.label == null || p.events >= MIN_BOARD_PODS))
       .map(podBoardSet);
-    return [...real, ...synthesized];
-  }, [allSets, podSetCodes]);
+    return [...real, ...synthesized, ...practiceBoards(allEvents)];
+  }, [allSets, podSetCodes, allEvents]);
 
   const homeCode = useMemo(() => {
     const current = currentSeason(allSets);
@@ -255,7 +271,7 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
   const activeSet = season?.code ?? setCode ?? homeCode;
 
   const boardEvents = useMemo(
-    () => (setCode ? allEvents?.filter((e) => e.setCode === setCode) : undefined),
+    () => (setCode ? allEvents?.filter((e) => onPodBoard(setCode, e)) : undefined),
     [setCode, allEvents],
   );
 
@@ -333,6 +349,7 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
     if (!allEvents || !podSetCodes) return { switcherSets: [], switcherPins: [] };
     const pins = legacySets.filter((s) => s.early).map((s) => s.code);
     pins.push("PEASANT");
+    pins.push(...legacySets.filter((s) => practiceBoard(s.code)).map((s) => s.code));
     const liveCode = currentSeason(allSets)?.code;
     if (liveCode) pins.push(liveCode);
     return { switcherSets: orderByPins(legacySets, pins), switcherPins: pins };
@@ -372,7 +389,8 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
   // A season, and a board for the upcoming or live set, print the set's own run; any other board prints its pods
   const boardRange = useMemo(() => {
     const isCurrentSet = !!setMeta?.endDate && (!!setMeta.early || setMeta.code === liveSeasonCode);
-    const window = season ?? boardWindow ?? (setCode && isCurrentSet ? setMeta : undefined);
+    const runsOwnWindow = isCurrentSet || !!practiceBoard(setCode);
+    const window = season ?? boardWindow ?? (setCode && runsOwnWindow ? setMeta : undefined);
     if (window) {
       return fmtRange(window.startDate, window.endDate);
     }
@@ -399,14 +417,18 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
         ) : undefined;
       return { value: s.code, label, triggerLabel: label, glyphCode: setGlyphCode(s), meta };
     };
-    const setRow = (s: SetSummary): SetFilterOption => ({
-      value: `${SCOPE_SET_PREFIX}${s.code}`,
-      label: s.name,
-      triggerLabel: s.name,
-      code: s.code,
-      glyphCode: setGlyphCode(s),
-      section: "By Set",
-    });
+    const setRow = (s: SetSummary): SetFilterOption => {
+      const practiceSets = practiceBoardTitle(s.code)?.sets;
+      return {
+        value: `${SCOPE_SET_PREFIX}${s.code}`,
+        label: practiceSets ?? s.name,
+        triggerLabel: practiceSets ?? s.name,
+        code: s.code,
+        glyphCode: setGlyphCode(s),
+        icon: practiceSets ? <SideBySideSetGlyphs code={practiceSets} size={18} /> : undefined,
+        section: "By Set",
+      };
+    };
     return [all, ...seasons.map(seasonRow), ...switcherSets.map(setRow)];
   }, [seasons, switcherSets, liveSeasonCode]);
 
@@ -564,7 +586,7 @@ export function PodDraftsPage({ setCode }: { setCode?: string } = {}) {
 
   // The season view spans every set, so a name lands on the lifetime profile's pods
   const profileHref = (row: LeaderboardTableRow) => {
-    if (setCode) {
+    if (setCode && !practiceBoard(setCode)) {
       const profileBoard = podBoardWindowFor(setCode) ? podBoardCode(setCode, boardWindow?.code) : setCode;
       return playerPath(row.slug, profileBoard);
     }
@@ -1198,7 +1220,10 @@ function rowHeightClass(stacked: boolean): string {
 }
 
 function rowBodyClass(stacked: boolean): string {
-  return cn("flex-1 min-w-0 flex items-center", stacked ? "gap-2.5 py-2 pl-5 pr-2" : "gap-4 py-2.5 px-4 lg:max-xl:gap-2.5 lg:max-xl:px-3");
+  return cn(
+    "flex-1 min-w-0 flex items-center",
+    stacked ? "gap-2.5 py-2 pl-5 pr-2" : "gap-4 py-2.5 px-4 lg:max-xl:gap-2.5 lg:max-xl:px-3",
+  );
 }
 
 // Leads every pod row so the format reads at a glance, hugging the title next to it
@@ -1935,8 +1960,10 @@ function SetHero({
   championshipLink: { href: string; label: string } | null;
 }) {
   const week = season ? weekOfSet(season) : null;
-  const isLive = (board ?? season?.code) === liveSeasonCode;
+  const isLive = (board ?? season?.code) === liveSeasonCode || (!!board && practiceBoardLive(board));
   const seasonLabel = season ? `${season.code} SEASON` : "ALL SEASONS";
+  const practiceTitle = board ? practiceBoardTitle(board) : undefined;
+  const boardLabel = practiceTitle?.label ?? boardMeta?.name ?? "";
   return (
     <div className="relative px-6 xl:px-10 py-5 border-b border-border bg-surface flex flex-wrap xl:flex-nowrap items-center gap-3 xl:gap-6">
       {board ? (
@@ -1950,10 +1977,10 @@ function SetHero({
         </SectionLabel>
         <div className="flex items-baseline gap-3.5 mt-0.5">
           <span className="font-display tracking-[0.04em]" style={{ fontSize: 56, lineHeight: 0.9 }}>
-            {board ?? "POD DRAFTS"}
+            {practiceTitle?.title ?? board ?? "POD DRAFTS"}
           </span>
           <HeroFormatLabel
-            label={board ? (boardMeta?.name?.toUpperCase() ?? "") : seasonLabel}
+            label={board ? boardLabel.toUpperCase() : seasonLabel}
             cubeHref={board ? cubeCobraUrl(board) : null}
           />
         </div>

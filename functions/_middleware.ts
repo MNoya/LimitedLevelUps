@@ -35,6 +35,7 @@ import { categoryFromSlug, episodeSlugBase } from "../frontend/src/data/episodes
 import { cubeForBoard, cubeVariantForBoard } from "../frontend/src/data/cubeVariants";
 import { CUBE_LIFETIME, isCubeSeasonCode, podDiscordName, stripDiscriminator } from "../frontend/src/data/utils";
 import { POD_SEASON_PARAM, podSeasons } from "../frontend/src/data/podSeasons";
+import { type PodPracticeBoard, practiceBoard } from "../frontend/src/data/podFormats";
 import {
   POD_DRAFTS_DESCRIPTION,
   POD_DRAFTS_TITLE,
@@ -754,6 +755,10 @@ const scryfallImageUrl = async (name: string, set: string | null): Promise<strin
 };
 
 const podSlugRoute = async (rawSlug: string, tail: string[], deckOwner: string | null): Promise<RouteResolution> => {
+  const practice = practiceBoard(rawSlug);
+  if (practice && tail.length === 0) {
+    return resolved(practiceBoardMeta(practice), `/pods/${practice.code}`);
+  }
   const code = rawSlug.toUpperCase();
   const split = rawSlug.lastIndexOf("-");
   const boardQuery = (setCode: string) =>
@@ -870,6 +875,12 @@ const podEventSummary = (event: PodEventRow, sets: SetRow[] | null): PodEventSum
     championRecord: event.champion_record,
   };
 };
+
+const practiceBoardMeta = (board: PodPracticeBoard): RouteMeta =>
+  page(`${board.label} Pod Drafts`, `${board.setCodes.join(" + ")} practice pod standings`, {
+    kind: "setSymbol",
+    code: board.setCodes[0],
+  });
 
 const podSlugMeta = (rawSlug: string, sets: SetRow[] | null, formatLabel: string | null): RouteMeta => {
   const code = rawSlug.toUpperCase();

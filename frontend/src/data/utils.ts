@@ -23,6 +23,13 @@ const MONTHS_SHORT = [
   "Dec.",
 ] as const;
 
+export function todayIso(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
 // "May 8" / "Apr. 8" / "Dec. 23" — parses the YYYY-MM-DD prefix directly to
 // avoid timezone shifts on UTC-stored draft timestamps. Appends the year
 // ("May 8, 2023") when the date is not in the current calendar year.

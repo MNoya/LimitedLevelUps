@@ -1,5 +1,6 @@
 import React from "react";
 import { cubeBoardCode, CUBE_VARIANTS } from "../data/cubeVariants";
+import { PAIRED_GLYPH_SEPARATOR } from "../data/podFormats";
 import { cn } from "../lib/utils";
 
 // LLU brand mark in /public so the public URL is deterministic across dev / prod
@@ -247,6 +248,10 @@ export function SetGlyph({
   size?: number | string;
   className?: string;
 }) {
+  const pair = code.split(PAIRED_GLYPH_SEPARATOR);
+  if (pair.length === 2 && typeof size === "number") {
+    return <PairedSetGlyph codes={pair} size={size} className={className} />;
+  }
   const glyph = glyphSpec(code);
   const fontSize = typeof size === "number" ? size * glyph.scale : `calc(${size} * ${glyph.scale})`;
   return (
@@ -260,6 +265,35 @@ export function SetGlyph({
       ) : (
         <i className={`${glyph.className} ${className}`} style={{ fontSize, lineHeight: 1 }} />
       )}
+    </span>
+  );
+}
+
+function PairedSetGlyph({ codes, size, className }: { codes: string[]; size: number; className: string }) {
+  const part = Math.round(size * 0.76);
+  const front = Math.round(size * 0.3);
+  return (
+    <span
+      className="relative inline-block shrink-0 overflow-visible"
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <span className="absolute" style={{ left: -Math.round(size * 0.12), top: -Math.round(size * 0.06) }}>
+        <SetGlyph code={codes[0]} size={part} className={className} />
+      </span>
+      <span className="absolute" style={{ left: front, top: front + Math.round(size * 0.06) }}>
+        <SetGlyph code={codes[1]} size={part} className={className} />
+      </span>
+    </span>
+  );
+}
+
+export function SideBySideSetGlyphs({ code, size }: { code: string; size: number }) {
+  return (
+    <span className="inline-flex items-center gap-px shrink-0" aria-hidden="true">
+      {code.split(PAIRED_GLYPH_SEPARATOR).map((part) => (
+        <SetGlyph key={part} code={part} size={size} className="text-white shrink-0" />
+      ))}
     </span>
   );
 }
