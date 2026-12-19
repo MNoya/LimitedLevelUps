@@ -216,8 +216,7 @@ async def setup(bot: commands.Bot) -> None:
     async def test_contested(ctx: commands.Context) -> None:
         """Owner-only. Post the contested seats list an ALC Practice shows under its lobby link"""
         contested = ContestedSeats(seats=3, players=tuple(
-            ContestedPlayer(number, name, pods)
-            for number, name, pods in zip((6, 7, 8, 9), HALL_OF_FAME[5:9], (2, 0, 5, 1))
+            ContestedPlayer(name, pods) for name, pods in zip(HALL_OF_FAME[5:9], (2, 0, 5, 1))
         ))
         await ctx.send(contested_seats_body(contested), allowed_mentions=discord.AllowedMentions.none())
 

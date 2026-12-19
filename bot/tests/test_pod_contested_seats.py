@@ -20,11 +20,9 @@ def test_only_the_tier_the_cap_cuts_is_listed_in_signup_order_with_last_week_pod
 
     contested = contested_seats_sync(EVENT_ID, capacity=4)
 
-    listed = [(player.signup_number, player.display_name, player.pods_last_week) for player in contested.players]
+    listed = [(player.display_name, player.pods_last_week) for player in contested.players]
     assert contested.seats == 2
-    assert listed == [
-        (1, HALL_OF_FAME[0], 0), (2, HALL_OF_FAME[1], 2), (3, HALL_OF_FAME[2], 0), (4, HALL_OF_FAME[3], 0),
-    ]
+    assert listed == [(HALL_OF_FAME[0], 0), (HALL_OF_FAME[1], 2), (HALL_OF_FAME[2], 0), (HALL_OF_FAME[3], 0)]
 
 
 def test_nothing_is_contested_when_every_confirmed_player_fits(session, pod):

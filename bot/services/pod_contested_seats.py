@@ -20,7 +20,6 @@ from bot.services.pod_staging import confirmed_first_roster_sync
 
 @dataclass(frozen=True)
 class ContestedPlayer:
-    signup_number: int
     display_name: str
     pods_last_week: int
 
@@ -44,22 +43,21 @@ def contested_seats_sync(event_id: str, capacity: int) -> ContestedSeats | None:
         qualified = qualified_ids_for_event(event.name, event.set_code, event.event_time)
         cut_tier = seat_priority(confirmed[capacity].discord_id, pins, qualified)
         seats = capacity
-        contested_ids: list[str] = []
+        contested_ids: set[str] = set()
         for signup in confirmed:
             tier = seat_priority(signup.discord_id, pins, qualified)
             if tier < cut_tier:
                 seats -= 1
             elif tier == cut_tier:
-                contested_ids.append(signup.discord_id)
-        signup_numbers = _signup_numbers(session, event_id)
+                contested_ids.add(signup.discord_id)
+        signup_order = _signup_order(session, event_id)
         pods = _pods_last_week(session, contested_ids, event_id)
     names = {signup.discord_id: signup.display_name for signup in confirmed}
-    players = [
-        ContestedPlayer(signup_numbers.get(discord_id, 0), names[discord_id], pods.get(discord_id, 0))
-        for discord_id in contested_ids
-    ]
-    players.sort(key=lambda player: player.signup_number)
-    return ContestedSeats(seats=seats, players=tuple(players))
+    players = tuple(
+        ContestedPlayer(names[discord_id], pods.get(discord_id, 0))
+        for discord_id in signup_order if discord_id in contested_ids
+    )
+    return ContestedSeats(seats=seats, players=players)
 
 
 def contested_seats_body(contested: ContestedSeats) -> str:
@@ -67,7 +65,8 @@ def contested_seats_body(contested: ContestedSeats) -> str:
         players=len(contested.players), seats=contested.seats, seat_word="seat" if contested.seats == 1 else "seats",
     )
     rows = [
-        (f"{player.signup_number}.", player.display_name, str(player.pods_last_week)) for player in contested.players
+        (f"{number}.", player.display_name, str(player.pods_last_week))
+        for number, player in enumerate(contested.players, start=1)
     ]
     number_width = max(display_width(cell) for cell in [CONTESTED_SEATS_COLUMNS[0], *(row[0] for row in rows)])
     name_width = max(display_width(cell) for cell in [CONTESTED_SEATS_COLUMNS[1], *(row[1] for row in rows)])
@@ -81,17 +80,16 @@ def contested_seats_body(contested: ContestedSeats) -> str:
     return "\n".join(lines)
 
 
-def _signup_numbers(session: Session, event_id: str) -> dict[str, int]:
-    discord_ids = session.execute(
+def _signup_order(session: Session, event_id: str) -> list[str]:
+    return session.execute(
         select(PodSignalMember.discord_user_id)
         .join(PodSignal, PodSignal.id == PodSignalMember.signal_id)
         .where(PodSignal.event_id == event_id, PodSignalMember.rsvp == RSVP_YES)
         .order_by(PodSignalMember.created_at)
     ).scalars().all()
-    return {discord_id: number for number, discord_id in enumerate(discord_ids, start=1)}
 
 
-def _pods_last_week(session: Session, discord_ids: list[str], event_id: str) -> dict[str, int]:
+def _pods_last_week(session: Session, discord_ids: set[str], event_id: str) -> dict[str, int]:
     now = datetime.now(timezone.utc)
     rows = session.execute(
         select(Player.discord_id, func.count(func.distinct(PodDraftParticipant.event_id)))
