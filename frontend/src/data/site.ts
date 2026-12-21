@@ -7,7 +7,7 @@ export const SITE_LINKS = {
   // Never-expiring invite onto the pod coordination channel, granting Pod Drafters and Pod Draft Queue
   discordPods: "https://discord.gg/p53m9RVn6R",
   patreon: "https://patreon.com/limitedlevelups",
-  github: "https://github.com/mnoya/DischordLeaderboard",
+  github: "https://github.com/MNoya/LimitedLevelUps",
   seventeenLands: "https://www.17lands.com",
   podcast: "https://limitedlevelups.libsyn.com",
   youtube: "https://www.youtube.com/@limitedlevel-ups",

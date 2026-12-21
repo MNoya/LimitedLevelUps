@@ -24,7 +24,7 @@ This skill never drains the whole backlog. It touches only episodes inside the d
 ### 1. Resolve prod DATABASE_URL
 
 ```bash
-cd /home/mnoya/Projects/Personal/DischordLeaderboard
+cd /home/mnoya/Projects/Personal/LimitedLevelUps
 export DATABASE_URL="$(grep '^SUPABASE_DB_URL=' .env.supabase | cut -d= -f2-)"
 ```
 

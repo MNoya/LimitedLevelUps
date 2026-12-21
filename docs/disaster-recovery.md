@@ -8,10 +8,10 @@ Ask Claude "I want to go through disaster recovery to rotate our secret keys" an
 
 | Secret | Used for | Every copy | Rotate at | When it's stale |
 |---|---|---|---|---|
-| Supabase database password | Every bot read and write, the refresh cron, migrations on boot | Railway `DATABASE_URL` on DischordLeaderboard and refresh-cron, local `.env.supabase` `SUPABASE_DB_URL` | https://supabase.com/dashboard/project/yrecdosksgigpceholjl/settings/database | Bot and cron lose the database at their next reconnect |
-| Discord bot token, DisChord Bot#1519 | The bot itself, botlog posts from the cron, deck screenshot link refresh on the site | Railway `DISCORD_BOT_TOKEN` on DischordLeaderboard and refresh-cron, Supabase edge function secret `DISCORD_BOT_TOKEN`, local `.env` `DISCORD_BOT_TOKEN_PROD` for triage-reports | https://discord.com/developers/applications/1466076574372724819/bot | Bot offline immediately. Deck screenshots older than a day stop loading on the site |
+| Supabase database password | Every bot read and write, the refresh cron, migrations on boot | Railway `DATABASE_URL` on LimitedLevelUps and refresh-cron, local `.env.supabase` `SUPABASE_DB_URL` | https://supabase.com/dashboard/project/yrecdosksgigpceholjl/settings/database | Bot and cron lose the database at their next reconnect |
+| Discord bot token, DisChord Bot#1519 | The bot itself, botlog posts from the cron, deck screenshot link refresh on the site | Railway `DISCORD_BOT_TOKEN` on LimitedLevelUps and refresh-cron, Supabase edge function secret `DISCORD_BOT_TOKEN`, local `.env` `DISCORD_BOT_TOKEN_PROD` for triage-reports | https://discord.com/developers/applications/1466076574372724819/bot | Bot offline immediately. Deck screenshots older than a day stop loading on the site |
 | Cloudflare KV token, account token `llu-bot-kv` | The cron writes live card stats to the `llu-card-stats` KV namespace | Railway `CLOUDFLARE_KV_TOKEN` on refresh-cron | https://dash.cloudflare.com/a704af6840efc2087f25a52c191b4e66/api-tokens | Live card stats on the site go stale. The failure is logged and the refresh keeps running |
-| YouTube Data API key | Bot media sync of new episodes, the site's `/api/youtube` video feed | Railway `YOUTUBE_API_KEY` on DischordLeaderboard, Cloudflare Pages `YOUTUBE_API_KEY` secret on project `limitedlevelups` | https://console.cloud.google.com/apis/credentials | New episodes stop syncing. The site's video sections go empty |
+| YouTube Data API key | Bot media sync of new episodes, the site's `/api/youtube` video feed | Railway `YOUTUBE_API_KEY` on LimitedLevelUps, Cloudflare Pages `YOUTUBE_API_KEY` secret on project `limitedlevelups` | https://console.cloud.google.com/apis/credentials | New episodes stop syncing. The site's video sections go empty |
 
 ### Secrets Railway never held
 
@@ -59,7 +59,7 @@ push() { val "$2" | tr -d '\n' | railway variable set "$2" --stdin --service "$1
 
 `push` sends the value through stdin so it never lands in shell history or process arguments, and `--skip-deploys` saves it without restarting the service. Never print a secret value. Print lengths, digests or HTTP codes.
 
-Service names: `DischordLeaderboard` is the bot, `refresh-cron` is the 4-hourly refresh. Cloudflare account ID `a704af6840efc2087f25a52c191b4e66` is the chordocoach account, which owns the Pages project and the KV namespace.
+Service names: `LimitedLevelUps` is the bot, `refresh-cron` is the 4-hourly refresh. Cloudflare account ID `a704af6840efc2087f25a52c191b4e66` is the chordocoach account, which owns the Pages project and the KV namespace.
 
 ## Step 0. Preflight
 
@@ -84,7 +84,7 @@ Service names: `DischordLeaderboard` is the bot, `refresh-cron` is the 4-hourly 
 
 ```bash
 psql "$(val DATABASE_URL)" -XAtc "select 'ok'"
-psql "$(railway_val DischordLeaderboard DATABASE_URL)" -XAtc "select 'ok'"
+psql "$(railway_val LimitedLevelUps DATABASE_URL)" -XAtc "select 'ok'"
 ```
 
    The second must fail with `password authentication failed`. If it still connects, the reset was not confirmed.
@@ -92,18 +92,18 @@ psql "$(railway_val DischordLeaderboard DATABASE_URL)" -XAtc "select 'ok'"
 
 ```bash
 curl -s -H "Authorization: Bot $(val DISCORD_BOT_TOKEN)" https://discord.com/api/v10/users/@me | jq -r .username
-curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bot $(railway_val DischordLeaderboard DISCORD_BOT_TOKEN)" https://discord.com/api/v10/users/@me
+curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bot $(railway_val LimitedLevelUps DISCORD_BOT_TOKEN)" https://discord.com/api/v10/users/@me
 ```
 
 4. Push both values to both services, then deploy each service once:
 
 ```bash
-for s in DischordLeaderboard refresh-cron; do push $s DATABASE_URL; push $s DISCORD_BOT_TOKEN; done
-railway redeploy --service DischordLeaderboard --yes
+for s in LimitedLevelUps refresh-cron; do push $s DATABASE_URL; push $s DISCORD_BOT_TOKEN; done
+railway redeploy --service LimitedLevelUps --yes
 railway redeploy --service refresh-cron --yes
 ```
 
-5. Watch `railway deployment list --service DischordLeaderboard` until SUCCESS, then confirm `railway logs --service DischordLeaderboard` shows `logged in as DisChordBot#1519` with no database errors. If the redeploy answers that deploys are paused, start the local fallback at the end of this file.
+5. Watch `railway deployment list --service LimitedLevelUps` until SUCCESS, then confirm `railway logs --service LimitedLevelUps` shows `logged in as DisChordBot#1519` with no database errors. If the redeploy answers that deploys are paused, start the local fallback at the end of this file.
 
 **Move on when** the bot is logged in and its log is clean.
 
@@ -165,8 +165,8 @@ curl -s "https://www.googleapis.com/youtube/v3/channels?part=id&forHandle=limite
 2. Push it to the bot and redeploy:
 
 ```bash
-push DischordLeaderboard YOUTUBE_API_KEY
-railway redeploy --service DischordLeaderboard --yes
+push LimitedLevelUps YOUTUBE_API_KEY
+railway redeploy --service LimitedLevelUps --yes
 ```
 
 3. Set the Cloudflare Pages copy with `CLOUDFLARE_API_TOKEN_CHORDO` from `.env.cloudflare`, and confirm the response still lists the `CARD_STATS` binding:
@@ -198,7 +198,7 @@ gh run rerun "$(gh run list --workflow deploy-pages.yml --status success --limit
 
 Use it when Railway can't deploy. Runs the bot from this machine with Railway's variables.
 
-1. Pick the commit. The bot applies pending migrations against prod on startup, so run a commit you are willing to migrate prod to. `railway deployment list --service DischordLeaderboard --json | jq -r '.[0].meta.commitHash'` gives the last commit Railway ran.
+1. Pick the commit. The bot applies pending migrations against prod on startup, so run a commit you are willing to migrate prod to. `railway deployment list --service LimitedLevelUps --json | jq -r '.[0].meta.commitHash'` gives the last commit Railway ran.
 2. Make a clean worktree. It has no `.env`, so local dev settings stay out:
 
 ```bash
@@ -208,7 +208,7 @@ git worktree add --detach /tmp/llu-prod-bot <commit>
 3. Start it in the background with Railway's variables, clearing the git variables so it skips the "Bot redeployed" post:
 
 ```bash
-railway run --service DischordLeaderboard -- bash -c 'unset RAILWAY_GIT_COMMIT_SHA RAILWAY_GIT_COMMIT_MESSAGE; cd /tmp/llu-prod-bot && exec /home/mnoya/Projects/Personal/DischordLeaderboard/.venv/bin/python -u -m bot.main' > /tmp/llu-prod-bot.log 2>&1
+railway run --service LimitedLevelUps -- bash -c 'unset RAILWAY_GIT_COMMIT_SHA RAILWAY_GIT_COMMIT_MESSAGE; cd /tmp/llu-prod-bot && exec /home/mnoya/Projects/Personal/LimitedLevelUps/.venv/bin/python -u -m bot.main' > /tmp/llu-prod-bot.log 2>&1
 ```
 
 4. Confirm `/tmp/llu-prod-bot.log` shows `logged in as DisChordBot#1519`.

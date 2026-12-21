@@ -1,6 +1,6 @@
 ---
 name: add-set
-description: Add a Magic set to the DischordLeaderboard rotation. Takes a 3-4 letter set code (e.g. SOS). Looks up the official name and Arena release date, decides whether the set is the new active (rotate) or a historical backfill (insert chronologically), updates bot/sets.py, runs seed + refresh against the local DATABASE_URL, and creates a commit. User pushes manually.
+description: Add a Magic set to the Limited Level-Ups rotation. Takes a 3-4 letter set code (e.g. SOS). Looks up the official name and Arena release date, decides whether the set is the new active (rotate) or a historical backfill (insert chronologically), updates bot/sets.py, runs seed + refresh against the local DATABASE_URL, and creates a commit. User pushes manually.
 ---
 
 # add-set

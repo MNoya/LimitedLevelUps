@@ -7,7 +7,7 @@ description: Triage every card in the Todoist ToDo section, the Discord player r
 
 The LLU project's 🔧 ToDo section holds two kinds of card. When the owner reacts 📝 to a Discord message, the bot files it there with the `discord` label: the title is the player's message, and the description starts with `Reported by: <username>` and ends with the message's Discord link. The owner also adds cards of their own by hand. This skill turns every card into investigated work so the owner opens a finished diagnosis instead of a bare note.
 
-Work in `/home/mnoya/Projects/Personal/DischordLeaderboard`. Read its `CLAUDE.md` and the project memory first: they hold the architecture, the conventions and where prod lives.
+Work in `/home/mnoya/Projects/Personal/LimitedLevelUps`. Read its `CLAUDE.md` and the project memory first: they hold the architecture, the conventions and where prod lives.
 
 ## 1. Find the cards
 

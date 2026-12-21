@@ -1,6 +1,6 @@
 ---
 name: tier-list
-description: Add or refresh a set's tier list and archetype skeletons on the DischordLeaderboard site. Takes a set code plus the reviewers' 17lands tier_list URLs and up to ten sealeddeck archetype pool URLs. Edits frontend/src/data/constants.ts and skeletons.ts, bakes each pool's cards with cmc from Scryfall, and typechecks. Never commits.
+description: Add or refresh a set's tier list and archetype skeletons on the Limited Level-Ups site. Takes a set code plus the reviewers' 17lands tier_list URLs and up to ten sealeddeck archetype pool URLs. Edits frontend/src/data/constants.ts and skeletons.ts, bakes each pool's cards with cmc from Scryfall, and typechecks. Never commits.
 ---
 
 # tier-list

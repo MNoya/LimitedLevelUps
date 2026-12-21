@@ -1,61 +1,65 @@
-# DischordLeaderboard
+# Limited Level-Ups
 
-A community leaderboard for an MTG Arena Discord server (**LLU** — Limited Level-Ups). Players link their [17lands](https://17lands.com) profile through a Discord bot; their drafts are pulled, scored with a custom formula, and ranked on a public site.
+Leaderboard, Discord bot and website for the Limited Level-Ups community, a podcast, YouTube channel and Discord server for Magic: The Gathering Limited players.
 
-- **Site**: https://limitedlevelups.com/ (`dischord.pages.dev` redirects here; branch previews live at `<branch>.dischord.pages.dev`)
-- **Bot**: invite-only to the LLU server; commands work in-server and in DM
-- **Stack**: Python `discord.py` bot · React + Vite frontend · Supabase Postgres · Railway + Cloudflare Pages
+Players link their [17lands](https://17lands.com) profile through Discord. The bot pulls their drafts, scores them and ranks players within the current Magic set.
 
-## Repo layout
+- **Website**: https://limitedlevelups.com/, React, Vite, TanStack Query and Tailwind on Cloudflare Pages
+- **Bot**: `discord.py` on Railway
+- **Database**: Postgres on Supabase
+
+Both deploy from `master`.
+
+## Layout
 
 ```
-bot/          Discord bot, 17lands integration, scoring, migrations
-frontend/     React + Vite SPA, deployed to Cloudflare Pages
-functions/    Cloudflare Pages Functions (SPA fallback)
-docs/         Player-facing guides
-spec/archive/ Point-in-time design notes, not current behavior
-alembic/      DB migrations
-legacy/       Original spreadsheet-era code, kept for reference
+bot/          Discord bot, 17lands integration, scheduled tasks, scoring in bot/scoring.py
+alembic/      Database migrations
+frontend/     Website
+functions/    Cloudflare Pages Functions
+supabase/     Supabase edge functions, config and migrations
+docs/         Guides and runbooks
+spec/         Feature specs
 ```
 
-## Quickstart (local dev)
+`scoring_buckets.json` and `cube_variants.json` at the root are registries the bot and the website both read.
+
+## Local setup
 
 ```bash
-# 1. Postgres
 docker run -d --name dischord-pg -p 5433:5432 \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=devpw -e POSTGRES_DB=dischord \
-  postgres:16-alpine
+  postgres:17-alpine
 
-# 2. Python
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
-cp .env.example .env  # then fill in DISCORD_BOT_TOKEN, DISCORD_GUILD_ID
+.venv/bin/pre-commit install
+cp .env.example .env
+```
 
-# 3. Schema + seed
+Fill in `DISCORD_BOT_TOKEN` in `.env`, then:
+
+```bash
 .venv/bin/alembic upgrade head
 .venv/bin/python -m bot.scripts.seed_sets
-
-# 4. Run
 .venv/bin/python -u -m bot.main
 ```
 
-Frontend:
+Website, on port 5173:
+
 ```bash
-cd frontend && npm install && npm run dev   # http://localhost:5173/
+cd frontend && npm install && npm run dev
 ```
 
-Without `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`, the frontend runs against bundled fixtures.
+The website reads production data by default. To read the local database, run `.venv/bin/python -m bot.scripts.local_supabase_proxy` and start the website with `VITE_DATA_MODE=local`. `VITE_DATA_MODE=mock` uses bundled fixtures.
 
 ## Tests
 
 ```bash
 .venv/bin/pytest bot/tests/
+npm --prefix frontend test
 ```
 
-Tests use [`testcontainers[postgres]`](https://testcontainers.com/modules/postgres/) — Docker must be running.
+The bot tests need Docker for a Postgres testcontainer, or a `TEST_DATABASE_URL`.
 
-## Further reading
-
-- `CLAUDE.md` — architecture, conventions, operational notes
-- `spec/pod-coordination.md` — the pod-draft workflow end to end, reference for agents
-- `spec/archive/` — how features were designed at the time they were built; the code is the truth now
+Architecture and conventions: `CLAUDE.md`
