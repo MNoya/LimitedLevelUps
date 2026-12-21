@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { frontFace } from "../../lib/cardSlug";
+import { collectionCardName, frontFace } from "../../lib/cardSlug";
 import { cn } from "../../lib/utils";
 import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsMobile } from "../../lib/use-is-mobile";
 import { Tooltip } from "../Tooltip";
@@ -10,7 +10,9 @@ import { ManaCost } from "../ManaPips";
 import { PreviewShell, previewAnchorFor, type PreviewAnchor } from "../TierGrid";
 import { useFallbackImage } from "../pod/review/ReviewCard";
 import { usePageTitleOverride } from "../DocumentTitle";
+import { SetGlyph } from "../Brand";
 import { cardImageSources, cardImagesFromUrls } from "../../data/cardImages";
+import { PLAYSET } from "../../data/collectionSets";
 import { useSetCardPool } from "../../data/setCards";
 import type { SetCard, SetCardPool } from "../../data/setCardPool";
 import { useDraftRates } from "../../data/trackerDrafts";
@@ -18,6 +20,7 @@ import { CompletionPanel, type CompletionStats, type ProjectionLedger } from "./
 import {
   fetchCollection,
   fetchSetEconomy,
+  fetchUnlockedPrintings,
   saveCollectionCounts,
   saveSetEconomy,
   EMPTY_ECONOMY,
@@ -51,21 +54,39 @@ const RARITY_STYLE = {
 
 type RarityStyle = (typeof RARITY_STYLE)["rare"];
 
-function collectionLookup(counts: CollectionCount[] | undefined): (name: string) => number {
+function collectionLookup(
+  counts: CollectionCount[] | undefined,
+  setCodes: Map<string, string>,
+): (name: string) => number {
   const owned = new Map<string, number>();
-  for (const c of counts ?? []) {
-    owned.set(c.cardName, c.owned);
-    owned.set(frontFace(c.cardName), c.owned);
+  for (const count of counts ?? []) {
+    if (setCodes.get(count.cardName) === count.setCode) {
+      owned.set(count.cardName, count.owned);
+    }
   }
-  return (name) => owned.get(name) ?? owned.get(frontFace(name)) ?? 0;
+  return (name) => owned.get(collectionCardName(name)) ?? 0;
 }
 
-/** owned counts copies so a playset is `cards * 4`, held counts cards with at least one copy */
+function printingSetCodes(setCode: string, pool: SetCardPool | undefined): Map<string, string> {
+  const setCodes = new Map<string, string>();
+  for (const card of pool?.specialGuests ?? []) {
+    setCodes.set(collectionCardName(card.name), pool!.specialGuestsSetCode);
+  }
+  for (const card of pool?.alchemy ?? []) {
+    setCodes.set(collectionCardName(card.name), `Y${setCode}`);
+  }
+  for (const card of pool?.cards ?? []) {
+    setCodes.set(collectionCardName(card.name), setCode);
+  }
+  return setCodes;
+}
+
+/** owned counts copies so a playset is `cards * PLAYSET`, held counts cards with at least one copy */
 function tallySections(sections: ColorSection[], lookup: (name: string) => number) {
   const cards = sections.flatMap((s) => s.cards);
   const copies: CopyHistogram = [0, 0, 0, 0, 0];
   for (const card of cards) {
-    copies[Math.min(lookup(card), 4)] += 1;
+    copies[Math.min(lookup(card), PLAYSET)] += 1;
   }
   const owned = cards.reduce((n, c) => n + lookup(c), 0);
   const held = cards.reduce((n, c) => n + (lookup(c) > 0 ? 1 : 0), 0);
@@ -74,7 +95,7 @@ function tallySections(sections: ColorSection[], lookup: (name: string) => numbe
     copies,
     owned,
     held,
-    pct: cards.length ? Math.round((owned / (cards.length * 4)) * 100) : 0,
+    pct: cards.length ? Math.round((owned / (cards.length * PLAYSET)) * 100) : 0,
     heldPct: cards.length ? Math.round((held / cards.length) * 100) : 0,
   };
 }
@@ -90,12 +111,14 @@ export function Collection({
   const lists = useMemo(() => pool && collectionLists(pool), [pool]);
   const { data: counts } = useQuery({
     queryKey: ["tracker-collection", setCode],
-    queryFn: () => fetchCollection(setCode),
+    queryFn: () => fetchCollection([setCode, `Y${setCode}`, pool!.specialGuestsSetCode]),
     staleTime: 60_000,
+    enabled: Boolean(pool),
   });
 
-  const lookup = useMemo(() => collectionLookup(counts), [counts]);
-  const { setCount, syncFailed } = useCollectionSync(setCode);
+  const setCodes = useMemo(() => printingSetCodes(setCode, pool), [setCode, pool]);
+  const lookup = useMemo(() => collectionLookup(counts, setCodes), [counts, setCodes]);
+  const { setCount, syncFailed } = useCollectionSync(setCode, setCodes);
 
   const cardImages = useMemo(
     () => cardImagesFromUrls(
@@ -113,12 +136,17 @@ export function Collection({
     await saveSetEconomy(setCode, patch);
     qc.invalidateQueries({ queryKey: ["tracker-economy", setCode] });
   };
-  const [preview, setPreview] = useState<{ sources: string[]; anchor: PreviewAnchor } | null>(null);
+  const [preview, setPreview] = useState<HoveredCard | null>(null);
   const clearPreview = useCallback(() => setPreview(null), []);
   const showPreview = useCallback(
     (el: HTMLElement, card: string) =>
-      setPreview({ sources: cardImageSources(card, setCode, cardImages), anchor: previewAnchorFor(el) }),
-    [setCode, cardImages],
+      setPreview({
+        card,
+        setCode: setCodes.get(collectionCardName(card)) ?? setCode,
+        sources: cardImageSources(card, setCode, cardImages),
+        anchor: previewAnchorFor(el),
+      }),
+    [setCode, setCodes, cardImages],
   );
   const [opened, setOpened] = useState<{ card: string; sources: string[] } | null>(null);
   const closeOpened = useCallback(() => setOpened(null), []);
@@ -132,20 +160,19 @@ export function Collection({
   const draftRates = useDraftRates(slug, setCode, accountId);
   const [copiesMode, setCopiesMode] = useState<"playset" | "singles">("playset");
   const [shownRarity, setShownRarity] = useState<"rare" | "mythic">("rare");
-  const [passUnlocked, setPassUnlocked] = useStoredPassUnlocked(setCode);
 
   if (isLoading) return <div className="px-5 md:px-10 py-8 text-muted text-[14px]">Loading {setCode} cards</div>;
   if (error || !lists || lists.rares.length + lists.mythics.length === 0) return <div className="px-5 md:px-10 py-8 text-red text-[14px]">Scryfall has no rares or mythics for {setCode}</div>;
 
   const rare = tallySections(lists.rares, lookup);
   const myth = tallySections(lists.mythics, lookup);
-  const eco = { ...(economy ?? EMPTY_ECONOMY), passUnlocked };
+  const eco = economy ?? EMPTY_ECONOMY;
   const packRules = setPackRulesFor(setCode);
   const projection = packRules && projectCompletion(eco, rare, myth, packRules);
   // Side by side the way the spreadsheet tab held them, stacked on a phone
   const columnsCls = isMobile ? "grid-cols-1" : narrow ? "grid-cols-2" : "grid-cols-2 xl:grid-cols-4";
   const sectionsCls = isMobile || narrow ? "grid-cols-1" : "grid-cols-1 xl:grid-cols-2";
-  const passPacksLeft = packRules && remainingMasteryPacks(eco.masteryLevel, packRules.track, passUnlocked);
+  const passPacksLeft = packRules && remainingMasteryPacks(eco.masteryLevel, packRules.track, eco.passUnlocked);
   const futurePacks = passPacksLeft == null ? null : passPacksLeft + eco.rankedSeasonPacks;
   const packsToOpen = futurePacks == null ? null : eco.packsOwned + futurePacks;
   const rareMath = packRules && packsToRareComplete(eco, rare, packRules);
@@ -155,7 +182,7 @@ export function Collection({
     {
       key: "rare" as const, label: "RARES", sections: lists.rares, rarity: RARITY_STYLE.rare,
       owned: playsets ? rare.owned : rare.held,
-      total: playsets ? rare.cards * 4 : rare.cards,
+      total: playsets ? rare.cards * PLAYSET : rare.cards,
       pct: playsets ? rare.pct : rare.heldPct,
       projected: playsets ? projection?.rarePct ?? null : null,
       stats: {
@@ -171,7 +198,7 @@ export function Collection({
     {
       key: "mythic" as const, label: "MYTHICS", sections: lists.mythics, rarity: RARITY_STYLE.mythic,
       owned: playsets ? myth.owned : myth.held,
-      total: playsets ? myth.cards * 4 : myth.cards,
+      total: playsets ? myth.cards * PLAYSET : myth.cards,
       pct: playsets ? myth.pct : myth.heldPct,
       projected: playsets ? projection?.mythicPct ?? null : null,
       stats: {
@@ -219,7 +246,8 @@ export function Collection({
                        onCommit={(n) => saveEconomy({ rankedSeasonPacks: n })} />
           <DerivedCell label="PASS PACKS" value={passPacksLeft}
                        tooltip="Pass Packs left on the track"
-                       accessory={<PassUnlockedCheckbox checked={passUnlocked} onChange={setPassUnlocked} />} />
+                       accessory={<PassUnlockedCheckbox checked={eco.passUnlocked}
+                                                          onChange={(checked) => saveEconomy({ passUnlocked: checked })} />} />
           <DerivedCell label="FUTURE PACKS" value={futurePacks}
                        tooltip="Pass Packs plus Ranked Packs" />
           <DerivedCell label="TO OPEN" value={packsToOpen}
@@ -307,9 +335,9 @@ const COLLECTION_SYNC_DELAY_MS = 700;
 
 // A click updates the cached count immediately and queues a background upsert, so a burst of edits
 // flushes as one batch after the clicks stop
-function useCollectionSync(setCode: string) {
+function useCollectionSync(setCode: string, setCodes: Map<string, string>) {
   const qc = useQueryClient();
-  const pending = useRef(new Map<string, number>());
+  const pending = useRef(new Map<string, CollectionCount>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [syncFailed, setSyncFailed] = useState(false);
 
@@ -319,10 +347,10 @@ function useCollectionSync(setCode: string) {
       timer.current = null;
     }
     if (pending.current.size === 0) return;
-    const batch = [...pending.current].map(([cardName, owned]) => ({ cardName, owned }));
+    const batch = [...pending.current.values()];
     pending.current.clear();
     try {
-      await saveCollectionCounts(setCode, batch);
+      await saveCollectionCounts(batch);
       setSyncFailed(false);
     } catch {
       setSyncFailed(true);
@@ -331,15 +359,17 @@ function useCollectionSync(setCode: string) {
   }, [setCode, qc]);
 
   const setCount = useCallback((card: string, owned: number) => {
+    const cardName = collectionCardName(card);
+    const count = { setCode: setCodes.get(cardName) ?? setCode, cardName, owned };
     qc.setQueryData<CollectionCount[]>(["tracker-collection", setCode], (old) => {
-      const next = (old ?? []).filter((c) => c.cardName !== card);
-      next.push({ cardName: card, owned });
+      const next = (old ?? []).filter((c) => c.cardName !== cardName || c.setCode !== count.setCode);
+      next.push(count);
       return next;
     });
-    pending.current.set(card, owned);
+    pending.current.set(`${count.setCode}|${cardName}`, count);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { void flush(); }, COLLECTION_SYNC_DELAY_MS);
-  }, [setCode, qc, flush]);
+  }, [setCode, setCodes, qc, flush]);
 
   useEffect(() => {
     const flushOnHide = () => { if (document.hidden) void flush(); };
@@ -387,13 +417,13 @@ function CardSection({
       <header className="flex items-baseline gap-2 px-2.5 py-1.5" style={{ background }}>
         <span className="font-display text-[15px] tracking-[0.16em] text-bg">{label}</span>
         <span className="font-display tabular-nums ml-auto text-[15px] text-bg">
-          {owned}/{cards.length * (playsets ? 4 : 1)}
+          {owned}/{cards.length * (playsets ? PLAYSET : 1)}
         </span>
       </header>
       <div className="flex flex-col gap-[1px] bg-border">
         {identities
-          ? identityGroups(cards, identities).map((group) => (
-            <div key={group.colors.join("")} className="flex gap-[1px]">
+          ? identityGroups(cards, identities).map((group, index) => (
+            <div key={`${index}-${group.colors.join("")}`} className="flex gap-[1px]">
               <i className="w-1 shrink-0" style={{ background: identityStripBackground(group.colors) }} />
               <div className="flex flex-1 min-w-0 flex-col gap-[1px]">
                 {group.cards.map(renderRow)}
@@ -431,13 +461,41 @@ function identityGroups(cards: string[], identities: Record<string, string[]>) {
   return groups;
 }
 
-function CardPreview({ sources, anchor }: { sources: string[]; anchor: PreviewAnchor }) {
+interface HoveredCard {
+  card: string;
+  setCode: string;
+  sources: string[];
+  anchor: PreviewAnchor;
+}
+
+function CardPreview({ card, setCode, sources, anchor }: HoveredCard) {
   const { src, onError } = useFallbackImage(sources);
+  const { data: printings } = useQuery({
+    queryKey: ["tracker-printings", card],
+    queryFn: () => fetchUnlockedPrintings(card),
+    staleTime: 60_000,
+  });
   if (!src) return null;
+  const ownedIn = (printings ?? []).map((printing) => printing.setCode);
+  const ownedElsewhere = ownedIn.some((code) => code !== setCode);
   return (
     <PreviewShell anchor={anchor}>
-      <img src={src} alt="" onError={onError} className="w-full rounded-[10px]" />
+      <img src={src} alt="" onError={onError} className="w-full rounded-[4.75%/3.5%]" />
+      {ownedElsewhere && <OwnedSets setCodes={ownedIn} />}
     </PreviewShell>
+  );
+}
+
+function OwnedSets({ setCodes }: { setCodes: string[] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-1.5 pb-0.5 pt-2">
+      {setCodes.map((code) => (
+        <span key={code} className="flex items-center gap-1 font-display text-[14px] tracking-[0.06em] text-text">
+          <SetGlyph code={code} size={14} />
+          {code}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -609,29 +667,6 @@ function PassUnlockedCheckbox({ checked, onChange }: { checked: boolean; onChang
   );
 }
 
-function useStoredPassUnlocked(setCode: string): [boolean, (unlocked: boolean) => void] {
-  const storageKey = `tracker-pass-unlocked:${setCode}`;
-  const [unlocked, setUnlocked] = useState(() => readStoredFlag(storageKey));
-  useEffect(() => { setUnlocked(readStoredFlag(storageKey)); }, [storageKey]);
-  const store = useCallback((next: boolean) => {
-    setUnlocked(next);
-    try {
-      window.localStorage.setItem(storageKey, next ? "1" : "0");
-    } catch {
-      return;
-    }
-  }, [storageKey]);
-  return [unlocked, store];
-}
-
-function readStoredFlag(storageKey: string): boolean {
-  try {
-    return window.localStorage.getItem(storageKey) === "1";
-  } catch {
-    return false;
-  }
-}
-
 const CardRow = memo(function CardRow({
   card, owned, cost, besideStrip = false, touch = false, onSet, onOpen, onHover, onLeave,
 }: {
@@ -647,7 +682,7 @@ const CardRow = memo(function CardRow({
 }) {
   const nameRef = useShrinkToFit(frontFace(card), NAME_MAX_PX, NAME_MIN_PX);
   const nextCount = () => {
-    if (owned < 4) return owned + 1;
+    if (owned < PLAYSET) return owned + 1;
     return touch ? 0 : null;
   };
 
@@ -687,7 +722,7 @@ const CardRow = memo(function CardRow({
           "font-display tabular-nums text-[16px] shrink-0 text-center select-none",
           touch ? "w-11" : "w-9",
           "border-0 border-l border-border outline-none hover:bg-surface2",
-          owned === 4 ? "bg-green/15 text-green" : "bg-bg text-text",
+          owned === PLAYSET ? "bg-green/15 text-green" : "bg-bg text-text",
         )}
       >
         {owned}

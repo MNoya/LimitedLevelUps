@@ -33,6 +33,7 @@ import { SET_POLL_PATH } from "./data/setPollMeta";
 import { SET_TIERS_ENTRY_PATH, SET_TIERS_SEGMENT } from "./data/setTiersMeta";
 import {
   ABOUT_TITLE,
+  COLLECTION_TITLE,
   DAILY_SEALED_TITLE,
   HALL_OF_FAME_TITLE,
   MY_PROFILE_TITLE,
@@ -76,6 +77,12 @@ const SetTiersPage = lazyPage(
   new RegExp(`^/player/[^/]+/${SET_TIERS_SEGMENT}$`),
   SET_TIERS_TITLE,
   { phoneHeader: (pathname) => <SetTiersPhoneHeader backTo={lifetimePlayerPath(pathname.split("/")[2])} /> },
+);
+const CollectionPage = lazyPage(
+  () => import("./pages/CollectionPage"),
+  "CollectionPage",
+  /^\/player\/[^/]+\/collection(\/|$)/,
+  COLLECTION_TITLE,
 );
 const PlayerPage = lazyPage(
   () => import("./pages/PlayerPage"),
@@ -202,6 +209,8 @@ export const appRoutes = () => (
     <Route path="/player/profile" element={<MyProfilePage />} />
     <Route path="/player/:slug" element={<PlayerPage />} />
     <Route path={`/player/:slug/${SET_TIERS_SEGMENT}`} element={<SetTiersPage />} />
+    <Route path="/player/:slug/collection" element={<CollectionPage />} />
+    <Route path="/player/:slug/collection/:setCode" element={<CollectionPage />} />
     <Route path="/player/:slug/:setCode" element={<PlayerPage />} />
     <Route path="/player/:slug/:setCode/:trackerTab" element={<PlayerPage />} />
     <Route path="/leaderboard/player/:slug" element={<LegacyPlayerRedirect />} />

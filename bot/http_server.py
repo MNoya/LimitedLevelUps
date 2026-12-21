@@ -11,6 +11,7 @@ from datetime import date
 import aiohttp
 from aiohttp import web
 from discord.ext import commands
+from pydantic import ValidationError
 
 from bot.commands.messages import BOT_LOG_JOINED, BOT_LOG_REJOINED
 from bot.config import PRODUCTION_GUILD_ID, is_admin, settings
@@ -23,6 +24,14 @@ from bot.services.seventeenlands import SeventeenLandsClient
 from bot.services.discord_rest import DiscordRest
 from bot.services.site_join import JOIN_ERROR_STATUS, SiteIdentity, SiteJoin
 from bot.services.wrapped_share import FIRST_WRAPPED_YEAR, MAX_IMAGE_BYTES, SHARE_HTTP_STATUS, WrappedShare
+from bot.services.tracker_arena_sync import (
+    create_sync_key,
+    revoke_sync_key,
+    save_arena_sync,
+    sync_key_status,
+    user_id_for_discord,
+    user_id_for_key,
+)
 from bot.services.tracker_detail import is_tracker_player, run_tracker_refresh
 from bot.services.transcript_cards import apply_transcript_edit
 
@@ -34,7 +43,7 @@ _verified_tokens: dict[str, tuple[str, float]] = {}
 def _cors_headers() -> dict[str, str]:
     return {
         "Access-Control-Allow-Origin": settings.public_site_url,
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "authorization, content-type",
         "Access-Control-Max-Age": "86400",
     }
@@ -84,6 +93,48 @@ async def _handle_refresh(request: web.Request) -> web.Response:
     return web.json_response(result, headers=_cors_headers())
 
 
+def _run_sync_key_action(discord_id: str, method: str) -> dict | None:
+    actions = {"GET": sync_key_status, "POST": create_sync_key, "DELETE": revoke_sync_key}
+    with SessionLocal() as session:
+        user_id = user_id_for_discord(session, discord_id)
+        return actions[method](session, user_id) if user_id else None
+
+
+async def _handle_sync_key(request: web.Request) -> web.Response:
+    discord_id = await _require_user(request)
+    if isinstance(discord_id, web.Response):
+        return discord_id
+    if not is_tracker_player(discord_id):
+        return web.json_response({"error": "forbidden"}, status=403, headers=_cors_headers())
+    result = await asyncio.to_thread(_run_sync_key_action, discord_id, request.method)
+    if result is None:
+        return web.json_response({"error": "unknown account"}, status=404, headers=_cors_headers())
+    return web.json_response(result, headers=_cors_headers())
+
+
+def _user_id_for_sync_key(key: str) -> str | None:
+    with SessionLocal() as session:
+        return user_id_for_key(session, key)
+
+
+def _save_arena_sync(user_id: str, body: bytes) -> dict:
+    with SessionLocal() as session:
+        return save_arena_sync(session, user_id, body)
+
+
+async def _handle_arena_sync(request: web.Request) -> web.Response:
+    key = _bearer_token(request)
+    user_id = await asyncio.to_thread(_user_id_for_sync_key, key) if key else None
+    if not user_id:
+        return web.json_response({"error": "unknown sync key"}, status=401)
+    body = await request.read()
+    try:
+        result = await asyncio.to_thread(_save_arena_sync, user_id, body)
+    except ValidationError:
+        return web.json_response({"error": "invalid body"}, status=400)
+    return web.json_response(result)
+
+
 async def _cached_discord_id_for_token(token: str) -> str | None:
     now = time.monotonic()
     cached = _verified_tokens.get(token)
@@ -102,12 +153,16 @@ async def _handle_options(request: web.Request) -> web.Response:
 
 
 async def _require_user(request: web.Request) -> str | web.Response:
-    auth = request.headers.get("Authorization", "")
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    token = _bearer_token(request)
     discord_id = await _cached_discord_id_for_token(token) if token else None
     if not discord_id:
         return web.json_response({"error": "not signed in"}, status=401, headers=_cors_headers())
     return discord_id
+
+
+def _bearer_token(request: web.Request) -> str:
+    auth = request.headers.get("Authorization", "")
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
 
 
 async def _require_admin(request: web.Request) -> str | web.Response:
@@ -292,6 +347,11 @@ async def start_tracker_http_server(bot: commands.Bot) -> web.AppRunner | None:
     )
     app.router.add_post("/tracker/refresh", _handle_refresh)
     app.router.add_route("OPTIONS", "/tracker/refresh", _handle_options)
+    app.router.add_get("/tracker/sync-key", _handle_sync_key)
+    app.router.add_post("/tracker/sync-key", _handle_sync_key)
+    app.router.add_delete("/tracker/sync-key", _handle_sync_key)
+    app.router.add_route("OPTIONS", "/tracker/sync-key", _handle_options)
+    app.router.add_post("/tracker/arena-sync", _handle_arena_sync)
     app.router.add_post("/episodes/{key}/transcript", _handle_transcript_edit)
     app.router.add_route("OPTIONS", "/episodes/{key}/transcript", _handle_options)
     app.router.add_post("/pods/{event_id}/decks/{seat:\\d+}", _handle_deck_edit)

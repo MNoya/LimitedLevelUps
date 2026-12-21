@@ -24,6 +24,11 @@ export interface SetCardPool {
   bonusSheets: BonusSheet[];
 }
 
+export interface SavedSetCards {
+  settled: boolean;
+  pool: SetCardPool;
+}
+
 export interface BonusSheet {
   setCode: string;
   label: string;

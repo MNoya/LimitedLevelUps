@@ -42,6 +42,10 @@ cd frontend && npm run dev -- --host --port 5180 --strictPort
 | Objective 17lands data | `draft_events.pool_rares`, `pool_mythics`, `deck_cards`, `match_results` |
 | Refresh | `POST /tracker/refresh?set_code=X[&force=1]` on the local proxy: ingests new drafts through `refresh_player`, then fills deck and match detail server-side |
 | Import | `bot/scripts/import_tracker_sheet.py --set MSH --user <uuid> [--apply]` |
+| Arena sync | `python -m bot.scripts.sync_arena_collection [--save-key \| --apply \| --watch] [--export DIR]` with MTGA open, Linux only. Sends card counts, Gold, Gems, Vault, Wildcards, Packs Owned, Golden Packs, Pass Lvl and Pass Unlocked to the bot's `/tracker/arena-sync`, and leaves Ranked Packs alone. `--watch` reads Arena once a minute and sends only what changed; `~/.local/bin/mtga-17lands` starts it with the game |
+| Sync key | Created, replaced and revoked on the All Sets page. `tracker_sync_keys` holds only its hash. It can write its owner's collection and nothing else |
+| Arena reader | `tools/arena-collection/`, built with `cargo build --release`. Reads the game's memory as the same user, with no extra permission |
+| All sets | `/player/<slug>/collection`, card search and per-set progress. `/player/<slug>/collection/<set>` covers sets with no player page |
 
 Desktop is a split: collection left (520px), draft log right. Mobile swaps to two tabs.
 
@@ -57,6 +61,7 @@ Desktop is a split: collection left (520px), draft log right. Mobile swaps to tw
 - **The 17lands link is the whole `#` cell**, not the digits. The anchor fills the cell so any part of it opens the draft. This keeps the deck name renameable in place and adds no glyph to the row. There is no button in the expanded panel and no `↗`. A draft without an `external_url` renders the number as plain text.
 - **A match is one line**: number, result buttons, opponent colours, then the note filling the rest. The per-game play/draw string is gone.
 - **Notes are click to edit.** A note renders as borderless text exactly as tall as its content, an empty one as a `+ note` affordance, and the editor autosizes to what is typed. No placeholder copy. `NoteField` is the one component behind both the draft note and every match note.
+- **Reprints count the way Arena counts them.** Zero copies from a set means the card is not owned there. One copy unlocks it, and the copies from every printing then count, up to 4. Hovering a card shows the sets it is owned in when that includes another set.
 
 ## Reuse these, do not rebuild them
 
@@ -95,7 +100,7 @@ The user has more of these and wants to iterate over a later session until happy
 - **MSH has no fetched 17lands detail**: 0 of 31 drafts have `deck_cards` or `match_results`. Its rares and mythics are the hand-typed values imported from the sheet. Press the fetch button on MSH to backfill, roughly a minute.
 - **The mobile log renders five cells into four columns.** `LOG_COLS_MOBILE` declares four tracks, but the header and each row both emit five children, so the last one wraps to a second grid line. Header and row wrap identically, so they stay aligned, but every entry costs two lines. Pre-existing, and the cell dividers make it plain to see. Needs a look on a real phone before picking a fix.
 - **`match_results[].games` is fetched but shown nowhere.** It carries the per-game result and who was on the play. It used to render as `Ld Wp Ld`, which read as nonsense, so it was removed. The data is still on `draft_events` if it is ever worth showing legibly.
-- **Collection is manual.** untapped.gg is out, it does not run on Linux. Counts are click to add, right click to remove.
+- **The Arena sync overwrites typed counts.** A count edited on the page lasts until MTGA next starts or that card changes.
 - **Prod has no refresh path.** The fetch endpoint lives on the dev proxy only. A deployed tracker needs either a bot HTTP endpoint or a Pages Function with database write access.
 - **One migration is unpushed**: `tr4ck3r0001`, which carries the whole tracker schema. It was squashed from the seven this session produced and verified by building a database from scratch and diffing it against the incremental result.
 - **One unexplained observation**: `pool_rares` was populated on HOB before the first refresh call ran, and the cause was never identified. Values were later recomputed with `force=1` and reconcile with hand checks.

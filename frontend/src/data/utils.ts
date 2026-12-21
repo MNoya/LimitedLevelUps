@@ -448,6 +448,10 @@ export function playerPath(slug: string, setCode: string): string {
   return `${PLAYER_BASE}/${slug}/${setCode}`;
 }
 
+export function collectionPath(slug: string): string {
+  return `${PLAYER_BASE}/${slug}/collection`;
+}
+
 // Query string for a profile link: keeps the format/colors filter, drops the leaderboard-only sort
 export function profileSearch(params: URLSearchParams | undefined): string {
   const search = new URLSearchParams(params);

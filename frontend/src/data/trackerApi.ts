@@ -1,6 +1,7 @@
 // Private draft tracker reads and writes. Every row is scoped to the signed-in user by
 // RLS on auth.uid(); the local proxy has no auth and forces its own dev user instead.
 
+import { collectionCardName } from "../lib/cardSlug";
 import { DEV_AUTH_USER } from "./devAuth";
 import { supabase } from "./supabase";
 import type { PlayerDraftEvent } from "../types/leaderboard";
@@ -25,6 +26,7 @@ export interface SetEconomy {
   goldenPacks: number;
   masteryLevel: number;
   rankedSeasonPacks: number;
+  passUnlocked: boolean;
 }
 
 export const EMPTY_ECONOMY: SetEconomy = {
@@ -32,11 +34,41 @@ export const EMPTY_ECONOMY: SetEconomy = {
   goldenPacks: 0,
   masteryLevel: 0,
   rankedSeasonPacks: 0,
+  passUnlocked: false,
 };
 
 export interface CollectionCount {
+  setCode: string;
   cardName: string;
   owned: number;
+}
+
+export type CollectionRarity = "common" | "uncommon" | "rare" | "mythic";
+
+export type CollectionColor = "W" | "U" | "B" | "R" | "G" | "M" | "C";
+
+export interface CollectionTally {
+  cards: number;
+  held: number;
+  copies: number;
+}
+
+export interface CollectionSet {
+  code: string;
+  name: string;
+  releasedAt: string | null;
+  rarities: Partial<Record<CollectionRarity, CollectionTally>>;
+  colors: Partial<Record<CollectionColor, CollectionTally>>;
+}
+
+export interface CollectionSyncSummary {
+  syncedAt: string;
+  cardsOwned: number;
+  gold: number;
+  gems: number;
+  vaultProgress: number;
+  wildcards: Record<CollectionRarity, number>;
+  sets: CollectionSet[];
 }
 
 function client() {
@@ -191,19 +223,77 @@ export async function saveMatchNote(
   if (error) throw error;
 }
 
-export async function fetchCollection(setCode: string): Promise<CollectionCount[]> {
-  const { data, error } = await client().from("tracker_collection").select("card_name, owned").eq("set_code", setCode);
+export async function fetchCollection(setCodes: string[]): Promise<CollectionCount[]> {
+  const { data, error } = await client()
+    .from("tracker_collection")
+    .select("set_code, card_name, owned")
+    .in("set_code", setCodes);
   if (error) throw error;
-  return (data ?? []).map((r) => ({ cardName: r.card_name as string, owned: r.owned as number }));
+  return (data ?? []).map(toCollectionCount);
 }
 
-export async function saveCollectionCounts(setCode: string, counts: CollectionCount[]) {
+export async function fetchUnlockedPrintings(cardName: string): Promise<CollectionCount[]> {
+  const { data, error } = await client()
+    .from("tracker_collection")
+    .select("set_code, card_name, owned")
+    .eq("card_name", collectionCardName(cardName))
+    .gt("owned", 0);
+  if (error) throw error;
+  return (data ?? []).map(toCollectionCount);
+}
+
+export async function searchCollection(query: string, limit: number): Promise<CollectionCount[]> {
+  const { data, error } = await client()
+    .from("tracker_collection")
+    .select("set_code, card_name, owned")
+    .ilike("card_name", `%${query}%`)
+    .order("card_name")
+    .order("set_code")
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []).map(toCollectionCount);
+}
+
+export async function fetchLatestCollectionSync(): Promise<CollectionSyncSummary | null> {
+  const { data, error } = await client()
+    .from("tracker_collection_syncs")
+    .select("synced_at, cards_owned, gold, gems, vault_progress, wildcards, sets");
+  if (error) throw error;
+  const row = data?.[0];
+  if (!row) {
+    return null;
+  }
+  const sets = row.sets as Array<{
+    code: string;
+    name: string;
+    released_at: string | null;
+    rarities: CollectionSet["rarities"];
+    colors: CollectionSet["colors"];
+  }>;
+  return {
+    syncedAt: row.synced_at as string,
+    cardsOwned: row.cards_owned as number,
+    gold: row.gold as number,
+    gems: row.gems as number,
+    vaultProgress: row.vault_progress as number,
+    wildcards: row.wildcards as CollectionSyncSummary["wildcards"],
+    sets: sets.map((set) => ({
+      code: set.code,
+      name: set.name,
+      releasedAt: set.released_at,
+      rarities: set.rarities,
+      colors: set.colors,
+    })),
+  };
+}
+
+export async function saveCollectionCounts(counts: CollectionCount[]) {
   if (counts.length === 0) return;
   const uid = await userId();
   const updatedAt = new Date().toISOString();
   const rows = counts.map((c) => ({
     user_id: uid,
-    set_code: setCode,
+    set_code: c.setCode,
     card_name: c.cardName,
     owned: c.owned,
     updated_at: updatedAt,
@@ -212,6 +302,10 @@ export async function saveCollectionCounts(setCode: string, counts: CollectionCo
     .from("tracker_collection")
     .upsert(rows, { onConflict: "user_id,set_code,card_name" });
   if (error) throw error;
+}
+
+function toCollectionCount(row: { set_code: string; card_name: string; owned: number }): CollectionCount {
+  return { setCode: row.set_code, cardName: row.card_name, owned: row.owned };
 }
 
 /** Server-side 17lands fetch: pulls new drafts into the event log, then fills deck and match detail */
@@ -224,33 +318,55 @@ export async function refreshOneDraft(seventeenlandsEventId: string) {
   return trackerRefresh(`event_id=${encodeURIComponent(seventeenlandsEventId)}`);
 }
 
-// Local dev hits the no-auth proxy; prod hits the bot's endpoint with the Supabase access token
-async function trackerRefresh(query: string): Promise<{ ingested: number; filled: number; missed: number }> {
-  const mode = (import.meta.env?.VITE_DATA_MODE ?? "prod").toLowerCase();
-  if (mode === "local") {
-    const base = LOCAL_SUPABASE_URL.replace(/\/$/, "");
-    const resp = await fetch(`${base}/tracker/refresh?${query}`, { method: "POST" });
-    if (!resp.ok) throw new Error(`Refresh failed (${resp.status})`);
-    return resp.json();
-  }
+export interface SyncKeyStatus {
+  createdAt: string | null;
+}
 
-  const base = PUBLIC_BOT_API_URL.replace(/\/$/, "");
-  if (!base) throw new Error("Refresh is not available yet");
-  const { data } = await client().auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new Error("Not authenticated");
-  const resp = await fetch(`${base}/tracker/refresh?${query}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!resp.ok) throw new Error(`Refresh failed (${resp.status})`);
-  return resp.json();
+export async function fetchSyncKey(): Promise<SyncKeyStatus> {
+  const status = await trackerServerRequest<{ created_at: string | null }>("/tracker/sync-key", "GET");
+  return { createdAt: status.created_at };
+}
+
+export async function createSyncKey(): Promise<SyncKeyStatus & { key: string }> {
+  const created = await trackerServerRequest<{ key: string; created_at: string }>("/tracker/sync-key", "POST");
+  return { key: created.key, createdAt: created.created_at };
+}
+
+export async function revokeSyncKey(): Promise<SyncKeyStatus> {
+  const status = await trackerServerRequest<{ created_at: string | null }>("/tracker/sync-key", "DELETE");
+  return { createdAt: status.created_at };
+}
+
+function trackerRefresh(query: string) {
+  type RefreshResult = { ingested: number; filled: number; missed: number };
+  return trackerServerRequest<RefreshResult>(`/tracker/refresh?${query}`, "POST");
+}
+
+// Local dev hits the no-auth proxy; prod hits the bot's endpoint with the Supabase access token
+async function trackerServerRequest<Result>(path: string, method: "GET" | "POST" | "DELETE"): Promise<Result> {
+  const mode = (import.meta.env?.VITE_DATA_MODE ?? "prod").toLowerCase();
+  const isLocal = mode === "local";
+  const base = (isLocal ? LOCAL_SUPABASE_URL : PUBLIC_BOT_API_URL).replace(/\/$/, "");
+  const headers: Record<string, string> = {};
+  if (!isLocal) {
+    const { data } = await client().auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) {
+      throw new Error("Not authenticated");
+    }
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch(`${base}${path}`, { method, headers });
+  if (!response.ok) {
+    throw new Error(`Tracker request failed (${response.status})`);
+  }
+  return response.json();
 }
 
 export async function fetchSetEconomy(setCode: string): Promise<SetEconomy> {
   const { data, error } = await client()
     .from("tracker_set_economy")
-    .select("packs_owned, golden_packs, mastery_level, ranked_season_packs")
+    .select("packs_owned, golden_packs, mastery_level, ranked_season_packs, pass_unlocked")
     .eq("set_code", setCode);
   if (error) throw error;
   const row = (data ?? [])[0];
@@ -260,6 +376,7 @@ export async function fetchSetEconomy(setCode: string): Promise<SetEconomy> {
     goldenPacks: (row.golden_packs ?? 0) as number,
     masteryLevel: (row.mastery_level ?? 0) as number,
     rankedSeasonPacks: (row.ranked_season_packs ?? 0) as number,
+    passUnlocked: row.pass_unlocked as boolean,
   };
 }
 
@@ -274,6 +391,7 @@ export async function saveSetEconomy(setCode: string, patch: Partial<SetEconomy>
         ...(patch.goldenPacks !== undefined ? { golden_packs: patch.goldenPacks } : {}),
         ...(patch.masteryLevel !== undefined ? { mastery_level: patch.masteryLevel } : {}),
         ...(patch.rankedSeasonPacks !== undefined ? { ranked_season_packs: patch.rankedSeasonPacks } : {}),
+        ...(patch.passUnlocked !== undefined ? { pass_unlocked: patch.passUnlocked } : {}),
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id,set_code" },

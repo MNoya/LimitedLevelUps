@@ -11,3 +11,7 @@ export function cardSlug(name: string): string {
 export function frontFace(name: string): string {
   return name.split("//")[0].trim();
 }
+
+export function collectionCardName(name: string): string {
+  return frontFace(name).replace(" . . .", "...");
+}

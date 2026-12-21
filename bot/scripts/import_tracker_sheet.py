@@ -28,6 +28,7 @@ from googleapiclient.discovery import build
 from sqlalchemy import create_engine, text
 
 from bot.config import OWNER_DISCORD_ID, USER_AGENT
+from bot.services.arena_collection import front_face_name
 
 SPREADSHEET_ID = "1ykMC8ZpbBBRrv83zpzRFe39r4Yr_z2BY5VjtijCfQeU"
 KEY_PATH = os.path.expanduser("~/.config/gcloud/sheets-mcp-key.json")
@@ -91,7 +92,7 @@ def set_card_names(set_code: str) -> dict[str, str]:
             page = json.load(response)
         for card in page["data"]:
             canonical[card["name"]] = card["name"]
-            canonical.setdefault(card["name"].split(" // ")[0], card["name"])
+            canonical.setdefault(front_face_name(card["name"]), card["name"])
         url = page["next_page"] if page.get("has_more") else None
     return canonical
 
@@ -105,7 +106,7 @@ def read_collection(svc, tab: str, canonical: dict[str, str]) -> tuple[dict[str,
             name, owned = str(cells[0]).strip(), str(cells[1]).strip()
             if not name or name in SECTIONS or not owned.isdigit():
                 continue
-            key = name if name in canonical else name.split(" // ")[0].strip()
+            key = name if name in canonical else front_face_name(name)
             if key not in canonical:
                 continue
             counts[canonical[key]] = max(0, min(4, int(owned)))
@@ -263,7 +264,8 @@ def main() -> None:
                     VALUES (:user_id, :set_code, :card_name, :owned)
                     ON CONFLICT (user_id, set_code, card_name)
                     DO UPDATE SET owned = EXCLUDED.owned, updated_at = now()
-                """), {"user_id": args.user, "set_code": args.set_code, "card_name": name, "owned": owned})
+                """), {"user_id": args.user, "set_code": args.set_code, "card_name": front_face_name(name),
+                        "owned": owned})
             print(f"\nwrote {draft_writes} draft notes, {match_writes} match notes, {len(counts)} card counts")
         else:
             print("\ndry run, nothing written. Re-run with --apply")

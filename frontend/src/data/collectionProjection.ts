@@ -1,3 +1,4 @@
+import { PLAYSET } from "./collectionSets";
 import type { SetEconomy } from "./trackerApi";
 
 export interface MasteryTrack {
@@ -5,10 +6,6 @@ export interface MasteryTrack {
   levelsCap: number;
   bonuses: Array<{ atLevel: number; packs: number }>;
   mythicIcrs: Array<{ atLevel: number; cards: number }>;
-}
-
-export interface PackEconomy extends SetEconomy {
-  passUnlocked: boolean;
 }
 
 export interface SetPackRules {
@@ -168,12 +165,12 @@ export interface MythicCompletionMath {
 }
 
 export function projectCompletion(
-  economy: PackEconomy,
+  economy: SetEconomy,
   rares: { owned: number; cards: number },
   mythics: { owned: number; cards: number },
   rules: SetPackRules,
 ): Projection {
-  const rareTotal = rares.cards * 4;
+  const rareTotal = rares.cards * PLAYSET;
   const mythicMath = mythicCompletionMath(economy, mythics, rules);
 
   return {
@@ -196,12 +193,12 @@ export interface RareCompletionMath {
 
 /** Extra packs to accrue for a full rare playset, past every pack already owned or promised */
 export function packsToRareComplete(
-  economy: PackEconomy,
+  economy: SetEconomy,
   rares: { owned: number; cards: number },
   rules: SetPackRules,
 ): RareCompletionMath {
   const raresPerPack = packYield(rules).rares;
-  const playsetTotal = rares.cards * 4;
+  const playsetTotal = rares.cards * PLAYSET;
   const projected = projectedRares(economy, rares.owned, rules);
   const shortfall = Math.max(playsetTotal - projected, 0);
   return {
@@ -225,7 +222,7 @@ export interface SinglesOutlook {
 }
 
 /** Rares still missing a first copy once every owned and future pack is opened, beside the Rare Wildcards they yield */
-export function rareSinglesOutlook(economy: PackEconomy, copies: CopyHistogram, rules: SetPackRules): SinglesOutlook {
+export function rareSinglesOutlook(economy: SetEconomy, copies: CopyHistogram, rules: SetPackRules): SinglesOutlook {
   const draws = packsToOpen(economy, rules) * packYield(rules).rares + economy.goldenPacks * GOLDEN_PACK_YIELD.rares;
   return {
     missing: expectedSinglesMissing(copies, draws, 0),
@@ -234,7 +231,7 @@ export function rareSinglesOutlook(economy: PackEconomy, copies: CopyHistogram, 
 }
 
 /** Mythics still missing a first copy once every owned and future pack and ICR is claimed, beside the Mythic Wildcards */
-export function mythicSinglesOutlook(economy: PackEconomy, copies: CopyHistogram, rules: SetPackRules): SinglesOutlook {
+export function mythicSinglesOutlook(economy: SetEconomy, copies: CopyHistogram, rules: SetPackRules): SinglesOutlook {
   const packDraws =
     packsToOpen(economy, rules) * packYield(rules).mythics + economy.goldenPacks * GOLDEN_PACK_YIELD.mythics;
   const icrs = remainingMythicIcrs(economy.masteryLevel, rules.track, economy.passUnlocked);
@@ -260,19 +257,19 @@ export interface DraftRates {
 
 /** Drafts still needed for a full rare set once every owned and future pack has been opened */
 export function draftsToRareComplete(
-  economy: PackEconomy,
+  economy: SetEconomy,
   rares: { owned: number; cards: number },
   perDraft: DraftRates,
   rules: SetPackRules,
 ): number {
-  const shortfall = rares.cards * 4 - projectedRares(economy, rares.owned, rules);
+  const shortfall = rares.cards * PLAYSET - projectedRares(economy, rares.owned, rules);
   const raresPerDraft = draftYield(perDraft.avgRares ?? FALLBACK_AVG_RARES, perDraft, packYield(rules).rares);
   return unitsToCover(shortfall, raresPerDraft);
 }
 
 /** Drafts still needed for a full mythic set once every owned and future pack and ICR has been claimed */
 export function draftsToMythicComplete(
-  economy: PackEconomy,
+  economy: SetEconomy,
   mythics: { owned: number; cards: number },
   perDraft: DraftRates,
   rules: SetPackRules,
@@ -284,7 +281,7 @@ export function draftsToMythicComplete(
 
 /** Mythics still missing once every owned and future pack and ICR has been claimed */
 export function mythicsToComplete(
-  economy: PackEconomy,
+  economy: SetEconomy,
   mythics: { owned: number; cards: number },
   rules: SetPackRules,
 ): number {
@@ -303,17 +300,17 @@ function unitsToCover(shortfall: number, perUnit: number): number {
   return Math.max(Math.ceil(shortfall / perUnit), 0);
 }
 
-function projectedRares(economy: PackEconomy, owned: number, rules: SetPackRules): number {
+function projectedRares(economy: SetEconomy, owned: number, rules: SetPackRules): number {
   return owned + packsToOpen(economy, rules) * packYield(rules).rares + economy.goldenPacks * GOLDEN_PACK_YIELD.rares;
 }
 
-function packsToOpen(economy: PackEconomy, rules: SetPackRules): number {
+function packsToOpen(economy: SetEconomy, rules: SetPackRules): number {
   const passPacks = remainingMasteryPacks(economy.masteryLevel, rules.track, economy.passUnlocked);
   return economy.packsOwned + passPacks + economy.rankedSeasonPacks;
 }
 
 function mythicCompletionMath(
-  economy: PackEconomy,
+  economy: SetEconomy,
   mythics: { owned: number; cards: number },
   rules: SetPackRules,
 ): MythicCompletionMath {
@@ -322,7 +319,7 @@ function mythicCompletionMath(
   const remainingIcrs = remainingMythicIcrs(economy.masteryLevel, rules.track, economy.passUnlocked);
   return {
     owned: mythics.owned,
-    playsetTotal: mythics.cards * 4,
+    playsetTotal: mythics.cards * PLAYSET,
     packsToOpen: toOpen,
     mythicsPerPack,
     goldenPacks: economy.goldenPacks,
@@ -349,7 +346,7 @@ function drawUniformly(counts: CopyHistogram, draws: number, includePlaysets: bo
   }
 }
 
-function expectedWildcards(economy: PackEconomy, rules: SetPackRules): { rare: number; mythic: number } {
+function expectedWildcards(economy: SetEconomy, rules: SetPackRules): { rare: number; mythic: number } {
   const packs = packsToOpen(economy, rules);
   const trackRewards = (packs + economy.goldenPacks) / WILDCARD_TRACK_PACKS;
   return {

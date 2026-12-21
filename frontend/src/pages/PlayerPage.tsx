@@ -3,8 +3,8 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams, type To } f
 
 import { NotFoundPage } from "./NotFoundPage";
 import { AppHeader } from "../components/AppHeader";
-import { useAuth } from "../auth/useAuth";
-import { isTrackerUser, type TrackerAccount } from "../data/trackerUsers";
+import { useOwnTrackerProfile } from "../auth/useOwnTrackerProfile";
+import { type TrackerAccount } from "../data/trackerUsers";
 import { Collection } from "../components/tracker/Collection";
 import { DraftLog, TRACKER_HEADER_H } from "../components/tracker/DraftLog";
 import { TrackerStatsBlock } from "../components/tracker/TrackerStatsBlock";
@@ -61,7 +61,6 @@ import {
   usePlayerIdentity,
   usePlayerLifetimeProfile,
   usePlayerProfile,
-  usePlayerSlugByDiscordId,
   usePodEvents,
   usePodSetCodes,
   useSets,
@@ -95,6 +94,7 @@ import {
   playerPath,
   prettyFormat,
   winPct,
+  collectionPath,
 } from "../data/utils";
 import { ACTIVE_SET_CODE } from "../data/constants";
 import {
@@ -1812,13 +1812,16 @@ function Desktop({
         {trackerMode ? (
           <div className="border-b border-border min-[1128px]:border-b-0 min-[1128px]:border-r">
             <div
-              className={cn("flex items-center gap-2 border-b border-border bg-surface pl-8 pr-4", TRACKER_HEADER_H)}
+              className={cn("flex items-center gap-2 border-b border-border bg-surface pl-6 pr-4", TRACKER_HEADER_H)}
             >
-              <LeftPaneTab active={leftPane === "breakdown"} to={tabTo("breakdown")}>
+              <LeftPaneTab active={leftPane === "breakdown"} className="px-2 whitespace-nowrap" to={tabTo("breakdown")}>
                 BREAKDOWN
               </LeftPaneTab>
-              <LeftPaneTab active={leftPane === "collection"} to={tabTo("collection")}>
+              <LeftPaneTab active={leftPane === "collection"} className="px-2 whitespace-nowrap" to={tabTo("collection")}>
                 COLLECTION
+              </LeftPaneTab>
+              <LeftPaneTab active={false} className="px-2 whitespace-nowrap" to={collectionPath(profile.slug)}>
+                ALL SETS
               </LeftPaneTab>
               <AccountTabs
                 accounts={trackerAccounts}
@@ -2025,13 +2028,6 @@ function LeftPaneTab({
       {children}
     </button>
   );
-}
-
-/** The tracker is private, so it only ever opens on the allowlisted user's own profile */
-function useOwnTrackerProfile(slug: string): boolean {
-  const { user } = useAuth();
-  const { data: ownSlug } = usePlayerSlugByDiscordId(user?.discordId);
-  return isTrackerUser(user?.discordId) && ownSlug === slug;
 }
 
 // A self-reported trophy rendered inline in the event log as a synthetic event. Carries the
@@ -3210,11 +3206,21 @@ function MobileBreakdown({
   /** null on every profile but the tracker owner's own */
   tracker: MobileTracker | null;
 }) {
+  const { trackerTab } = useParams<{ trackerTab?: string }>();
+  const linkedToCollection = trackerTab === "collection";
   const [tab, setTab] = useState<BreakdownTab>(() => {
+    if (linkedToCollection) {
+      return "collection";
+    }
     if (typeof window === "undefined") return "deckColors";
     const stored = window.localStorage.getItem(BREAKDOWN_TAB_STORAGE_KEY);
     return isBreakdownTab(stored) ? stored : "deckColors";
   });
+  useEffect(() => {
+    if (linkedToCollection) {
+      setTab("collection");
+    }
+  }, [linkedToCollection, setCode]);
   useEffect(() => {
     window.localStorage.setItem(BREAKDOWN_TAB_STORAGE_KEY, tab);
   }, [tab]);
@@ -3232,7 +3238,7 @@ function MobileBreakdown({
   const sectionRef = useRef<HTMLElement>(null);
   return (
     <section ref={sectionRef} className="border-b border-border">
-      <div className="flex border-b border-border">
+      <div className="flex overflow-x-auto border-b border-border px-2 [scrollbar-width:none]">
         {tracker && (
           <BreakdownTabButton active={activeTab === "collection"} onClick={() => setTab("collection")}>
             COLLECTION
@@ -3295,6 +3301,9 @@ function MobileCollectionTab({ tracker }: { tracker: MobileTracker }) {
     <>
       <div className="flex items-center gap-2 px-4 pt-3">
         <AccountTabs accounts={accounts} active={accountId} onChange={onChangeAccount} />
+        <LeftPaneTab active={false} to={collectionPath(slug)}>
+          ALL SETS
+        </LeftPaneTab>
         <RefreshButton setCode={setCode} className="ml-auto" />
       </div>
       <TrackerStatsBlock slug={slug} setCode={setCode} accountId={accountId} className="mx-4 mt-3" />
@@ -3317,7 +3326,8 @@ function BreakdownTabButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex-1 py-2.5 px-1.5 bg-transparent cursor-pointer font-display text-[11px] tracking-[0.16em] transition-colors border-b-2 border-solid",
+        "flex-1 shrink-0 whitespace-nowrap py-2.5 px-2 bg-transparent cursor-pointer font-display text-[11px]",
+        "tracking-[0.16em] transition-colors border-b-2 border-solid",
         active ? "text-text border-green" : "text-muted border-transparent",
       )}
       style={active ? { marginBottom: -1 } : undefined}

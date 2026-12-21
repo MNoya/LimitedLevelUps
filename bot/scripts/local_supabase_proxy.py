@@ -22,6 +22,13 @@ from bot.services.seventeenlands import SeventeenLandsClient
 from bot.services.discord_rest import DiscordRest
 from bot.services.site_join import JOIN_ERROR_STATUS, SiteIdentity, SiteJoin
 from bot.services.wrapped_share import FIRST_WRAPPED_YEAR, MAX_IMAGE_BYTES, SHARE_HTTP_STATUS, WrappedShare
+from bot.services.tracker_arena_sync import (
+    create_sync_key,
+    revoke_sync_key,
+    save_arena_sync,
+    sync_key_status,
+    user_id_for_key,
+)
 from bot.services.tracker_detail import run_tracker_refresh
 from bot.services.discord_attachments import refresh_attachment_urls
 from bot.services.pod_deck_correction import save_deck_edit
@@ -86,6 +93,7 @@ _TRACKER_TABLES = {
     "tracker_draft_notes": ("user_id", "draft_event_id"),
     "tracker_match_notes": ("user_id", "draft_event_id", "match_number"),
     "tracker_collection": ("user_id", "set_code", "card_name"),
+    "tracker_collection_syncs": ("user_id", "synced_at"),
     "tracker_set_economy": ("user_id", "set_code"),
     "fantasy_picks": ("user_id", "event_code", "slot", "from_round"),
     "fantasy_bracket_picks": ("user_id", "event_code", "position"),
@@ -209,26 +217,31 @@ async def _handle_view(request: web.Request) -> web.Response:
     engine = request.app["engine"]
     cols = request.query.get("select", "*")
     where_sql, params = _build_where(request.query.items())
-    order = request.query.get("order")
 
     sql = f"SELECT {cols} FROM {view}"
     if where_sql:
         sql += f" WHERE {where_sql}"
-    if order:
-        sql += f" ORDER BY {_order_by_sql(order)}"
-    limit = request.query.get("limit")
-    if limit and limit.isdigit():
-        sql += f" LIMIT {int(limit)}"
-    # Without OFFSET a paging caller re-reads page one forever, so dropping it hangs the client
-    offset = request.query.get("offset")
-    if offset and offset.isdigit():
-        sql += f" OFFSET {int(offset)}"
+    sql += _page_sql(request)
 
     with engine.begin() as conn:
         conn.execute(text("SELECT set_config('request.jwt.claims', :claims, true)"), {"claims": DEV_JWT_CLAIMS})
         rows = conn.execute(text(sql), params).mappings().all()
     body = json.dumps([dict(r) for r in rows], default=_json_default)
     return web.Response(body=body, content_type="application/json")
+
+
+def _page_sql(request: web.Request) -> str:
+    sql = ""
+    order = request.query.get("order")
+    if order:
+        sql += f" ORDER BY {_order_by_sql(order)}"
+    limit = request.query.get("limit")
+    if limit and limit.isdigit():
+        sql += f" LIMIT {int(limit)}"
+    offset = request.query.get("offset")
+    if offset and offset.isdigit():
+        sql += f" OFFSET {int(offset)}"
+    return sql
 
 
 def _order_by_sql(order: str) -> str:
@@ -250,6 +263,7 @@ async def _handle_tracker(request: web.Request, table: str) -> web.Response:
         params["dev_user"] = DEV_USER_ID
         if where_sql:
             sql += f" AND {where_sql}"
+        sql += _page_sql(request)
         with engine.connect() as conn:
             rows = conn.execute(text(sql), params).mappings().all()
         return web.Response(
@@ -299,6 +313,30 @@ async def _handle_refresh(request: web.Request) -> web.Response:
     set_code = request.query.get("set_code")
     event_id = request.query.get("event_id")
     result = await asyncio.to_thread(_run_refresh, request.app["sessions"], set_code, event_id)
+    return web.json_response(result)
+
+
+def _run_sync_key_action(sessions: sessionmaker, method: str) -> dict:
+    actions = {"GET": sync_key_status, "POST": create_sync_key, "DELETE": revoke_sync_key}
+    with sessions() as session:
+        return actions[method](session, DEV_USER_ID)
+
+
+async def _handle_sync_key(request: web.Request) -> web.Response:
+    return web.json_response(await asyncio.to_thread(_run_sync_key_action, request.app["sessions"], request.method))
+
+
+def _save_arena_sync(sessions: sessionmaker, key: str, body: bytes) -> dict | None:
+    with sessions() as session:
+        user_id = user_id_for_key(session, key)
+        return save_arena_sync(session, user_id, body) if user_id else None
+
+
+async def _handle_arena_sync(request: web.Request) -> web.Response:
+    key = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    result = await asyncio.to_thread(_save_arena_sync, request.app["sessions"], key, await request.read())
+    if result is None:
+        return web.json_response({"error": "unknown sync key"}, status=401)
     return web.json_response(result)
 
 
@@ -454,6 +492,11 @@ def main() -> None:
     )
     app.router.add_post("/tracker/refresh", _handle_refresh)
     app.router.add_route("OPTIONS", "/tracker/refresh", _handle_refresh)
+    app.router.add_get("/tracker/sync-key", _handle_sync_key)
+    app.router.add_post("/tracker/sync-key", _handle_sync_key)
+    app.router.add_delete("/tracker/sync-key", _handle_sync_key)
+    app.router.add_route("OPTIONS", "/tracker/sync-key", _handle_sync_key)
+    app.router.add_post("/tracker/arena-sync", _handle_arena_sync)
     app.router.add_post("/episodes/{key}/transcript", _handle_transcript_edit)
     app.router.add_route("OPTIONS", "/episodes/{key}/transcript", _handle_transcript_edit)
     app.router.add_post("/pods/{event_id}/decks/{seat:\\d+}", _handle_deck_edit)

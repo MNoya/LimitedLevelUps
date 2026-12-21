@@ -247,6 +247,7 @@ class TrackerSetEconomy(Base):
     golden_packs        = Column(SmallInteger, nullable=False, server_default="0")
     mastery_level       = Column(SmallInteger, nullable=False, server_default="0")
     ranked_season_packs = Column(SmallInteger, nullable=False, server_default="0")
+    pass_unlocked       = Column(Boolean, nullable=False, server_default="false")
     updated_at          = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     __table_args__ = (
@@ -361,6 +362,29 @@ class TrackerCollection(Base):
         PrimaryKeyConstraint("user_id", "set_code", "card_name"),
         CheckConstraint("owned BETWEEN 0 AND 4", name="tracker_collection_owned_range"),
     )
+
+
+class TrackerCollectionSync(Base):
+    __tablename__ = "tracker_collection_syncs"
+
+    user_id     = Column(UUID(as_uuid=True), primary_key=True)
+    synced_at   = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    cards_owned = Column(Integer, nullable=False)
+    gold        = Column(Integer, nullable=False)
+    gems        = Column(Integer, nullable=False)
+    vault_progress = Column(Float, nullable=False)
+    wildcards   = Column(JSONB, nullable=False)
+    arena_build = Column(Text, nullable=False)
+    sets        = Column(JSONB, nullable=False)
+
+
+class TrackerSyncKey(Base):
+    __tablename__ = "tracker_sync_keys"
+
+    user_id      = Column(UUID(as_uuid=True), primary_key=True)
+    key_hash     = Column(Text, nullable=False, unique=True)
+    created_at   = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class Player(Base):

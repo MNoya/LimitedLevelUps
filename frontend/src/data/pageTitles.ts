@@ -4,6 +4,7 @@ export interface PageTitle {
 }
 
 export const ABOUT_TITLE: PageTitle = { subtitle: "ABOUT" };
+export const COLLECTION_TITLE: PageTitle = { subtitle: "ARENA COLLECTION" };
 export const DAILY_SEALED_TITLE: PageTitle = { subtitle: "DAILY SEALED" };
 export const HALL_OF_FAME_TITLE: PageTitle = { subtitle: "HALL OF FAME" };
 export const POD_DRAFT_BREAKDOWN_TITLE: PageTitle = { subtitle: "POD DRAFT BREAKDOWN" };
