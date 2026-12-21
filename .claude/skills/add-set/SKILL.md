@@ -109,6 +109,16 @@ The Arena Powered Cube returns every few sets and gets its own board at `CUBE-<C
 - If there is no run, or the schedule isn't out yet, skip it. The set simply gets no cube season board, and cube drafts still count on `CUBE-POWERED`. Tell the user they can add the row later and re-run `seed_sets`.
 - Do not guess dates or read them off draft activity. An undeclared run is a missing board, which is easy to spot and fix; a wrong range silently files drafts under the wrong season.
 
+### 4e. Save the card lists
+
+The site ships each set's card list in `frontend/src/data/savedSetCards/`, so opening a set never waits on Scryfall. From `frontend/`, save the new set and refresh the outgoing one, which has its Alchemy cards by now:
+
+```
+npm run save-set-cards -- <CODE> <OUTGOING CODE>
+```
+
+A new set that Scryfall doesn't list on Arena yet is skipped. The site asks Scryfall for it until the command is run again after release.
+
 ### 5. Show diff
 
 Run `git diff bot/sets.py frontend/src/data/scoring.ts cube_variants.json` and display it to the user.

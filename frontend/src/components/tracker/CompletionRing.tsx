@@ -54,7 +54,7 @@ export const CompletionRing = ({
   return (
     <span className="flex flex-col items-center gap-1">
       {hoverable}
-      <span className="relative font-display text-[12px] leading-none tabular-nums text-subtle">
+      <span className="relative -left-0.5 font-display text-[12px] leading-none tabular-nums text-subtle">
         {Math.floor(completion.percent)}
         <span className="absolute left-full">%</span>
       </span>

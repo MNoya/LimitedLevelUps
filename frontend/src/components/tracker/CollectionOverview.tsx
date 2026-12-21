@@ -48,8 +48,8 @@ export const CollectionOverview = ({ slug }: { slug: string }) => {
   if (!sync) {
     return (
       <div className="flex items-center gap-3 text-[14px] text-subtle">
+        <SyncKeyButton panelSide="left" />
         No Arena sync yet
-        <SyncKeyButton />
       </div>
     );
   }

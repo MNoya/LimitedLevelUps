@@ -8,7 +8,7 @@ import { CopyTextButton } from "../CopyTextButton";
 import { Tooltip } from "../Tooltip";
 import { SURFACE_BUTTON } from "../pod/review/reviewControls";
 
-export const SyncKeyButton = () => {
+export const SyncKeyButton = ({ panelSide = "right" }: { panelSide?: "left" | "right" }) => {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -48,14 +48,14 @@ export const SyncKeyButton = () => {
           <KeyRound size={15} />
         </button>
       </Tooltip>
-      {open && <SyncKeyPanel />}
+      {open && <SyncKeyPanel side={panelSide} />}
     </div>
   );
 };
 
 const QUERY_KEY = ["tracker-sync-key"];
 
-const SyncKeyPanel = () => {
+const SyncKeyPanel = ({ side }: { side: "left" | "right" }) => {
   const queryClient = useQueryClient();
   const [newKey, setNewKey] = useState<string | null>(null);
   const { data: status, isError } = useQuery({ queryKey: QUERY_KEY, queryFn: fetchSyncKey });
@@ -77,8 +77,11 @@ const SyncKeyPanel = () => {
   const failed = isError || create.isError || revoke.isError;
   return (
     <div
-      className="absolute right-0 top-[calc(100%+8px)] z-30 flex w-[320px] flex-col gap-3 border border-border2 bg-surface
-                 p-4 text-[14px] text-subtle shadow-2xl"
+      className={cn(
+        "absolute top-[calc(100%+8px)] z-30 flex w-[320px] max-w-[calc(100vw-32px)] flex-col gap-3",
+        "border border-border2 bg-surface p-4 text-[14px] text-subtle shadow-2xl",
+        side === "left" ? "left-0" : "right-0",
+      )}
     >
       <p>Your Arena client signs in with this key. A new key stops the old one.</p>
       {status?.createdAt && <p>Created {new Date(status.createdAt).toLocaleDateString()}</p>}

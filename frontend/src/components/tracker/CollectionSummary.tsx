@@ -128,7 +128,7 @@ export const RarityRings = ({
           mode,
         )}
       >
-        <WildcardIcon rarity={rarity} size={size * 0.38} />
+        <WildcardIcon rarity={rarity} size={size * 0.46} />
       </CompletionRing>
     ))}
   </span>
