@@ -1,4 +1,4 @@
-"""One Organizer joins each pod thread in turn, and the bot owner joins every practice pod instead"""
+"""One Organizer joins each pod thread in turn"""
 from __future__ import annotations
 
 import asyncio
@@ -6,25 +6,19 @@ import logging
 from collections.abc import Sequence
 
 import discord
-from discord.ext import commands
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from bot.database import SessionLocal
 from bot.models import PodDraftEvent
-from bot.services.pod_practice import practice_for_event
 from bot.services.pod_roles import find_role
 from bot.services.pod_schedule import ORGANIZER_ROLE_NAME
 
 log = logging.getLogger(__name__)
 
 
-async def add_organizer_on_duty(bot: commands.Bot, thread: discord.Thread, event_id: str) -> None:
-    pod_number, practice = await asyncio.to_thread(_pod_number_and_practice_sync, event_id)
-    if practice and bot.owner_id is not None:
-        organizer = thread.guild.get_member(bot.owner_id)
-    else:
-        organizer = _rotating_organizer(thread.guild, pod_number)
+async def add_organizer_on_duty(thread: discord.Thread, event_id: str) -> None:
+    organizer = _rotating_organizer(thread.guild, await asyncio.to_thread(_pod_number_sync, event_id))
     if organizer is None:
         return
     try:
@@ -54,8 +48,6 @@ def pod_number(session: Session, event_id: str) -> int:
     return session.scalar(earlier) or 0
 
 
-def _pod_number_and_practice_sync(event_id: str) -> tuple[int, bool]:
+def _pod_number_sync(event_id: str) -> int:
     with SessionLocal() as session:
-        event = session.get(PodDraftEvent, event_id)
-        practice = event is not None and practice_for_event(event.name, event.set_code, event.event_time) is not None
-        return pod_number(session, event_id), practice
+        return pod_number(session, event_id)
