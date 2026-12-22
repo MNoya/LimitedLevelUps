@@ -14,17 +14,20 @@ from bot.services.practice_review_post import add_pod_players, open_practice_rev
 
 
 @pytest.mark.parametrize("name, opened", [("FRA Dec 22 ALC Practice", 1), ("FRA Dec 22 Bonus Pod", 0)])
-def test_only_a_practice_pod_opens_a_review_post(session, monkeypatch, name, opened):
+def test_only_a_practice_pod_opens_a_review_post_and_links_it_in_its_thread(session, monkeypatch, name, opened):
     monkeypatch.setattr(settings, "discord_guild_id", 1)
     monkeypatch.setattr(practice_review_post, "resolve_announcement_standings", _one_player_standings)
     forum = _review_forum()
     guild = SimpleNamespace(id=1, roles=[], forums=[SimpleNamespace(name="level-up-resources"), forum])
+    pod_thread = SimpleNamespace(send=AsyncMock())
+    monkeypatch.setattr(practice_review_post, "fetch_pod_thread", AsyncMock(return_value=pod_thread))
     bot = SimpleNamespace(get_guild=lambda guild_id: guild)
     event_id = _seed_pod(session, name)
 
     asyncio.run(open_practice_review(bot, event_id))
 
     assert forum.create_thread.await_count == opened
+    assert pod_thread.send.await_count == opened
 
 
 @pytest.mark.parametrize("sibling, title", [
@@ -34,6 +37,7 @@ def test_only_a_practice_pod_opens_a_review_post(session, monkeypatch, name, ope
 def test_the_title_keeps_the_table_number_only_beside_a_second_practice_table(session, monkeypatch, sibling, title):
     monkeypatch.setattr(settings, "discord_guild_id", 1)
     monkeypatch.setattr(practice_review_post, "resolve_announcement_standings", _one_player_standings)
+    monkeypatch.setattr(practice_review_post, "fetch_pod_thread", AsyncMock(return_value=None))
     forum = _review_forum()
     bot = SimpleNamespace(get_guild=lambda guild_id: SimpleNamespace(id=1, roles=[], forums=[forum]))
     event_id = _seed_pod(session, "FRA Dec 22 ALC Practice #3 1")

@@ -20,6 +20,7 @@ from bot.services.card_stats import gih_win_rates
 from bot.services.daily_sealed_deck_image import FONT_NUM
 from bot.services.pod_deck_color import format_deck_color_emojis
 from bot.services.pod_drafts import normalize_player_name, pod_page_url, strip_arena_suffix
+from bot.services.pod_launch import fetch_pod_thread
 from bot.services.pod_practice import PracticeRun, practice_for_event
 from bot.services.pod_roles import role_member_ids
 from bot.services.pod_review_stats import PodReviewStats, pod_review_stats
@@ -132,7 +133,19 @@ async def _post_review(bot: commands.Bot, event_id: str, pod: PracticePod) -> No
         log.warning(f"practice review: could not open the post for event {event_id}", exc_info=True)
         return
     log.info(f"practice review: opened the post for {pod.name} (event {event_id})")
+    await link_review_in_pod_thread(bot, pod, post.thread)
     await add_pod_players(post.thread, guild, event_id, pod.run)
+
+
+async def link_review_in_pod_thread(bot: commands.Bot, pod: PracticePod, review_thread: discord.Thread) -> None:
+    pod_thread = await fetch_pod_thread(bot, int(pod.thread_id))
+    if pod_thread is None:
+        log.warning(f"practice review: no pod thread {pod.thread_id} to link the post for {pod.name}")
+        return
+    try:
+        await pod_thread.send(f"**Draft Review Thread** ➡️ {review_thread.jump_url}")
+    except discord.HTTPException:
+        log.warning(f"practice review: could not link the post in thread {pod.thread_id}", exc_info=True)
 
 
 async def add_pod_players(thread: discord.Thread, guild: discord.Guild, event_id: str, run: PracticeRun) -> None:
