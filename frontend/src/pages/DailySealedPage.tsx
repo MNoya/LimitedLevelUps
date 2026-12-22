@@ -29,7 +29,6 @@ import {
   servingDay,
   votePhase,
   type Basics,
-  type DailySealedBuild,
   type DailySealedPool,
   type PoolEntry,
   type PoolFilters,
@@ -209,6 +208,15 @@ const useBuilderView = (
   const submitted = !!ownBuild;
   const resultsAvailable = submitted || !isToday;
   const resultsShown = resultsAvailable || (awaitingOwnBuild && screen.breakdown);
+  const sentToBuilder = useRef(false);
+  useEffect(() => {
+    if (sentToBuilder.current || !isToday || !ownBuildLoaded || submitted || choseHere.current || !screen.breakdown) {
+      return;
+    }
+    sentToBuilder.current = true;
+    setAnchor(null);
+    chooseScreen({ ...screen, breakdown: false });
+  }, [isToday, ownBuildLoaded, submitted, screen.breakdown]);
   const { data: builds, isPending: buildsPending } = useDailySealedBuilds(pool.day, resultsAvailable);
   const { data: days } = useDailySealedDays();
   const { data: sets } = useSets();

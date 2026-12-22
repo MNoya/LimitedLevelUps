@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Check, LayoutGrid, Rows2, Share2, SlidersHorizontal, Undo2, X } from "lucide-react";
+import { Check, LayoutGrid, Rows2, Share2, SlidersHorizontal, Trophy, Undo2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { LLU_LOGO_SRC, SetGlyph } from "../Brand";
@@ -25,7 +25,17 @@ import { PhoneBreakdown, setAnchor } from "./Breakdown";
 import { deckGroupRows } from "./deckGroups";
 import { ShareDeckModal, ShareImageWarmup } from "./ShareDeckModal";
 import { useHeight, useWidth } from "./elementSize";
-import { DayNav, GREEN_CTA, PreviewMove, SaveButton, Toast, TodayPoolLink, VoteLink } from "./shared";
+import {
+  canGoVote,
+  DayNav,
+  GREEN_CTA,
+  PreviewMove,
+  SAVE_TONES,
+  SaveButton,
+  Toast,
+  TodayPoolLink,
+  VoteLink,
+} from "./shared";
 import { DECK_LAYOUT_KEY, usePreference, type DeckLayout } from "./usePreference";
 import { usePhoneCardZoom } from "./usePhoneCardZoom";
 import { VoteScreen } from "./vote/VoteScreen";
@@ -40,6 +50,14 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
       setAnchor(null);
     }
     setVoting(false);
+  };
+  const openVote = () => {
+    setVoting(true);
+    if (!voteAnchored()) {
+      setAnchor(VOTE_TAB_ANCHOR);
+    }
+    view.showBreakdown();
+    window.scrollTo({ top: 0 });
   };
   const tab: Tab = !view.showingBreakdown ? view.phoneTab : voting ? "vote" : "results";
   const barRef = useRef<HTMLDivElement>(null);
@@ -118,14 +136,7 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
           {view.results.available && (
             <TabButton
               active={tab === "vote"}
-              onClick={() => {
-                setVoting(true);
-                if (!voteAnchored()) {
-                  setAnchor(VOTE_TAB_ANCHOR);
-                }
-                view.showBreakdown();
-                window.scrollTo({ top: 0 });
-              }}
+              onClick={openVote}
               label={view.votes.ownVote ? "VOTED" : "VOTE"}
               count={null}
               voted={!!view.votes.ownVote}
@@ -155,6 +166,7 @@ export const MobileBuilder = ({ view }: { view: BuilderView }) => {
         building={tab !== "results" && tab !== "vote"}
         landscape={landscape}
         onShare={() => setSharing(true)}
+        onVote={openVote}
         voteSlotRef={setVoteSlot}
       />
       {filtersOpen && (
@@ -370,12 +382,14 @@ const BottomBar = ({
   building,
   landscape,
   onShare,
+  onVote,
   voteSlotRef,
 }: {
   view: BuilderView;
   building: boolean;
   landscape: boolean;
   onShare: () => void;
+  onVote: () => void;
   voteSlotRef: (slot: HTMLElement | null) => void;
 }) => {
   const shareReady = !view.submitState.visible || view.submitState.saved;
@@ -390,7 +404,19 @@ const BottomBar = ({
           </IconButton>
         </>
       )}
-      {view.submitState.visible ? (
+      {building && canGoVote(view) ? (
+        <button
+          type="button"
+          onClick={onVote}
+          className={cn(
+            "flex h-10 flex-1 items-center justify-center gap-2 rounded border font-display text-[14px] tracking-[0.14em]",
+            SAVE_TONES.vote,
+          )}
+        >
+          <Trophy size={16} />
+          VOTE
+        </button>
+      ) : view.submitState.visible ? (
         <SaveButton view={view} wide={!shareFills} />
       ) : (
         <span ref={voteSlotRef} className="flex flex-1" />

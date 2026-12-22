@@ -10,6 +10,7 @@ import {
   LogIn,
   RotateCw,
   Share2,
+  Trophy,
   Vote,
 } from "lucide-react";
 
@@ -158,7 +159,18 @@ export const SaveButton = ({ view, wide = false }: { view: BuilderView; wide?: b
   );
 };
 
-export const BuildDock = ({ view, onShare }: { view: BuilderView; onShare: () => void }) => {
+export const canGoVote = (view: BuilderView) =>
+  view.submitState.saved && view.votes.phase === "voting" && !view.votes.ownVote;
+
+export const BuildDock = ({
+  view,
+  onShare,
+  onVote,
+}: {
+  view: BuilderView;
+  onShare: () => void;
+  onVote: () => void;
+}) => {
   if (!view.submitState.visible) {
     return null;
   }
@@ -172,6 +184,7 @@ export const BuildDock = ({ view, onShare }: { view: BuilderView; onShare: () =>
           SAVED
         </span>
         {share}
+        {canGoVote(view) && <DockButton tone="vote" onClick={onVote} icon={<Trophy size={18} />} label="VOTE" />}
       </Dock>
     );
   }

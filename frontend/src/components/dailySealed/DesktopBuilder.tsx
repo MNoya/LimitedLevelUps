@@ -293,7 +293,7 @@ const Header = ({
         </Tooltip>
       </BuildActions>
       <div className="order-3 hidden basis-full max-[1279px]:block" />
-      {mode === "build" && <BuildDock view={view} onShare={() => setSharing(true)} />}
+      {mode === "build" && <BuildDock view={view} onShare={() => setSharing(true)} onVote={() => onMode("vote")} />}
       {sharing && <ShareDeckModal view={view} onClose={() => setSharing(false)} />}
       {view.submits > 0 && <ShareImageWarmup key={view.submits} view={view} />}
     </div>
