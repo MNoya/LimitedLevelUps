@@ -233,9 +233,7 @@ export const TIER_LIST_PREVIEW_SETS: Record<string, { name: string; startDate: s
   VOW: { name: "Innistrad: Crimson Vow", startDate: "2021-11-11" },
 };
 
-// Same-origin proxy to 17Lands' dict-shaped tier-list endpoint (ratings +
-// last_updated), which has no CORS headers for direct browser use. Served by
-// functions/api/tier-list in prod and a vite proxy entry in dev.
+// Cached proxy to 17Lands' tier-list endpoint: functions/api/tier-list in prod, a vite proxy entry in dev
 export const TIER_LIST_DATA_BASE = "/api/tier-list";
 
 // Per-uid full fetch URLs for tier lists not served by 17Lands (e.g. a fixture

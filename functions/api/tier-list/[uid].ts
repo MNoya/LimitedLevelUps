@@ -1,4 +1,4 @@
-// Proxies 17lands' tier-list endpoint, which lacks CORS headers; in dev a vite proxy entry serves the same path
+// Caches 17lands' tier-list endpoint; in dev a vite proxy entry serves the same path
 import { TIER_LIST_GRADERS } from "../../../frontend/src/data/constants";
 import { serveStaleWhileRefreshing } from "../../_shared/stale-cache";
 

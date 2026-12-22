@@ -5,6 +5,7 @@
 // contract). The adapter converts snake_case rows to camelCase. The anon key
 // only has SELECT on these views; base tables stay locked under RLS.
 
+import { fetchFirstJson } from "./fetchFirstJson";
 import { servesEdgeCachedReads, supabase } from "./supabase";
 import {
   adaptDraftEvent,
@@ -146,25 +147,25 @@ const DB_EPISODE_COLUMNS =
   "guid, kind, number, title, link, image, published_at, duration_seconds, audio_url, youtube_id, category, set_code, set_name, set_released_at, has_transcript";
 
 export async function fetchEpisodeTranscript(youtubeId: string): Promise<TranscriptSegment[] | null> {
-  if (servesEdgeCachedReads) {
-    const [row] = await fetchEdgeRows<{ segments: TranscriptSegment[] }>(`/api/transcript/${youtubeId}`);
-    return row?.segments ?? null;
-  }
+  const [row] = await edgeRowsOrDirect(`/api/transcript/${youtubeId}`, () => fetchTranscriptRows(youtubeId));
+  return row?.segments ?? null;
+}
+
+type TranscriptRow = { segments: TranscriptSegment[] };
+
+async function fetchTranscriptRows(youtubeId: string): Promise<TranscriptRow[]> {
   const { data, error } = await client()
     .from("public_episode_transcripts")
     .select("segments")
-    .eq("youtube_id", youtubeId)
-    .maybeSingle();
+    .eq("youtube_id", youtubeId);
   if (error) {
     throw error;
   }
-  return (data?.segments as TranscriptSegment[] | undefined) ?? null;
+  return data as TranscriptRow[];
 }
 
 export async function fetchSetReviewMentions(setCode: string): Promise<SetReviewMentions> {
-  const rows = servesEdgeCachedReads
-    ? await fetchEdgeRows<SetReviewMentionRow>(`/api/set-review-mentions/${setCode}`)
-    : await fetchSetReviewMentionRows(setCode);
+  const rows = await edgeRowsOrDirect(`/api/set-review-mentions/${setCode}`, () => fetchSetReviewMentionRows(setCode));
   const mentions: SetReviewMentions = new Map();
   for (const row of rows) {
     const mention = { youtubeId: row.youtube_id, title: row.title, segmentIndex: row.segment_index, t: row.t };
@@ -186,12 +187,15 @@ async function fetchSetReviewMentionRows(setCode: string): Promise<SetReviewMent
   return (data ?? []) as SetReviewMentionRow[];
 }
 
-async function fetchEdgeRows<T>(path: string): Promise<T[]> {
-  const resp = await fetch(path);
-  if (!resp.ok) {
-    throw new Error(`${path} failed with ${resp.status}`);
+async function edgeRowsOrDirect<T>(path: string, fetchDirect: () => Promise<T[]>): Promise<T[]> {
+  if (!servesEdgeCachedReads) {
+    return fetchDirect();
   }
-  return (await resp.json()) as T[];
+  try {
+    return await fetchFirstJson<T[]>([path]);
+  } catch {
+    return fetchDirect();
+  }
 }
 
 export async function fetchTranscriptIndex(): Promise<TranscriptIndex> {
@@ -322,13 +326,16 @@ export async function fetchAllPodArchetypes(): Promise<PodArchetypeRow[]> {
 // ─── public_sets ───────────────────────────────────────────────────────────
 
 export async function fetchSets(): Promise<SetSummary[]> {
-  if (servesEdgeCachedReads) {
-    const rows = await fetchEdgeRows<Record<string, unknown>>("/api/sets");
-    return rows.map(adaptSet);
-  }
+  const rows = await edgeRowsOrDirect("/api/sets", fetchSetRows);
+  return rows.map(adaptSet);
+}
+
+async function fetchSetRows(): Promise<Record<string, unknown>[]> {
   const { data, error } = await client().from("public_sets").select("*").order("start_date", { ascending: false });
-  if (error) throw error;
-  return (data ?? []).map((r) => adaptSet(r as Record<string, unknown>));
+  if (error) {
+    throw error;
+  }
+  return data ?? [];
 }
 
 export async function fetchFormatColorsLeaderboard(
@@ -2380,9 +2387,10 @@ type P0P1RatingsRow = {
 };
 
 async function fetchP0P1RatingsRows(setCode: string): Promise<P0P1RatingsRow[]> {
-  if (servesEdgeCachedReads) {
-    return fetchEdgeRows<P0P1RatingsRow>(`/api/p0p1-ratings/${setCode.toUpperCase()}`);
-  }
+  return edgeRowsOrDirect(`/api/p0p1-ratings/${setCode.toUpperCase()}`, () => fetchP0P1RatingsRowsDirect(setCode));
+}
+
+async function fetchP0P1RatingsRowsDirect(setCode: string): Promise<P0P1RatingsRow[]> {
   const { data, error } = await client()
     .from("public_p0p1_ratings")
     .select("set_code, phase, date_start, date_end, cards")

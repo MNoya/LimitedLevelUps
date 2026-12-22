@@ -10,6 +10,7 @@ import {
   TIER_LIST_UIDS,
   hasTierList,
 } from "./constants";
+import { fetchFirstJson } from "./fetchFirstJson";
 import { TRI_COLOR_CODES, TWO_COLOR_CODES } from "./filters";
 import { scryfallWebp } from "./scryfallImage";
 import type { SetSummary } from "../types/leaderboard";
@@ -466,6 +467,11 @@ const ONE_HOUR = 60 * 60 * 1000;
 
 export const cardNameKey = (name: string) => name.split(" // ")[0].trim().toLowerCase();
 
+interface TierListResponse {
+  ratings?: TierCard[];
+  last_updated?: string;
+}
+
 interface TierListPayload {
   cards: TierCard[];
   lastUpdated: string | null;
@@ -493,16 +499,15 @@ const normalizeCards = (cards: TierCard[]): TierCard[] =>
 // including `last_updated` (UTC, space-separated).
 async function fetchTierList(uid: string): Promise<TierListPayload> {
   const override = TIER_LIST_DATA_BASE_OVERRIDES[uid];
-  const res = await fetch(override ?? `${TIER_LIST_DATA_BASE}/${uid}`);
-  if (!res.ok) {
-    throw new Error(`Tier list fetch failed: ${res.status}`);
-  }
-  const json = await res.json();
+  const sources = override
+    ? [override]
+    : [`${TIER_LIST_DATA_BASE}/${uid}`, `https://www.17lands.com/data/tier_list/${uid}`];
+  const json = await fetchFirstJson<TierCard[] | TierListResponse>(sources);
   if (Array.isArray(json)) {
     return { cards: normalizeCards(json), lastUpdated: null };
   }
-  const lastUpdated = json?.last_updated ? `${String(json.last_updated).replace(" ", "T")}Z` : null;
-  return { cards: normalizeCards(json?.ratings ?? []), lastUpdated };
+  const lastUpdated = json.last_updated ? `${json.last_updated.replace(" ", "T")}Z` : null;
+  return { cards: normalizeCards(json.ratings ?? []), lastUpdated };
 }
 
 // The consensus list updates every few days; grader review lists are locked and never change,
@@ -574,13 +579,8 @@ export function useCardStats(setCode: string): CardStatsLookup | null {
   return useMemo(() => (file ? buildCardStatsLookup(file) : null), [file]);
 }
 
-async function fetchCardStats(setCode: string): Promise<CardStatsFile> {
-  const res = await fetch(`/api/card-stats/${setCode}`);
-  if (!res.ok) {
-    throw new Error(`Card stats fetch failed: ${res.status}`);
-  }
-  return res.json();
-}
+const fetchCardStats = (setCode: string): Promise<CardStatsFile> =>
+  fetchFirstJson([`/api/card-stats/${setCode}`, `/card-stats/${setCode.toLowerCase()}.json`]);
 
 function buildCardStatsLookup(file: CardStatsFile): CardStatsLookup {
   const stats = new Map<string, CardStats>();
