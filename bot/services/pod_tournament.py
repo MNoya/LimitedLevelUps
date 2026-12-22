@@ -42,6 +42,7 @@ from bot.services.pod_active import (
     ACTIVE_POD_MANAGERS,
     notify_card_phase,
     notify_championship_crowned,
+    notify_decks_changed,
     notify_pod_complete,
     notify_podium_posted,
 )
@@ -495,7 +496,7 @@ def short_event_name(event_name: str | None) -> str | None:
     return event_name.split(" - ", 1)[0].strip()
 
 
-_RANK_MEDALS: dict[int, str] = {1: "🥇", 2: "🥈", 3: "🥉"}
+RANK_MEDALS: dict[int, str] = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
 def _build_standings_row(
@@ -521,7 +522,7 @@ def _build_standings_row(
     name = info.get("display_name") or s.player_name
     slug = info.get("slug")
     data = deck_data.get(key)
-    medal = _RANK_MEDALS.get(s.rank) if show_medal else None
+    medal = RANK_MEDALS.get(s.rank) if show_medal else None
     prefix = f"{s.rank}. {medal} " if medal else f"{s.rank}. "
     rendered = f"[{name}]({player_url(slug, set_code)})" if slug and leaderboard_url else name
     color_glyph = format_deck_color_emojis(player_colors.get(key))
@@ -851,6 +852,7 @@ async def _refresh_standings_after_deck_change(
 ) -> None:
     """Re-render the live standings after a deck color changes, on whichever surface owns them: a live
     manager's team or individual standings, else the persisted standings rebuild for the thread."""
+    notify_decks_changed(client, event_id)
     manager = ACTIVE_POD_MANAGERS.get(event_id)
     if manager is not None:
         if manager.pairing_mode == "team":
@@ -3737,7 +3739,7 @@ async def build_standings_embed_for_event(event_id: str) -> discord.Embed | None
     )
 
 
-async def _resolve_announcement_standings(event_id: str):
+async def resolve_announcement_standings(event_id: str):
     """Standings for the post-finalize champion announcement, or None when the trophy match has no
     winner yet. Prefers live pairings; falls back to stored placements for record-only backfills.
     Returns (standings, match_states), with match_states empty on the stored-placements path."""
@@ -3775,7 +3777,7 @@ async def build_champion_announcement_view_for_event(
     trophy match has no winner yet, nobody is undefeated, or the event has neither pairings nor
     stored placements. Used by /pod-champion to re-post the announcement after the fact (e.g. when
     finalization was missed, or for a record-only backfill)."""
-    resolved = await _resolve_announcement_standings(event_id)
+    resolved = await resolve_announcement_standings(event_id)
     if resolved is None:
         return None
     standings, match_states = resolved
@@ -4498,14 +4500,14 @@ async def maybe_post_championship(manager, *, force: bool = False) -> None:
 async def maybe_post_trophy_hype(manager, *, force: bool = False) -> None:
     """Post the champion-only #trophy-hype card as soon as the champion is decided and their deck is
     complete — the trophy match settling is enough, so a still-open 1-1 or last-chance match no longer
-    holds the card back until the whole round finalizes. `_resolve_announcement_standings` returns None
+    holds the card back until the whole round finalizes. `resolve_announcement_standings` returns None
     until the trophy match has a winner, so this never fires on a mid-tournament leader. Fires once per
     event; the in-memory flag guards the live path and a channel scan for the card's own recap link
     guards a restart re-post. Force (deadline, backfill) sends with whatever champion decks have landed."""
     if manager.trophy_hype_posted:
         return
     event_id = manager.event_id
-    resolved = await _resolve_announcement_standings(event_id)
+    resolved = await resolve_announcement_standings(event_id)
     if resolved is None:
         return
     standings, _ = resolved
@@ -4649,7 +4651,7 @@ async def post_trophy_hype_for_event(bot, event_id: str, guild) -> None:
             bot, event_id, int(thread_id_str) if thread_id_str else 0, players, "team", set_code)
         await maybe_post_team_trophy_hype(shim)
         return
-    resolved = await _resolve_announcement_standings(event_id)
+    resolved = await resolve_announcement_standings(event_id)
     if resolved is None:
         return
     standings, _ = resolved
@@ -4728,7 +4730,7 @@ async def refresh_posted_trophy_hype(event_id: str, guild, thread_id: int, disco
         champions = await load_team_trophy_standings(event_id, players)
         format_title = format_team_trophy_title
     else:
-        resolved = await _resolve_announcement_standings(event_id)
+        resolved = await resolve_announcement_standings(event_id)
         champions = None if resolved is None else pod_champions(resolved[0])
     if not champions:
         return

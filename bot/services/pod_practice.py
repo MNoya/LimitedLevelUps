@@ -35,6 +35,7 @@ class PracticeRun:
     formats: tuple[str, ...]
     every_days: int = 2
     thread_id: int | None = None
+    review_forum_name: str | None = None
     weekly_pods: tuple[WeeklyPod, ...] = ()
 
     def covers(self, day: date) -> bool:
@@ -75,7 +76,7 @@ class PracticeDay:
 
 PRACTICE_RUNS: tuple[PracticeRun, ...] = (
     PracticeRun("ALC Practice", ALC_PRACTICE_ROLE_NAME, date(2026, 12, 8), date(2027, 1, 15), ("TRK", "FRA"),
-                thread_id=1576715166668562562,
+                thread_id=1576715166668562562, review_forum_name="alc-pod-review",
                 weekly_pods=(WeeklyPod("FRA", ALC_WEEKEND_POD_START, PACIFIC, (SATURDAY, SUNDAY)),)),
 )
 

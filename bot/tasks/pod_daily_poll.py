@@ -61,7 +61,12 @@ from bot.services.championship_dates import voting_open
 from bot.services.lobby_embed import flex_vote_items
 from bot.services.pod_format_vote import VoteFormatsButton
 from bot.services.pod_hold_view import build_hold_items
-from bot.services.pod_active import set_pod_complete_hook, set_pod_drafting_hook, set_podium_posted_hook
+from bot.services.pod_active import (
+    set_decks_changed_hook,
+    set_pod_complete_hook,
+    set_pod_drafting_hook,
+    set_podium_posted_hook,
+)
 from bot.services.ping_roles import (
     SET_CHAMPION_ROLE_NAME,
     ManageRolesButton,
@@ -143,6 +148,7 @@ from bot.services.pod_signals import (
 )
 from bot.services.pod_drafts import TABLE_SUFFIX_RE
 from bot.services.pod_slot import pod_display_name, pod_slot_label, practice_slot_label
+from bot.services.practice_review_post import open_practice_review, refresh_practice_review
 from bot.tasks.practice_pods import post_due_practice_pods
 from bot.services.pod_staging import pod_index, pod_is_numbered
 from bot.services.pod_tournament import (
@@ -184,7 +190,8 @@ def init_daily_poll(bot: commands.Bot) -> None:
     register_launcher_refresh(refresh_launcher_for_date)
     set_pod_drafting_hook(roll_slot_after_draft_start)
     set_pod_complete_hook(roll_slot_after_pod)
-    set_podium_posted_hook(release_play_again)
+    set_podium_posted_hook(follow_up_podium)
+    set_decks_changed_hook(refresh_practice_review)
     pod_launch.set_slot_roll_hook(roll_slot_after_expiry)
     bot.pod_scheduler.add_job(
         fire_daily_poll, "cron", args=[bot], hour=POST_HOUR_ET, minute=0,
@@ -2195,6 +2202,11 @@ def _arm_play_again(bot: commands.Bot, event_id: str) -> None:
     """Hold the pod's sign-off until its podium post is up, and post it anyway once the podium deadline has
     passed. A pod whose podium post never lands still signs off, without a link to one."""
     _schedule_play_again(bot, event_id, delay=timedelta(seconds=PLAY_AGAIN_FALLBACK_SECONDS), jump_url=None)
+
+
+async def follow_up_podium(bot: commands.Bot, event_id: str, jump_url: str | None) -> None:
+    await release_play_again(bot, event_id, jump_url)
+    await open_practice_review(bot, event_id)
 
 
 async def release_play_again(bot: commands.Bot, event_id: str, jump_url: str | None) -> None:

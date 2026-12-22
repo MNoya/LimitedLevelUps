@@ -70,6 +70,7 @@ _POD_DRAFTING_HOOK = None
 _POD_COMPLETE_HOOK = None
 _POD_CARD_HOOK = None
 _PODIUM_POSTED_HOOK = None
+_DECKS_CHANGED_HOOK = None
 _CHAMPIONSHIP_CROWNED_HOOK = None
 _RSVP_ROSTER_HOOK = None
 _ROOM_ARRIVALS_HOOK = None
@@ -98,11 +99,16 @@ def set_pod_complete_hook(callback) -> None:
 
 
 def set_podium_posted_hook(callback) -> None:
-    """The daily launcher registers the Play Again release here. The podium post carries the jump link the
-    prompt shows, and it is posted from both the solo and the team flow, so the link reaches the prompt in
+    """The daily launcher registers the podium follow-ups here. The podium post carries the jump link they
+    show, and it is posted from both the solo and the team flow, so the link reaches them in
     memory and nothing about it is stored."""
     global _PODIUM_POSTED_HOOK
     _PODIUM_POSTED_HOOK = callback
+
+
+def set_decks_changed_hook(callback) -> None:
+    global _DECKS_CHANGED_HOOK
+    _DECKS_CHANGED_HOOK = callback
 
 
 def set_championship_crowned_hook(callback) -> None:
@@ -185,9 +191,15 @@ def notify_pod_complete(bot, event_id: str) -> None:
 
 
 def notify_podium_posted(bot, event_id: str, jump_url: str | None) -> None:
-    """Release the pod's Play Again prompt now that its podium post is up (no-op if unset)."""
+    """Run what follows a podium post: the Play Again prompt and a practice pod's review post"""
     if _PODIUM_POSTED_HOOK is not None:
         asyncio.create_task(_PODIUM_POSTED_HOOK(bot, event_id, jump_url))
+
+
+def notify_decks_changed(bot, event_id: str) -> None:
+    """A player's deck screenshot, colors or note was saved, during the pod or after it"""
+    if _DECKS_CHANGED_HOOK is not None:
+        asyncio.create_task(_DECKS_CHANGED_HOOK(bot, event_id))
 
 
 def notify_championship_crowned(bot, set_code: str, champion_discord_ids: set[str]) -> None:

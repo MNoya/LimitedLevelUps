@@ -31,7 +31,7 @@ from discord.ext import commands
 from bot.config import settings
 from bot.database import SessionLocal
 from bot.discord_helpers import first_image_url, message_caption, run_detached
-from bot.services.pod_active import ACTIVE_POD_MANAGERS
+from bot.services.pod_active import ACTIVE_POD_MANAGERS, notify_decks_changed
 from bot.services.pod_drafts import (
     active_event_for_discord_user_in_dm,
     capture_deck_screenshot,
@@ -144,11 +144,14 @@ class PodScreenshotListener(commands.Cog):
         thread_id = str(after.channel.id)
         discord_id = str(after.author.id)
         caption = message_caption(after)
-        await asyncio.to_thread(_update_caption_sync, thread_id, discord_id, image_url, caption)
+        event_id = await asyncio.to_thread(_update_caption_sync, thread_id, discord_id, image_url, caption)
+        if event_id is not None:
+            notify_decks_changed(self.bot, event_id)
 
     async def _post_capture(
         self, event_id: str, discord_id: str, thread_id: str, message: discord.Message
     ) -> None:
+        notify_decks_changed(self.bot, event_id)
         is_champion_in_memory = False
         manager = ACTIVE_POD_MANAGERS.get(event_id)
         if manager is not None and manager.kind != "mock":
@@ -211,9 +214,11 @@ class PodScreenshotListener(commands.Cog):
             return
         thread_id = str(message.channel.id)
         discord_id = str(message.author.id)
-        await asyncio.to_thread(
+        event_id = await asyncio.to_thread(
             _update_caption_sync, thread_id, discord_id, prior_image, caption, True
         )
+        if event_id is not None:
+            notify_decks_changed(self.bot, event_id)
 
     async def _redirect_dm_image(self, message: discord.Message) -> None:
         """User posted an image in DM — point them at the pod thread so the screenshot is publicly
@@ -254,7 +259,7 @@ def _capture_sync(
 
 def _update_caption_sync(
     thread_id: str, discord_id: str, image_url: str, caption: str | None, only_if_missing: bool = False
-) -> None:
+) -> str | None:
     with SessionLocal() as session:
         colors = parse_caption_colors(caption)
         event_id = update_deck_caption_for_message(
@@ -262,6 +267,7 @@ def _update_caption_sync(
         )
         if event_id is not None:
             session.commit()
+        return event_id
 
 
 def _is_thread_champion_sync(thread_id: str, discord_id: str) -> bool:
