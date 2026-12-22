@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 import itertools
 import uuid
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from sqlalchemy.exc import DBAPIError
 
 from bot.models import DailySealedBuild, DailySealedPool, DailySealedVote
 from bot.services.daily_sealed_post import best_build, build_deck, top_gih_build
+from bot.tasks.daily_sealed_post import button_urls
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "alembic/versions"
 DISTINCT_CARDS = itertools.count()
@@ -203,6 +205,15 @@ def test_the_winning_build_s_deck_is_its_builder_s_cards_and_basics(vote_sql, se
     deck = build_deck(session, day, best_build(session, day).build_key)
 
     assert ([card["name"] for card in deck.cards], deck.basics) == (["Beta", "Alpha"], {"W": 9, "U": 8})
+
+
+def test_a_vote_post_counts_as_posted_by_the_link_on_its_button():
+    button = SimpleNamespace(url="https://site/daily-sealed/2026-12-22#vote", children=None)
+    row = SimpleNamespace(url=None, children=[button])
+
+    urls = button_urls([SimpleNamespace(url=None, children=[row])])
+
+    assert urls == ["https://site/daily-sealed/2026-12-22#vote"]
 
 
 @pytest.fixture

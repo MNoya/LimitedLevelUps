@@ -242,6 +242,18 @@ async def _already_posted(
     channel: discord.TextChannel, bot_user: discord.ClientUser, url: str, since: datetime,
 ) -> bool:
     async for message in channel.history(after=since, limit=200):
-        if message.author.id == bot_user.id and url in message_text(message):
+        if message.author.id != bot_user.id:
+            continue
+        if url in message_text(message) or url in button_urls(message.components):
             return True
     return False
+
+
+def button_urls(components) -> list[str]:
+    urls = []
+    for component in components:
+        url = getattr(component, "url", None)
+        if isinstance(url, str):
+            urls.append(url)
+        urls.extend(button_urls(getattr(component, "children", None) or []))
+    return urls
