@@ -67,6 +67,7 @@ class DeckImageTitle:
     total_votes: int
     name: str | None
     avatar: bytes | None = None
+    label: str = "BEST BUILD"
 
 
 @dataclass(frozen=True)
@@ -206,7 +207,7 @@ class DeckImage:
             left += self.GLYPH_SIZE + self.HEADER_GAP
         title_font = display_font(self.TITLE_SIZE)
         left = self.tracked(f"{self.title.set_name.upper()} POOL ", left, middle, title_font, SUBTLE)
-        left = self.tracked(f"#{self.title.number} BEST BUILD", left, middle, title_font, GREEN)
+        left = self.tracked(f"#{self.title.number} {self.title.label}", left, middle, title_font, GREEN)
         day_label = self.title.day.strftime("%A %b %-d").upper()
         right = self.width - self.PAD_X - self.tracked_width(day_label, title_font)
         self.tracked(day_label, right, middle, title_font, SUBTLE)
@@ -225,8 +226,9 @@ class DeckImage:
             left += avatar_width
         if name:
             left = self.tracked(name, left, middle, title_font, TEXT) + self.BUILDER_GAP
-        self.tracked(vote_share(self.title.votes, self.title.total_votes).upper(), left, middle,
-                     display_font(self.VOTES_SIZE), SUBTLE)
+        if self.title.votes > 0:
+            self.tracked(vote_share(self.title.votes, self.title.total_votes).upper(), left, middle,
+                         display_font(self.VOTES_SIZE), SUBTLE)
 
     def draw_pips(self, right: float, middle: float) -> None:
         sizes = [self.PIP_SIZE if ch.isupper() else round(self.PIP_SIZE * 0.75) for ch in self.title.colors or "C"]

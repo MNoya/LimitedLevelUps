@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 
 import discord
 from sqlalchemy import func, select, text
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from bot import emojis
 from bot.config import settings
 from bot.models import DailySealedBuild, DailySealedPool
-from bot.services.daily_sealed import MIN_BUILDS_TO_OPEN_VOTE, turnover_instant, vote_opens_at
+from bot.services.daily_sealed import MIN_BUILDS_TO_OPEN_VOTE, vote_opens_at
 from bot.services.pod_deck_color import format_deck_color_emojis
 
 DAILY_SEALED_ROLE_NAME = "Daily Sealed"
@@ -23,15 +23,15 @@ MSG_HEADER = "### {set_code} #{number} {role}"
 MSG_BUILD_LINK = "[**Build today's pool**]({url}) {llu}"
 MSG_YESTERDAY = "[**Yesterday's original build**]({url}) {event} {record} {colors}"
 MSG_BUILDS = "👷 [**Yesterday's builds**]({url}): {pairs}"
-MSG_VOTE_OPENS = "🗳️ Voting on today's builds opens <t:{opens}:t> once {builds} builds are saved"
-MSG_VOTE_NOW = "🗳️ [**Vote for today's Best Build**]({url}) {count} builds, voting closes <t:{closes}:R>"
+MSG_VOTE_NOW = "🗳️ [**Vote for today's Best Build**]({url})"
 MSG_BEST_BUILD = "🏆 [**Best Build (#{number})**]({url}) {colors} {votes}"
+MSG_TOP_GIH_BUILD = "📊 [**Top Build by GIH WR (#{number})**]({url}) {name} {colors}"
 MSG_BEST_BUILD_BY = "🏆 [**Best Build (#{number})**]({url}) {name} {colors} {votes}"
 BREAKDOWN_ANCHOR = "on-color"
 ORIGINAL_BUILD_ANCHOR = "original"
 VOTE_ANCHOR = "vote"
 BEST_BUILD_ANCHOR = "best"
-DAILY_POST_SCHEDULE = "split"
+MIN_BUILDS_TO_VOTE = 2
 BEST_BUILD_SQL = text(
     "SELECT build_key, votes, colors, name FROM public_daily_sealed_best_builds WHERE day = :day"
 )
@@ -43,6 +43,12 @@ BUILDER_DISCORD_ID_SQL = text("""
     FROM daily_sealed_builds b
     JOIN auth.identities i ON i.user_id = b.user_id AND i.provider = 'discord'
     WHERE b.day = :day AND daily_sealed_build_key(b.user_id) = :build_key
+""")
+DAY_BUILDS_SQL = text("""
+    SELECT daily_sealed_build_key(b.user_id) AS build_key, b.main, b.colors, w.name
+    FROM daily_sealed_builds b
+    LEFT JOIN daily_sealed_builders w ON w.user_id = b.user_id
+    WHERE b.day = :day
 """)
 TOTAL_VOTES_SQL = text("SELECT count(*) FROM daily_sealed_votes WHERE day = :day")
 ORIGINAL_BUILD_KEY = "original"
@@ -86,10 +92,11 @@ class BestBuild:
     colors: str
     name: str | None = None
     total_votes: int = 0
+    by_gih: bool = False
 
     @property
     def earns_image(self) -> bool:
-        return self.votes >= MIN_VOTES_FOR_IMAGE
+        return self.by_gih or self.votes >= MIN_VOTES_FOR_IMAGE
 
 
 @dataclass(frozen=True)
@@ -144,6 +151,39 @@ def best_build(session: Session, day: date) -> BestBuild | None:
     )
 
 
+def top_gih_build(session: Session, day: date, gih_rates: dict[str, float] | None) -> BestBuild | None:
+    pool = session.get(DailySealedPool, day)
+    if pool is None or not gih_rates:
+        return None
+    top = None
+    top_score = 0.0
+    for row in session.execute(DAY_BUILDS_SQL, {"day": day}):
+        score = average_gih(pool.cards, row.main, gih_rates)
+        if score is not None and (top is None or score > top_score):
+            top, top_score = row, score
+    if top is None:
+        return None
+    return BestBuild(
+        day=day,
+        set_code=pool.set_code,
+        number=pool_number(session, pool),
+        build_key=top.build_key,
+        votes=0,
+        colors=top.colors,
+        name=top.name,
+        by_gih=True,
+    )
+
+
+def average_gih(cards: list[dict], main: list[int], gih_rates: dict[str, float]) -> float | None:
+    rated = []
+    for index in main:
+        card = cards[index]
+        if "Land" not in " ".join(card.get("types", [])) and card.get("name") in gih_rates:
+            rated.append(gih_rates[card["name"]])
+    return sum(rated) / len(rated) if rated else None
+
+
 def build_deck(session: Session, day: date, build_key: str) -> BuildDeck | None:
     pool = session.get(DailySealedPool, day)
     if pool is None:
@@ -189,9 +229,6 @@ def build_daily_sealed_post(today: PoolSummary, yesterday: PoolSummary | None, r
         MSG_HEADER.format(role=role_mention, set_code=today.set_code, number=today.number),
         MSG_BUILD_LINK.format(url=pool_url(today.day), llu=emojis.get("llu")).rstrip(),
     ]
-    if DAILY_POST_SCHEDULE == "combined":
-        opens = int(vote_opens_at(today.day).timestamp())
-        lines.append(MSG_VOTE_OPENS.format(opens=opens, builds=MIN_BUILDS_TO_OPEN_VOTE))
     results = yesterday_lines(yesterday) if yesterday is not None else []
     if results:
         lines.append("")
@@ -200,21 +237,29 @@ def build_daily_sealed_post(today: PoolSummary, yesterday: PoolSummary | None, r
 
 
 def best_build_url(best: BestBuild) -> str:
+    if best.by_gih:
+        return f"{pool_url(best.day)}#{VOTE_ANCHOR}-{best.build_key}"
     return f"{pool_url(best.day)}#{BEST_BUILD_ANCHOR}"
 
 
-def best_build_line(best: BestBuild) -> str:
-    votes = vote_share(best.votes, best.total_votes)
+def best_build_line(best: BestBuild, with_votes: bool) -> str:
+    votes = vote_share(best.votes, best.total_votes) if with_votes else ""
     url = best_build_url(best)
+    if best.by_gih:
+        name = discord.utils.escape_markdown(best.name) if best.name else ""
+        line = MSG_TOP_GIH_BUILD.format(number=best.number, url=url, name=name, colors=color_glyph(best.colors))
+        return " ".join(line.split())
     if best.name:
-        return MSG_BEST_BUILD_BY.format(
+        line = MSG_BEST_BUILD_BY.format(
             number=best.number,
             url=url,
             name=discord.utils.escape_markdown(best.name),
             colors=color_glyph(best.colors),
             votes=votes,
         )
-    return MSG_BEST_BUILD.format(number=best.number, url=url, colors=color_glyph(best.colors), votes=votes)
+    else:
+        line = MSG_BEST_BUILD.format(number=best.number, url=url, colors=color_glyph(best.colors), votes=votes)
+    return line.rstrip()
 
 
 def vote_share(votes: int, total: int) -> str:
@@ -247,8 +292,7 @@ def vote_is_open(today: PoolSummary, now) -> bool:
 
 
 def build_vote_callout(today: PoolSummary) -> str:
-    closes = int(turnover_instant(today.day + timedelta(days=1)).timestamp())
-    return MSG_VOTE_NOW.format(url=vote_url(today.day), count=today.build_count, closes=closes)
+    return MSG_VOTE_NOW.format(url=vote_url(today.day))
 
 
 def color_glyph(colors: str) -> str:

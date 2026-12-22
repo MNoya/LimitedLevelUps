@@ -10,8 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from bot.models import DailySealedBuild, DailySealedPool, DailySealedVote
-from bot.services.daily_sealed_post import best_build, build_deck
-from bot.tasks.daily_sealed_post import load_post_summaries
+from bot.services.daily_sealed_post import best_build, build_deck, top_gih_build
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "alembic/versions"
 DISTINCT_CARDS = itertools.count()
@@ -160,17 +159,23 @@ def test_the_original_build_can_be_voted_and_collects_its_copies_votes(vote_sql,
     assert (winner.votes, winner.colors, winner.name) == (2, "WU", "Original build")
 
 
-def test_the_morning_post_shows_no_winner_when_the_vote_that_just_closed_had_none(vote_sql, session):
-    today = sql_today(session)
-    older = today - timedelta(days=5)
-    session.execute(text("ALTER TABLE daily_sealed_votes DISABLE TRIGGER daily_sealed_votes_window"))
-    add_vote(session, older, add_build(session, older), datetime(2026, 12, 1, 14, tzinfo=timezone.utc))
-    add_build(session, today - timedelta(days=1))
+def test_a_pool_with_no_votes_shows_the_build_with_the_highest_average_gih_win_rate(vote_sql, session):
+    yesterday = sql_today(session) - timedelta(days=1)
+    strong = add_build(session, yesterday, "WU", main=[0, 1, 2])
+    add_build(session, yesterday, "BR", main=[3, 4])
+    session.get(DailySealedPool, yesterday).cards = [
+        {"name": "Ace", "types": ["Creature"]},
+        {"name": "King", "types": ["Instant"]},
+        {"name": "Plains", "types": ["Basic Land"]},
+        {"name": "Two", "types": ["Creature"]},
+        {"name": "Three", "types": ["Sorcery"]},
+    ]
     session.commit()
+    rates = {"Ace": 0.60, "King": 0.58, "Plains": 0.10, "Two": 0.62, "Three": 0.50}
 
-    _, _, winner = load_post_summaries(today)
+    top = top_gih_build(session, yesterday, rates)
 
-    assert winner is None
+    assert (top.build_key, top.by_gih) == (build_key(strong), True)
 
 
 def test_no_winner_shows_while_voting_is_open(vote_sql, session):

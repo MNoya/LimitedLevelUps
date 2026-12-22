@@ -1,4 +1,4 @@
-"""Owner-only `!test dailysealed`: the morning Daily Sealed post, render-only"""
+"""Owner-only `!test dailysealed`: the day's Daily Sealed posts in order, each under a note saying when it goes out"""
 from __future__ import annotations
 
 import asyncio
@@ -10,22 +10,29 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
 from bot.commands.test_group import HALL_OF_FAME, test_group
-from bot.services.daily_sealed import serving_day
+from bot.models import DailySealedPool
+from bot.services.daily_sealed import (
+    MIN_BUILDS_TO_OPEN_VOTE,
+    default_gih_loader,
+    serving_day,
+    turnover_instant,
+    vote_opens_at,
+)
 from bot.database import SessionLocal
 from bot.services.daily_sealed_post import (
-    DAILY_POST_SCHEDULE,
     DAILY_SEALED_ROLE_NAME,
     ORIGINAL_BUILD_KEY,
     BestBuild,
     PoolSummary,
+    top_gih_build,
 )
 from bot.services.pod_roles import role_mention
 from bot.sets import active_set_code
 from bot.tasks.daily_sealed_post import (
     best_build_image_or_none,
     daily_sealed_view,
+    load_callout_summaries,
     load_post_summaries,
-    send_best_build_post,
     send_vote_callout,
 )
 
@@ -36,15 +43,41 @@ async def setup(bot: commands.Bot) -> None:
     async def test_dailysealed(ctx: commands.Context) -> None:
         """Owner-only. Post today's Daily Sealed posts from stored pools, or from sample pools when none exist"""
         today = serving_day(datetime.now(timezone.utc))
-        stored_today, stored_yesterday, stored_best = await asyncio.to_thread(load_post_summaries, today)
+        stored_today, stored_yesterday = await asyncio.to_thread(load_post_summaries, today)
+        _, stored_best = await asyncio.to_thread(load_callout_summaries, today)
         sample_today, sample_yesterday = _sample_summaries(today)
         best = stored_best or await asyncio.to_thread(_sample_best, sample_yesterday)
         mention = role_mention(ctx.guild, DAILY_SEALED_ROLE_NAME)
-        view = daily_sealed_view(stored_today or sample_today, stored_yesterday or sample_yesterday, mention)
+        current = stored_today or sample_today
+        view = daily_sealed_view(current, stored_yesterday or sample_yesterday, mention)
+        await ctx.send(MSG_NOTE_POOL.format(at=_stamp(turnover_instant(today))))
         await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
-        await send_best_build_post(ctx, best, await best_build_image_or_none(ctx.bot, ctx.guild, best))
-        if DAILY_POST_SCHEDULE == "split":
-            await send_vote_callout(ctx, stored_today or sample_today)
+        await ctx.send(MSG_NOTE_VOTE.format(at=_stamp(vote_opens_at(today)), builds=MIN_BUILDS_TO_OPEN_VOTE))
+        image = await best_build_image_or_none(ctx.bot, ctx.guild, best)
+        await send_vote_callout(ctx, current, best, image)
+        await ctx.send(MSG_NOTE_NO_WINNER)
+        top = await asyncio.to_thread(_top_gih_yesterday, today)
+        await send_vote_callout(ctx, current, top, await best_build_image_or_none(ctx.bot, ctx.guild, top))
+
+
+MSG_NOTE_POOL = "**1. Pool post** at {at} every day, pings the Daily Sealed role"
+MSG_NOTE_VOTE = (
+    "**2. Vote post**, no ping, at the first half-hour check after {at} once today's pool has {builds} saved builds"
+)
+MSG_NOTE_NO_WINNER = (
+    "**2b. Same vote post** when yesterday's pool got no votes: its Top Build by GIH WR"
+)
+
+
+def _top_gih_yesterday(today) -> BestBuild | None:
+    yesterday = today - timedelta(days=1)
+    with SessionLocal() as session:
+        pool = session.get(DailySealedPool, yesterday)
+        return top_gih_build(session, yesterday, default_gih_loader(pool.set_code) if pool else None)
+
+
+def _stamp(instant: datetime) -> str:
+    return f"<t:{int(instant.timestamp())}:t>"
 
 
 def _sample_best(sample_yesterday: PoolSummary) -> BestBuild:
