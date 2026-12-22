@@ -9,6 +9,7 @@ from statistics import median
 from bot.scripts.draftmancer_log import PASS_DIRS, SeatView, walk
 
 COLORS = "WUBRG"
+STRONG_MARGIN = 0.02
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class Pass:
 @dataclass(frozen=True)
 class LateCard:
     card: CardRef
+    rank_in_pack: int
     pack: int
     pick: int
     seat: str
@@ -74,28 +76,39 @@ def _main_colors(cards: list[dict], main: list[int]) -> str:
 
 
 def _late_cards(compact: dict, win_rates: dict[str, float]) -> tuple[LateCard, ...]:
-    late_from_pick = 5
-    shown = 3
+    """The strong card of each pack round that slid furthest: how high it ranked in its own pack against when it went"""
+    if not win_rates:
+        return ()
+    strong_rate = median(win_rates.values()) + STRONG_MARGIN
     views_by_booster: dict[tuple[int, int], list[SeatView]] = defaultdict(list)
-    latest_by_name: dict[str, tuple[SeatView, int]] = {}
+    furthest_by_pack: dict[int, tuple[tuple[int, float], LateCard]] = {}
     for view in walk(compact):
-        views_by_booster[_booster_of(compact, view)].append(view)
-        if view.pick < late_from_pick:
-            continue
-        for card_index in view.taken:
-            name = compact["cards"][card_index]["n"]
-            if name in win_rates and (name not in latest_by_name or view.pick > latest_by_name[name][0].pick):
-                latest_by_name[name] = (view, card_index)
-    ranked = sorted(latest_by_name.items(), key=lambda entry: win_rates[entry[0]], reverse=True)
-    late_cards = []
-    for name, (view, card_index) in ranked[:shown]:
         booster_views = views_by_booster[_booster_of(compact, view)]
-        passes = tuple(_pass_of(compact, earlier) for earlier in booster_views if earlier.pick < view.pick)
-        late_cards.append(LateCard(
-            card=_card_ref(compact, card_index), pack=view.pack + 1, pick=view.pick, seat=compact["seats"][view.seat],
-            passes=passes,
-        ))
-    return tuple(late_cards)
+        opened = booster_views[0].booster if booster_views else view.booster
+        for card_index in view.taken:
+            card = _card_ref(compact, card_index)
+            win_rate = win_rates.get(card.name, 0.0)
+            if win_rate < strong_rate:
+                continue
+            rank = _rank_in_pack(compact, opened, win_rate, win_rates)
+            slide = view.pick - rank
+            furthest = furthest_by_pack.get(view.pack)
+            if slide <= 0 or (furthest is not None and (slide, win_rate) <= furthest[0]):
+                continue
+            passes = tuple(_pass_of(compact, earlier) for earlier in booster_views)
+            seat = compact["seats"][view.seat]
+            late_card = LateCard(card, rank, view.pack + 1, view.pick, seat, passes)
+            furthest_by_pack[view.pack] = ((slide, win_rate), late_card)
+        booster_views.append(view)
+    return tuple(late_card for _pack, (_slide, late_card) in sorted(furthest_by_pack.items()))
+
+
+def _rank_in_pack(compact: dict, opened: list[int], win_rate: float, win_rates: dict[str, float]) -> int:
+    rank = 1
+    for card_index in opened:
+        if win_rates.get(compact["cards"][card_index]["n"], 0.0) > win_rate:
+            rank += 1
+    return rank
 
 
 def _close_call(compact: dict, win_rates: dict[str, float]) -> CloseCall | None:
@@ -106,7 +119,7 @@ def _close_call(compact: dict, win_rates: dict[str, float]) -> CloseCall | None:
     if not win_rates:
         return None
     median_rate = median(win_rates.values())
-    bomb_rate, strong_rate = median_rate + 0.06, median_rate + 0.02
+    bomb_rate, strong_rate = median_rate + 0.06, median_rate + STRONG_MARGIN
     close_gap = 0.02
     bomb_weight = 3
     worth_arguing, weights = [], []

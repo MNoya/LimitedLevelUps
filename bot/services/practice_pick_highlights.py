@@ -10,6 +10,7 @@ import requests
 from discord import ui
 
 from bot.config import USER_AGENT, settings
+from bot.discord_helpers import ordinal
 from bot.services.pod_drafts import pod_page_url
 from bot.services.pod_review_stats import CardRef, CloseCall, LateCard
 
@@ -54,17 +55,25 @@ class PickHighlights:
         return Highlight(_card(MSG_CLOSE_CALL_TITLE, [gallery, answer]), reactions=("⬅️", "➡️"))
 
     def _late_card_text(self, late: LateCard) -> str:
-        lines = [f"**{late.card.name}**"]
-        for pick, passed in enumerate(late.passes, start=1):
+        shown_passes = 4
+        rank = "Best" if late.rank_in_pack == 1 else f"{ordinal(late.rank_in_pack)} best"
+        opener = self.player_by_seat[late.passes[0].seat]
+        opened_pack = self._pick_link(opener, late.pack, 1, label="the pack")
+        lines = [f"**{late.card.name}**", f"{rank} in {opened_pack} → {ordinal(late.pick)} pick"]
+        for pick, passed in enumerate(late.passes[:shown_passes], start=1):
             lines.append(f"-# P{late.pack}P{pick} {self.player_by_seat[passed.seat].name} → {passed.taken}")
+        hidden_passes = len(late.passes) - shown_passes
+        if hidden_passes > 0:
+            lines.append(f"-# +{hidden_passes} more")
         taker = self.player_by_seat[late.seat]
         lines.append(f"{self._pick_link(taker, late.pack, late.pick)} **{taker.name}**")
         return "\n".join(lines)
 
-    def _pick_link(self, player: SeatedPlayer, pack: int, pick: int) -> str:
+    def _pick_link(self, player: SeatedPlayer, pack: int, pick: int, label: str | None = None) -> str:
+        label = label or f"P{pack}P{pick}"
         if player.slug is None:
-            return f"P{pack}P{pick}"
-        return f"[P{pack}P{pick}]({pod_page_url(self.pod_name)}/{player.slug}/{pack}/{pick})"
+            return label
+        return f"[{label}]({pod_page_url(self.pod_name)}/{player.slug}/{pack}/{pick})"
 
     def _image(self, card: CardRef) -> str:
         return self.images.get(card) or card_back_url()
