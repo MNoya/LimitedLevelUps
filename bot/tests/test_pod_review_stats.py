@@ -23,12 +23,12 @@ def test_colors_count_each_deck_and_late_cards_rank_by_win_rate():
     ]
 
 
-@pytest.mark.parametrize("win_rates, call", [
-    ({"Card 0": 0.70, "Card 1": 0.60, "Card 6": 0.61, "Card 8": 0.62}, ("LSV", "Card 6", "Card 8")),
-    ({"Card 0": 0.50, "Card 1": 0.50, "Card 6": 0.61, "Card 8": 0.65}, ("LSV", "Card 6", "Card 8")),
-    ({"Card 0": 0.50, "Card 1": 0.51, "Card 12": 0.65, "Card 13": 0.65}, ("Finkel", "Card 0", "Card 1")),
+@pytest.mark.parametrize("win_rates, expected", [
+    ({"Card 0": 0.70, "Card 1": 0.60, "Card 6": 0.54, "Card 8": 0.54}, {"Card 0", "Card 6"}),
+    ({"Card 0": 0.60, "Card 1": 0.53, "Card 6": 0.53, "Card 8": 0.54}, {"Card 6"}),
+    ({"Card 0": 0.50, "Card 1": 0.51, "Card 12": 0.65, "Card 13": 0.65}, {"Card 0"}),
 ])
-def test_the_closest_call_is_the_tightest_first_pick_with_strong_pairs_ahead_of_weak_ones(win_rates, call):
+def test_a_close_call_is_a_random_first_pick_among_two_bombs_and_close_strong_pairs(win_rates, expected):
     weak_cards = {f"Weak {index}": 0.50 for index in range(9)}
     cards = [_card(f"Card {index}", "W") for index in range(36)]
     packs = [list(range(start, start + 6)) for start in range(0, 36, 6)]
@@ -37,12 +37,10 @@ def test_the_closest_call_is_the_tightest_first_pick_with_strong_pairs_ahead_of_
         "picks": [[[0] * 6 for _pack in range(3)] for _seat in range(2)],
     }
 
-    stats = pod_review_stats(log, win_rates | weak_cards)
+    calls = [pod_review_stats(log | {"sid": f"pod-{index}"}, win_rates | weak_cards).close_call for index in range(20)]
 
-    closest = stats.close_call
-    assert (closest.pack, closest.pick) == (1, 1)
-    assert (closest.seat, closest.taken.name, closest.passed.name) == call
+    assert {call.taken.name for call in calls} == expected
 
 
 def _card(name, color):
-    return {"n": name, "c": [color], "type": "Creature", "s": "fra", "cn": name}
+    return {"n": name, "c": [color], "type": "Creature", "s": "fra"}

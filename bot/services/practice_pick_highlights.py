@@ -1,4 +1,4 @@
-"""The two pick messages under a practice review: strong cards taken late and the closest call between two"""
+"""The two pick messages under a practice review: strong cards taken late and a close call between two"""
 from __future__ import annotations
 
 import logging
@@ -75,8 +75,9 @@ def card_back_url() -> str:
 
 
 def fetch_card_images(cards: Iterable[CardRef]) -> dict[CardRef, str]:
+    """Looked up by name because the draft log's collector numbers point at whichever alternate art was opened"""
     wanted = list(dict.fromkeys(cards))
-    identifiers = [{"set": card.set_code, "collector_number": card.collector_number} for card in wanted]
+    identifiers = [{"set": card.set_code, "name": _front_face(card.name)} for card in wanted]
     try:
         response = requests.post(
             "https://api.scryfall.com/cards/collection", json={"identifiers": identifiers},
@@ -87,17 +88,21 @@ def fetch_card_images(cards: Iterable[CardRef]) -> dict[CardRef, str]:
     except (requests.RequestException, ValueError, KeyError):
         log.warning("practice review: card images failed to load", exc_info=True)
         return {}
-    image_by_number = {}
+    image_by_card = {}
     for card in found:
         faces = card.get("card_faces") or [{}]
         uris = card.get("image_uris") or faces[0].get("image_uris") or {}
-        image_by_number[(card["set"], card["collector_number"])] = uris.get("normal")
+        image_by_card[(card["set"], _front_face(card["name"]))] = uris.get("normal")
     images = {}
     for card in wanted:
-        image = image_by_number.get((card.set_code, card.collector_number))
+        image = image_by_card.get((card.set_code, _front_face(card.name)))
         if image:
             images[card] = image
     return images
+
+
+def _front_face(name: str) -> str:
+    return name.split("//")[0].strip()
 
 
 def _card(title: str, items: list[ui.Item]) -> ui.LayoutView:

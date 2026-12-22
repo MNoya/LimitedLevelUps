@@ -1,8 +1,9 @@
-"""What a finished pod's draft log says about its table: colors, first picks, what went late and the closest call"""
+"""What a finished pod's draft log says about its table: colors, first picks, what went late and a close call"""
 from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from random import Random
 from statistics import median
 
 from bot.scripts.draftmancer_log import PASS_DIRS, SeatView, walk
@@ -14,7 +15,6 @@ COLORS = "WUBRG"
 class CardRef:
     name: str
     set_code: str
-    collector_number: str
 
 
 @dataclass(frozen=True)
@@ -59,7 +59,7 @@ def pod_review_stats(compact: dict, win_rates: dict[str, float]) -> PodReviewSta
         if view.pack == 0 and view.pick == 1:
             first_pick_by_seat[seats[view.seat]] = compact["cards"][view.taken[0]]["n"]
     return PodReviewStats(
-        colors_by_seat, first_pick_by_seat, _late_cards(compact, win_rates), _closest_call(compact, win_rates),
+        colors_by_seat, first_pick_by_seat, _late_cards(compact, win_rates), _close_call(compact, win_rates),
     )
 
 
@@ -98,14 +98,19 @@ def _late_cards(compact: dict, win_rates: dict[str, float]) -> tuple[LateCard, .
     return tuple(late_cards)
 
 
-def _closest_call(compact: dict, win_rates: dict[str, float]) -> CloseCall | None:
-    """The first pick of the draft with the smallest gap between the card taken and the best card passed.
+def _close_call(compact: dict, win_rates: dict[str, float]) -> CloseCall | None:
+    """A random first pick worth arguing over, seeded by the pod's session so a rebuilt post keeps its pick.
 
-    Pairs where both cards are strong come first, and any other pair only counts when the pod has none."""
+    It draws from packs with two bombs, which are likelier, and from close pairs of strong cards. A pod with
+    neither shows its closest pair."""
     if not win_rates:
         return None
-    strong_rate = median(win_rates.values()) + 0.02
-    closest, closest_rank = None, None
+    median_rate = median(win_rates.values())
+    bomb_rate, strong_rate = median_rate + 0.06, median_rate + 0.02
+    close_gap = 0.02
+    bomb_weight = 3
+    worth_arguing, weights = [], []
+    closest, smallest_gap = None, None
     for view in walk(compact):
         if view.pack > 0 or view.pick > 1:
             break
@@ -114,10 +119,18 @@ def _closest_call(compact: dict, win_rates: dict[str, float]) -> CloseCall | Non
         if passed is None or taken.name not in win_rates:
             continue
         taken_rate, passed_rate = win_rates[taken.name], win_rates[passed.name]
-        rank = (min(taken_rate, passed_rate) < strong_rate, abs(taken_rate - passed_rate))
-        if closest_rank is None or rank < closest_rank:
-            closest = CloseCall(view.pack + 1, view.pick, compact["seats"][view.seat], taken, passed)
-            closest_rank = rank
+        weaker_rate, gap = min(taken_rate, passed_rate), abs(taken_rate - passed_rate)
+        call = CloseCall(view.pack + 1, view.pick, compact["seats"][view.seat], taken, passed)
+        if weaker_rate >= bomb_rate:
+            worth_arguing.append(call)
+            weights.append(bomb_weight)
+        elif weaker_rate >= strong_rate and gap <= close_gap:
+            worth_arguing.append(call)
+            weights.append(1)
+        if smallest_gap is None or gap < smallest_gap:
+            closest, smallest_gap = call, gap
+    if worth_arguing:
+        return Random(compact.get("sid")).choices(worth_arguing, weights)[0]
     return closest
 
 
@@ -134,7 +147,7 @@ def _best_passed(compact: dict, view: SeatView, win_rates: dict[str, float]) -> 
 
 def _card_ref(compact: dict, card_index: int) -> CardRef:
     card = compact["cards"][card_index]
-    return CardRef(card["n"], card["s"], card["cn"])
+    return CardRef(card["n"], card["s"])
 
 
 def _booster_of(compact: dict, view: SeatView) -> tuple[int, int]:
