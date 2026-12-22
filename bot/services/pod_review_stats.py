@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from statistics import median
 
 from bot.scripts.draftmancer_log import PASS_DIRS, SeatView, walk
 
@@ -98,24 +99,37 @@ def _late_cards(compact: dict, win_rates: dict[str, float]) -> tuple[LateCard, .
 
 
 def _closest_call(compact: dict, win_rates: dict[str, float]) -> CloseCall | None:
-    """The first pick of the draft, before any deck exists, with the two strongest cards to choose between"""
-    closest, closest_strength = None, 0.0
+    """The first pick of the draft with the smallest gap between the card taken and the best card passed.
+
+    Pairs where both cards are strong come first, and any other pair only counts when the pod has none."""
+    if not win_rates:
+        return None
+    strong_rate = median(win_rates.values()) + 0.02
+    closest, closest_rank = None, None
     for view in walk(compact):
         if view.pack > 0 or view.pick > 1:
             break
         taken = _card_ref(compact, view.taken[0])
-        passed, passed_rate = None, 0.0
-        for card_index in view.booster:
-            card = _card_ref(compact, card_index)
-            rate = win_rates.get(card.name, 0.0)
-            if card_index not in view.taken and rate > passed_rate:
-                passed, passed_rate = card, rate
-        strength = min(win_rates.get(taken.name, 0.0), passed_rate)
-        if passed is None or strength <= closest_strength:
+        passed = _best_passed(compact, view, win_rates)
+        if passed is None or taken.name not in win_rates:
             continue
-        closest = CloseCall(view.pack + 1, view.pick, compact["seats"][view.seat], taken, passed)
-        closest_strength = strength
+        taken_rate, passed_rate = win_rates[taken.name], win_rates[passed.name]
+        rank = (min(taken_rate, passed_rate) < strong_rate, abs(taken_rate - passed_rate))
+        if closest_rank is None or rank < closest_rank:
+            closest = CloseCall(view.pack + 1, view.pick, compact["seats"][view.seat], taken, passed)
+            closest_rank = rank
     return closest
+
+
+def _best_passed(compact: dict, view: SeatView, win_rates: dict[str, float]) -> CardRef | None:
+    best = None
+    for card_index in view.booster:
+        card = _card_ref(compact, card_index)
+        if card_index in view.taken or card.name not in win_rates:
+            continue
+        if best is None or win_rates[card.name] > win_rates[best.name]:
+            best = card
+    return best
 
 
 def _card_ref(compact: dict, card_index: int) -> CardRef:

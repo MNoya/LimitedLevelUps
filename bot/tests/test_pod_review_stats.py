@@ -1,3 +1,5 @@
+import pytest
+
 from bot.services.pod_review_stats import pod_review_stats
 
 
@@ -21,19 +23,25 @@ def test_colors_count_each_deck_and_late_cards_rank_by_win_rate():
     ]
 
 
-def test_the_closest_call_is_the_first_pick_of_the_draft_with_the_strongest_card_passed():
+@pytest.mark.parametrize("win_rates, call", [
+    ({"Card 0": 0.70, "Card 1": 0.60, "Card 6": 0.61, "Card 8": 0.62}, ("LSV", "Card 6", "Card 8")),
+    ({"Card 0": 0.50, "Card 1": 0.50, "Card 6": 0.61, "Card 8": 0.65}, ("LSV", "Card 6", "Card 8")),
+    ({"Card 0": 0.50, "Card 1": 0.51, "Card 12": 0.65, "Card 13": 0.65}, ("Finkel", "Card 0", "Card 1")),
+])
+def test_the_closest_call_is_the_tightest_first_pick_with_strong_pairs_ahead_of_weak_ones(win_rates, call):
+    weak_cards = {f"Weak {index}": 0.50 for index in range(9)}
     cards = [_card(f"Card {index}", "W") for index in range(36)]
     packs = [list(range(start, start + 6)) for start in range(0, 36, 6)]
     log = {
         "seats": ["Finkel", "LSV"], "cards": cards, "packs": packs, "decks": [],
         "picks": [[[0] * 6 for _pack in range(3)] for _seat in range(2)],
     }
-    win_rates = {"Card 0": 0.60, "Card 1": 0.52, "Card 6": 0.58, "Card 8": 0.57, "Card 12": 0.65, "Card 13": 0.64}
 
-    stats = pod_review_stats(log, win_rates)
+    stats = pod_review_stats(log, win_rates | weak_cards)
 
-    call = stats.close_call
-    assert (call.pack, call.pick, call.seat, call.taken.name, call.passed.name) == (1, 1, "LSV", "Card 6", "Card 8")
+    closest = stats.close_call
+    assert (closest.pack, closest.pick) == (1, 1)
+    assert (closest.seat, closest.taken.name, closest.passed.name) == call
 
 
 def _card(name, color):
