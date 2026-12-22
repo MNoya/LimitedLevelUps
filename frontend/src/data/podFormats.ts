@@ -101,7 +101,7 @@ const PRACTICE_BOARDS: PodPracticeBoard[] = [
     label: "ALC Practice",
     shortCode: "ALC",
     setCodes: ["TRK", "FRA"],
-    firstDay: "2026-12-08",
+    firstDay: "2026-12-07",
     lastDay: "2027-01-15",
   },
 ];

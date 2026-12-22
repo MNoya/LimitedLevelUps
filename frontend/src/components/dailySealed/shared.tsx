@@ -1,8 +1,20 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleAlert, LoaderCircle, LogIn, RotateCw, Share2, Vote } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  LoaderCircle,
+  LogIn,
+  RotateCw,
+  Share2,
+  Vote,
+} from "lucide-react";
 
 import { cn } from "../../lib/utils";
+import { VOTE_TAB_ANCHOR, voteAnchored } from "./vote/voteAnchor";
 import { DECK_SIZE, type PoolEntry, type Zone } from "../../data/dailySealed";
 import type { BuilderView } from "../../pages/DailySealedPage";
 
@@ -90,25 +102,34 @@ export const VoteLink = ({ link, className }: { link: NonNullable<BuilderView["v
     )}
   >
     {link.voted ? <Check size={14} /> : <Vote size={15} />}
-    {link.voted ? "VOTED ON LAST POOL" : "VOTE ON LAST POOL"}
+    {link.voted ? "VOTED ON TODAY'S POOL" : "VOTE ON TODAY'S POOL"}
   </Link>
 );
 
 const NAV_ARROW =
   "flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-md border border-border bg-surface2 tablet-touch:h-[44px] tablet-touch:w-[44px] landscape-phone:h-9 landscape-phone:w-9";
 
-const NavArrow = ({ to, label, children }: { to: string | undefined; label: string; children: ReactNode }) =>
-  to ? (
+const NavArrow = ({ to, label, children }: { to: string | undefined; label: string; children: ReactNode }) => {
+  const navigate = useNavigate();
+  if (!to) {
+    return <span className={cn(NAV_ARROW, "text-subtle opacity-30")}>{children}</span>;
+  }
+  return (
     <Link
       to={`/daily-sealed/${to}`}
+      onClick={(event) => {
+        if (voteAnchored()) {
+          event.preventDefault();
+          navigate(`/daily-sealed/${to}#${VOTE_TAB_ANCHOR}`);
+        }
+      }}
       aria-label={label}
       className={cn(NAV_ARROW, "text-subtle transition-colors hover:border-white/40 hover:bg-white/10 hover:text-text")}
     >
       {children}
     </Link>
-  ) : (
-    <span className={cn(NAV_ARROW, "text-subtle opacity-30")}>{children}</span>
   );
+};
 
 export const formatDay = (day: string, weekday: "long" | "short" = "long") => {
   const [year, month, date] = day.split("-").map(Number);
@@ -179,19 +200,22 @@ export const DockButton = ({
   disabled = false,
   icon,
   label,
+  compact = false,
 }: {
   tone: SaveTone;
   onClick: () => void;
   disabled?: boolean;
   icon: ReactNode;
   label: string;
+  compact?: boolean;
 }) => (
   <button
     type="button"
     onClick={onClick}
     disabled={disabled}
     className={cn(
-      "flex h-12 items-center gap-2.5 rounded-md border px-6 font-display text-[17px] tracking-[0.14em]",
+      "flex items-center whitespace-nowrap rounded-md border font-display tracking-[0.14em]",
+      compact ? "h-10 gap-2 px-4 text-[14px]" : "h-12 gap-2.5 px-6 text-[17px]",
       "shadow-[0_8px_24px_rgba(0,0,0,0.6)] transition-[filter] enabled:hover:brightness-110",
       SAVE_TONES[tone],
     )}
@@ -203,7 +227,7 @@ export const DockButton = ({
 
 const SAVING = "SAVING";
 
-export type SaveTone = "action" | "saved" | "short" | "over" | "quiet" | "vote";
+export type SaveTone = "action" | "saved" | "short" | "over" | "quiet" | "vote" | "voted";
 
 export const SAVE_TONES: Record<SaveTone, string> = {
   action: "border-green bg-green text-bg",
@@ -212,6 +236,7 @@ export const SAVE_TONES: Record<SaveTone, string> = {
   over: "border-gold/60 bg-surface2 text-gold",
   quiet: "border-border bg-surface2 text-muted",
   vote: "border-gold bg-gold text-bg",
+  voted: "border-gold bg-surface2 text-gold",
 };
 
 const saveStatus = (state: BuilderView["submitState"]) => {
@@ -231,7 +256,12 @@ const saveStatus = (state: BuilderView["submitState"]) => {
     return { label: SAVING, tone: "quiet" as SaveTone, actionable: false, icon };
   }
   if (state.missing < 0 && !state.saved) {
-    return { label: `SAVE ${cards(DECK_SIZE - state.missing)}`, tone: "over" as SaveTone, actionable: true, icon: null };
+    return {
+      label: `SAVE ${cards(DECK_SIZE - state.missing)}`,
+      tone: "over" as SaveTone,
+      actionable: true,
+      icon: null,
+    };
   }
   const icon = <Check size={16} strokeWidth={2.5} />;
   return { label: "SAVED", tone: "saved" as SaveTone, actionable: false, icon, done: true };

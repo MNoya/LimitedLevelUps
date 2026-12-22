@@ -10,20 +10,21 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from bot.models import DailySealedBuild, DailySealedPool, DailySealedVote
-from bot.services.daily_sealed_post import best_build
+from bot.services.daily_sealed_post import best_build, build_deck
 from bot.tasks.daily_sealed_post import load_post_summaries
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "alembic/versions"
 DISTINCT_CARDS = itertools.count()
 
 
-@pytest.mark.parametrize("days_ago, allowed", [(1, True), (0, False), (2, False)])
-def test_votes_are_open_only_for_yesterday_s_pool(vote_sql, session, days_ago, allowed):
+@pytest.mark.parametrize("days_ago, allowed", [(0, True), (1, True), (5, True), (-1, False)])
+def test_votes_are_open_for_today_s_pool_and_every_past_pool(vote_sql, session, days_ago, allowed):
+    open_vote_window(session)
     day = sql_today(session) - timedelta(days=days_ago)
-    builder = add_build(session, day)
+    voter, builder = fill_pool(session, day)
 
     def cast():
-        session.add(DailySealedVote(user_id=builder, day=day, build_key=build_key(builder)))
+        session.add(DailySealedVote(user_id=voter, day=day, build_key=build_key(builder)))
         session.commit()
 
     if allowed:
@@ -33,13 +34,65 @@ def test_votes_are_open_only_for_yesterday_s_pool(vote_sql, session, days_ago, a
             cast()
 
 
-def test_a_vote_for_a_key_with_no_build_that_day_is_refused(vote_sql, session):
-    yesterday = sql_today(session) - timedelta(days=1)
-    voter = add_build(session, yesterday)
-    elsewhere = add_build(session, yesterday - timedelta(days=1))
+def test_a_vote_before_the_window_opens_is_refused(vote_sql, session):
+    session.execute(text(
+        "CREATE OR REPLACE FUNCTION daily_sealed_vote_opens_at(pool_day date) RETURNS timestamptz "
+        "LANGUAGE sql AS $$ SELECT 'infinity'::timestamptz $$"
+    ))
+    today = sql_today(session)
+    voter, builder = fill_pool(session, today)
 
     with pytest.raises(DBAPIError):
-        session.add(DailySealedVote(user_id=voter, day=yesterday, build_key=build_key(elsewhere)))
+        session.add(DailySealedVote(user_id=voter, day=today, build_key=build_key(builder)))
+        session.commit()
+
+
+def test_a_vote_before_the_pool_has_enough_builds_is_refused(vote_sql, session):
+    open_vote_window(session)
+    today = sql_today(session)
+    voter, builder = fill_pool(session, today, builds=same_day_vote().MIN_BUILDS_TO_OPEN - 1)
+
+    with pytest.raises(DBAPIError):
+        session.add(DailySealedVote(user_id=voter, day=today, build_key=build_key(builder)))
+        session.commit()
+
+
+def test_a_past_pool_takes_votes_from_players_who_did_not_build_it(vote_sql, session):
+    yesterday = sql_today(session) - timedelta(days=1)
+    builder = add_build(session, yesterday)
+
+    session.add(DailySealedVote(user_id=uuid.uuid4(), day=yesterday, build_key=build_key(builder)))
+    session.commit()
+
+
+def test_a_vote_on_today_s_pool_without_your_own_build_is_refused(vote_sql, session):
+    open_vote_window(session)
+    today = sql_today(session)
+    _, builder = fill_pool(session, today)
+
+    with pytest.raises(DBAPIError):
+        session.add(DailySealedVote(user_id=uuid.uuid4(), day=today, build_key=build_key(builder)))
+        session.commit()
+
+
+def test_a_vote_for_your_own_build_is_refused(vote_sql, session):
+    open_vote_window(session)
+    today = sql_today(session)
+    builder, _ = fill_pool(session, today)
+
+    with pytest.raises(DBAPIError):
+        session.add(DailySealedVote(user_id=builder, day=today, build_key=build_key(builder)))
+        session.commit()
+
+
+def test_a_vote_for_a_key_with_no_build_that_day_is_refused(vote_sql, session):
+    open_vote_window(session)
+    today = sql_today(session)
+    voter, _ = fill_pool(session, today)
+    elsewhere = add_build(session, today - timedelta(days=1))
+
+    with pytest.raises(DBAPIError):
+        session.add(DailySealedVote(user_id=voter, day=today, build_key=build_key(elsewhere)))
         session.commit()
 
 
@@ -82,13 +135,14 @@ def test_votes_for_an_identical_40_count_for_the_build_saved_first(vote_sql, ses
 
 
 def test_the_original_build_can_be_voted_and_collects_its_copies_votes(vote_sql, session):
-    yesterday = sql_today(session) - timedelta(days=1)
-    voter = add_build(session, yesterday)
-    session.get(DailySealedPool, yesterday).original_main = [4, 5, 6]
-    session.add(DailySealedVote(user_id=voter, day=yesterday, build_key="original"))
+    open_vote_window(session)
+    today = sql_today(session)
+    voter, _ = fill_pool(session, today)
+    session.get(DailySealedPool, today).original_main = [4, 5, 6]
+    session.add(DailySealedVote(user_id=voter, day=today, build_key="original"))
     session.commit()
 
-    closed = yesterday - timedelta(days=1)
+    closed = today - timedelta(days=1)
     lands = {"W": 9, "U": 8}
     copy = add_build(session, closed, "WU", main=[6, 5, 4], basics=lands)
     pool = session.get(DailySealedPool, closed)
@@ -111,7 +165,7 @@ def test_the_morning_post_shows_no_winner_when_the_vote_that_just_closed_had_non
     older = today - timedelta(days=5)
     session.execute(text("ALTER TABLE daily_sealed_votes DISABLE TRIGGER daily_sealed_votes_window"))
     add_vote(session, older, add_build(session, older), datetime(2026, 12, 1, 14, tzinfo=timezone.utc))
-    add_build(session, today - timedelta(days=2))
+    add_build(session, today - timedelta(days=1))
     session.commit()
 
     _, _, winner = load_post_summaries(today)
@@ -120,31 +174,71 @@ def test_the_morning_post_shows_no_winner_when_the_vote_that_just_closed_had_non
 
 
 def test_no_winner_shows_while_voting_is_open(vote_sql, session):
-    yesterday = sql_today(session) - timedelta(days=1)
-    builder = add_build(session, yesterday)
-    session.add(DailySealedVote(user_id=add_build(session, yesterday), day=yesterday, build_key=build_key(builder)))
+    open_vote_window(session)
+    today = sql_today(session)
+    voter, builder = fill_pool(session, today)
+    session.add(DailySealedVote(user_id=voter, day=today, build_key=build_key(builder)))
     session.commit()
 
-    winner = best_build(session, yesterday)
+    winner = best_build(session, today)
 
     assert winner is None
+
+
+def test_the_winning_build_s_deck_is_its_builder_s_cards_and_basics(vote_sql, session):
+    day = sql_today(session) - timedelta(days=2)
+    winner = add_build(session, day, "WU", main=[1, 0], basics={"W": 9, "U": 8})
+    add_build(session, day, "BR", main=[2])
+    pool = session.get(DailySealedPool, day)
+    pool.cards = [{"name": "Alpha"}, {"name": "Beta"}, {"name": "Gamma"}]
+    session.execute(text("ALTER TABLE daily_sealed_votes DISABLE TRIGGER daily_sealed_votes_window"))
+    add_vote(session, day, winner, datetime(2026, 12, 1, 14, tzinfo=timezone.utc))
+    session.commit()
+
+    deck = build_deck(session, day, best_build(session, day).build_key)
+
+    assert ([card["name"] for card in deck.cards], deck.basics) == (["Beta", "Alpha"], {"W": 9, "U": 8})
 
 
 @pytest.fixture
 def vote_sql(engine):
     builds = load_migration("d4i1y5e4l3d1_daily_sealed")
     votes = load_migration("v8o1t2e3d4s5_daily_sealed_votes")
+    no_self_vote = load_migration("n0s3lfv0te01_daily_sealed_no_self_vote")
+    same_day = same_day_vote()
     with engine.begin() as conn:
         for statement in (
             builds.TODAY_FUNCTION_SQL,
             votes.BUILD_KEY_FUNCTION_SQL,
             votes.VOTE_CHECK_SQL,
+            no_self_vote.VOTE_CHECK_SQL,
+            same_day.VOTE_OPENS_AT_FUNCTION_SQL,
+            same_day.VOTE_CHECK_SQL,
             votes.BEST_BUILDS_SQL,
+            same_day.BEST_BUILDS_SQL,
         ):
             conn.execute(text(statement))
     yield
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE daily_sealed_votes ENABLE TRIGGER daily_sealed_votes_window"))
+        conn.execute(text(same_day.VOTE_OPENS_AT_FUNCTION_SQL))
+
+
+def same_day_vote():
+    return load_migration("s4m3d4yv0te1_daily_sealed_same_day_vote")
+
+
+def open_vote_window(session):
+    session.execute(text(
+        "CREATE OR REPLACE FUNCTION daily_sealed_vote_opens_at(pool_day date) RETURNS timestamptz "
+        "LANGUAGE sql AS $$ SELECT '-infinity'::timestamptz $$"
+    ))
+
+
+def fill_pool(session, day, builds=None):
+    count = builds if builds is not None else same_day_vote().MIN_BUILDS_TO_OPEN
+    builders = [add_build(session, day) for _ in range(count)]
+    return builders[0], builders[-1]
 
 
 def load_migration(name):

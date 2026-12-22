@@ -1022,3 +1022,16 @@ button {
     transform: translateX(250%);
   }
 }
+
+.thin-scrollbar {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #3b4458 transparent;
+}
+.thin-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: #3b4458;
+  border-radius: 4px;
+}

@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 import discord
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from bot import emojis
 from bot.config import settings
 from bot.models import DailySealedBuild, DailySealedPool
+from bot.services.daily_sealed import MIN_BUILDS_TO_OPEN_VOTE, turnover_instant, vote_opens_at
 from bot.services.pod_deck_color import format_deck_color_emojis
 
 DAILY_SEALED_ROLE_NAME = "Daily Sealed"
@@ -21,14 +23,30 @@ MSG_HEADER = "### {set_code} #{number} {role}"
 MSG_BUILD_LINK = "[**Build today's pool**]({url}) {llu}"
 MSG_YESTERDAY = "[**Yesterday's original build**]({url}) {event} {record} {colors}"
 MSG_BUILDS = "👷 [**Yesterday's builds**]({url}): {pairs}"
+MSG_VOTE_OPENS = "🗳️ Voting on today's builds opens <t:{opens}:t> once {builds} builds are saved"
+MSG_VOTE_NOW = "🗳️ [**Vote for today's Best Build**]({url}) {count} builds, voting closes <t:{closes}:R>"
 MSG_BEST_BUILD = "🏆 [**Best Build (#{number})**]({url}) {colors} {votes}"
 MSG_BEST_BUILD_BY = "🏆 [**Best Build (#{number})**]({url}) {name} {colors} {votes}"
 BREAKDOWN_ANCHOR = "on-color"
 ORIGINAL_BUILD_ANCHOR = "original"
 VOTE_ANCHOR = "vote"
 BEST_BUILD_ANCHOR = "best"
-MIN_BUILDS_TO_VOTE = 2
-BEST_BUILD_SQL = text("SELECT votes, colors, name FROM public_daily_sealed_best_builds WHERE day = :day")
+DAILY_POST_SCHEDULE = "split"
+BEST_BUILD_SQL = text(
+    "SELECT build_key, votes, colors, name FROM public_daily_sealed_best_builds WHERE day = :day"
+)
+BUILD_DECK_SQL = text(
+    "SELECT main, basics FROM daily_sealed_builds WHERE day = :day AND daily_sealed_build_key(user_id) = :build_key"
+)
+BUILDER_DISCORD_ID_SQL = text("""
+    SELECT i.provider_id
+    FROM daily_sealed_builds b
+    JOIN auth.identities i ON i.user_id = b.user_id AND i.provider = 'discord'
+    WHERE b.day = :day AND daily_sealed_build_key(b.user_id) = :build_key
+""")
+TOTAL_VOTES_SQL = text("SELECT count(*) FROM daily_sealed_votes WHERE day = :day")
+ORIGINAL_BUILD_KEY = "original"
+MIN_VOTES_FOR_IMAGE = 2
 PAIR_SEPARATOR = "    "
 SEALED_EVENT_NAMES = {
     "Sealed": "Sealed",
@@ -61,10 +79,23 @@ class PoolSummary:
 @dataclass(frozen=True)
 class BestBuild:
     day: date
+    set_code: str
     number: int
+    build_key: str
     votes: int
     colors: str
     name: str | None = None
+    total_votes: int = 0
+
+    @property
+    def earns_image(self) -> bool:
+        return self.votes >= MIN_VOTES_FOR_IMAGE
+
+
+@dataclass(frozen=True)
+class BuildDeck:
+    cards: list[dict]
+    basics: dict[str, int]
 
 
 def pool_url(day: date) -> str:
@@ -101,7 +132,41 @@ def best_build(session: Session, day: date) -> BestBuild | None:
     pool = session.get(DailySealedPool, day) if row is not None else None
     if pool is None:
         return None
-    return BestBuild(day=day, number=pool_number(session, pool), votes=row.votes, colors=row.colors, name=row.name)
+    return BestBuild(
+        day=day,
+        set_code=pool.set_code,
+        number=pool_number(session, pool),
+        build_key=row.build_key,
+        votes=row.votes,
+        colors=row.colors,
+        name=row.name,
+        total_votes=session.execute(TOTAL_VOTES_SQL, {"day": day}).scalar_one(),
+    )
+
+
+def build_deck(session: Session, day: date, build_key: str) -> BuildDeck | None:
+    pool = session.get(DailySealedPool, day)
+    if pool is None:
+        return None
+    if build_key == ORIGINAL_BUILD_KEY:
+        main, basics = pool.original_main, pool.original_basics
+    else:
+        row = session.execute(BUILD_DECK_SQL, {"day": day, "build_key": build_key}).first()
+        if row is None:
+            return None
+        main, basics = row.main, row.basics
+    return BuildDeck(cards=[pool.cards[index] for index in main], basics=basics or {})
+
+
+def builder_discord_id(session: Session, day: date, build_key: str) -> int | None:
+    if build_key == ORIGINAL_BUILD_KEY:
+        return None
+    try:
+        provider_id = session.execute(BUILDER_DISCORD_ID_SQL, {"day": day, "build_key": build_key}).scalar()
+    except ProgrammingError:
+        session.rollback()
+        return None
+    return int(provider_id) if provider_id else None
 
 
 def pair_counts(build_colors: list[str]) -> list[tuple[str, int]]:
@@ -119,25 +184,28 @@ def main_colors(colors: str) -> str:
     return ordered or "C"
 
 
-def build_daily_sealed_post(
-    today: PoolSummary, yesterday: PoolSummary | None, role_mention: str, best: BestBuild | None = None,
-) -> str:
+def build_daily_sealed_post(today: PoolSummary, yesterday: PoolSummary | None, role_mention: str) -> str:
     lines = [
         MSG_HEADER.format(role=role_mention, set_code=today.set_code, number=today.number),
         MSG_BUILD_LINK.format(url=pool_url(today.day), llu=emojis.get("llu")).rstrip(),
     ]
+    if DAILY_POST_SCHEDULE == "combined":
+        opens = int(vote_opens_at(today.day).timestamp())
+        lines.append(MSG_VOTE_OPENS.format(opens=opens, builds=MIN_BUILDS_TO_OPEN_VOTE))
     results = yesterday_lines(yesterday) if yesterday is not None else []
-    if best is not None:
-        results.extend(["", best_build_line(best)] if results else [best_build_line(best)])
     if results:
         lines.append("")
         lines.extend(results)
     return "\n".join(lines)
 
 
+def best_build_url(best: BestBuild) -> str:
+    return f"{pool_url(best.day)}#{BEST_BUILD_ANCHOR}"
+
+
 def best_build_line(best: BestBuild) -> str:
-    votes = "1 vote" if best.votes == 1 else f"{best.votes} votes"
-    url = f"{pool_url(best.day)}#{BEST_BUILD_ANCHOR}"
+    votes = vote_share(best.votes, best.total_votes)
+    url = best_build_url(best)
     if best.name:
         return MSG_BEST_BUILD_BY.format(
             number=best.number,
@@ -147,6 +215,12 @@ def best_build_line(best: BestBuild) -> str:
             votes=votes,
         )
     return MSG_BEST_BUILD.format(number=best.number, url=url, colors=color_glyph(best.colors), votes=votes)
+
+
+def vote_share(votes: int, total: int) -> str:
+    if total > votes:
+        return f"{votes} of {total} votes"
+    return "1 vote" if votes == 1 else f"{votes} votes"
 
 
 def yesterday_lines(summary: PoolSummary) -> list[str]:
@@ -164,10 +238,17 @@ def yesterday_lines(summary: PoolSummary) -> list[str]:
     return lines
 
 
-def vote_url(yesterday: PoolSummary | None) -> str | None:
-    if yesterday is None or yesterday.build_count < MIN_BUILDS_TO_VOTE:
-        return None
-    return f"{pool_url(yesterday.day)}#{VOTE_ANCHOR}"
+def vote_url(day: date) -> str:
+    return f"{pool_url(day)}#{VOTE_ANCHOR}"
+
+
+def vote_is_open(today: PoolSummary, now) -> bool:
+    return now >= vote_opens_at(today.day) and today.build_count >= MIN_BUILDS_TO_OPEN_VOTE
+
+
+def build_vote_callout(today: PoolSummary) -> str:
+    closes = int(turnover_instant(today.day + timedelta(days=1)).timestamp())
+    return MSG_VOTE_NOW.format(url=vote_url(today.day), count=today.build_count, closes=closes)
 
 
 def color_glyph(colors: str) -> str:

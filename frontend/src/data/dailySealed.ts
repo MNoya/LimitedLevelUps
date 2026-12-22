@@ -82,7 +82,7 @@ export const BASIC_NAMES: Record<Color, string> = {
   G: "Forest",
 };
 
-const BASIC_SLOT = 100;
+export const BASIC_SLOT = 100;
 
 export const isBasicIndex = (index: number) => index < 0;
 
@@ -128,16 +128,19 @@ export const servingDay = (now: Date = new Date()): string => {
 
 export type VotePhase = "building" | "voting" | "closed";
 
-export const votePhase = (day: string, today: string = servingDay()): VotePhase => {
-  if (day >= today) {
+export const VOTE_OPEN_DELAY_HOURS = 1;
+export const MIN_BUILDS_TO_OPEN_VOTE = 5;
+
+export const votePhase = (day: string, buildCount: number, now: Date = new Date()): VotePhase => {
+  const today = servingDay(now);
+  if (day < today) {
+    return "closed";
+  }
+  if (day > today) {
     return "building";
   }
-  return day === dayBefore(today) ? "voting" : "closed";
-};
-
-const dayBefore = (day: string) => {
-  const [year, month, date] = day.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, date - 1)).toISOString().slice(0, 10);
+  const opensAt = turnoverOn(day).getTime() + VOTE_OPEN_DELAY_HOURS * 3_600_000;
+  return now.getTime() >= opensAt && buildCount >= MIN_BUILDS_TO_OPEN_VOTE ? "voting" : "building";
 };
 
 export const sameBuild = (a: { main: number[]; basics: Basics }, b: { main: number[]; basics: Basics }) => {
@@ -148,9 +151,13 @@ export const sameBuild = (a: { main: number[]; basics: Basics }, b: { main: numb
 
 export const nextTurnover = (now: Date = new Date()): Date => {
   const [year, month, day] = servingDay(now).split("-").map(Number);
-  const easternNoonUtc = Date.UTC(year, month - 1, day + 1, 12);
-  const offsetHours = easternOffsetHours(new Date(easternNoonUtc));
-  return new Date(Date.UTC(year, month - 1, day + 1, DAILY_TURNOVER_HOUR_ET + offsetHours));
+  return turnoverOn(new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10));
+};
+
+const turnoverOn = (day: string): Date => {
+  const [year, month, date] = day.split("-").map(Number);
+  const offsetHours = easternOffsetHours(new Date(Date.UTC(year, month - 1, date, 12)));
+  return new Date(Date.UTC(year, month - 1, date, DAILY_TURNOVER_HOUR_ET + offsetHours));
 };
 
 const easternOffsetHours = (at: Date): number => {
@@ -432,6 +439,20 @@ const POOL_TYPE_GROUPS = TYPE_GROUPS.flatMap((group) => SPLIT_TYPE_GROUPS[group.
 
 export const typeGroupsIn = (cards: PoolCard[]) =>
   POOL_TYPE_GROUPS.filter((group) => !group.onlyWhenPresent || cards.some((card) => inTypeGroup(card, group.key)));
+
+export const typeTally = (entries: PoolEntry[]) => {
+  const tally = POOL_TYPE_GROUPS.map((group) => ({ ...group, count: 0 }));
+  for (const entry of entries) {
+    const words = new Set(cardTypeWords(entry.card));
+    for (const group of tally) {
+      if (group.types.some((type) => words.has(type))) {
+        group.count += entry.copies ?? 1;
+        break;
+      }
+    }
+  }
+  return tally.filter((group) => group.count > 0);
+};
 
 const inTypeGroup = (card: PoolCard, key: string) => {
   const words = new Set(cardTypeWords(card));

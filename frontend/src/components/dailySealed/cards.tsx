@@ -30,6 +30,8 @@ export interface CardActions {
   dimmed?: (entry: PoolEntry) => boolean;
   stamp?: (entry: PoolEntry) => string | null;
   marked?: (entry: PoolEntry) => boolean;
+  outline?: (entry: PoolEntry) => "added" | "cut" | null;
+  hint?: (entry: PoolEntry) => ReactNode;
 }
 
 export const NO_CARD_ACTIONS: CardActions = { onPick: () => undefined, onPreview: () => undefined };
@@ -64,16 +66,25 @@ const ColumnHeader = ({ group, setCode }: { group: CardGroup; setCode: string })
         <span />
         <span>{entryCount(group.entries)}</span>
         <span className="flex pl-1.5">
-          {cardsFitPileKey(group.key, group.entries.map((entry) => entry.card)) && (
-            <PileSymbol pileKey={group.key} setCode={setCode} />
-          )}
+          {cardsFitPileKey(
+            group.key,
+            group.entries.map((entry) => entry.card),
+          ) && <PileSymbol pileKey={group.key} setCode={setCode} />}
         </span>
       </>
     )}
   </div>
 );
 
-export const CardStack = ({ entries, width, actions }: { entries: PoolEntry[]; width: number; actions: CardActions }) => {
+export const CardStack = ({
+  entries,
+  width,
+  actions,
+}: {
+  entries: PoolEntry[];
+  width: number;
+  actions: CardActions;
+}) => {
   const cardHeight = Math.round(width * CARD_RATIO);
   const strips = entries.map((entry) => stackReveal(width, (actions.ratingFor?.(entry) ?? null) !== null));
   const tops = strips.map((_, i) => strips.slice(0, i).reduce((total, strip) => total + strip, 0));
@@ -145,17 +156,21 @@ const StackedCard = ({
   );
 };
 
-export const CardFace = ({ card, className, style }: { card: PoolCard; className?: string; style?: React.CSSProperties }) => (
+export const CardFace = ({
+  card,
+  className,
+  style,
+}: {
+  card: PoolCard;
+  className?: string;
+  style?: React.CSSProperties;
+}) => (
   <img
     src={card.image}
     alt={card.name}
     draggable={false}
     loading="lazy"
-    className={cn(
-      "block w-full select-none bg-surface2 [-webkit-touch-callout:none]",
-      CARD_FRAME_HOVER,
-      className,
-    )}
+    className={cn("block w-full select-none bg-surface2 [-webkit-touch-callout:none]", CARD_FRAME_HOVER, className)}
     style={style}
   />
 );
@@ -286,7 +301,9 @@ const StripButton = ({ entry, actions }: { entry: PoolEntry; actions: CardAction
       }}
     >
       <TitleStrip card={entry.card} className={stamp ? STAMPED_CARD : undefined} />
-      {actions.marked?.(entry) && <span className="pointer-events-none absolute inset-0 rounded-[3.8%/40%] border-2 border-green" />}
+      {actions.marked?.(entry) && (
+        <span className="pointer-events-none absolute inset-0 rounded-[3.8%/40%] border-2 border-green" />
+      )}
       {stamp && (
         <span className="pointer-events-none absolute right-[15%] top-1/2 -translate-y-1/2">
           <StampLabel text={stamp} />
@@ -352,22 +369,32 @@ export const CardPreview = ({
   return createPortal(
     <div
       className="fixed inset-0 z-[100] flex select-none items-center justify-center bg-black/75 p-4 [-webkit-touch-callout:none]"
-      onClick={onClose}
+      onClick={(event) => {
+        if (!(event.target instanceof Element) || event.target.closest(PREVIEW_KEEP) === null) {
+          onClose();
+        }
+      }}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <div
-        className={cn("flex flex-col items-center gap-3", step ? "max-w-[460px]" : "max-w-[360px]")}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex w-full items-center gap-2">
-          {step && <StepButton label="Previous" onClick={step.prev}><ChevronLeft size={20} /></StepButton>}
+      <div className={cn("flex max-h-full flex-col items-center gap-3", step ? "max-w-[460px]" : "max-w-[360px]")}>
+        <div className="flex min-h-0 w-full items-center gap-2">
+          {step && (
+            <StepButton label="Previous" onClick={step.prev}>
+              <ChevronLeft size={20} />
+            </StepButton>
+          )}
           <img
             src={image}
             alt={entry.card.name}
             draggable={false}
-            className="pointer-events-none min-w-0 flex-1 rounded-[4.5%/3.2%] [-webkit-touch-callout:none]"
+            data-preview-keep
+            className="max-h-full min-h-0 min-w-0 flex-1 rounded-[4.5%/3.2%] object-contain [-webkit-touch-callout:none]"
           />
-          {step && <StepButton label="Next" onClick={step.next}><ChevronRight size={20} /></StepButton>}
+          {step && (
+            <StepButton label="Next" onClick={step.next}>
+              <ChevronRight size={20} />
+            </StepButton>
+          )}
         </div>
         <div className="flex flex-wrap justify-center gap-2">
           {entry.card.back && (
@@ -394,6 +421,8 @@ export const CardPreview = ({
     document.body,
   );
 };
+
+const PREVIEW_KEEP = "button, [data-preview-keep]";
 
 const StepButton = ({
   label,

@@ -24,6 +24,8 @@ log = logging.getLogger(__name__)
 
 TURNOVER_TZ = ZoneInfo("America/New_York")
 TURNOVER_TIME = time(8, 0)
+VOTE_OPEN_DELAY = timedelta(hours=1)
+MIN_BUILDS_TO_OPEN_VOTE = 5
 PICK_LEAD = timedelta(hours=5)
 MIN_POOL_CARDS = 60
 SKIPPED_FORMATS = ("MidWeekSealed",)
@@ -49,6 +51,10 @@ def serving_day(now: datetime) -> date:
 
 def turnover_instant(day: date) -> datetime:
     return datetime.combine(day, TURNOVER_TIME, tzinfo=TURNOVER_TZ).astimezone(timezone.utc)
+
+
+def vote_opens_at(day: date) -> datetime:
+    return turnover_instant(day) + VOTE_OPEN_DELAY
 
 
 def days_to_pick(now: datetime) -> list[date]:

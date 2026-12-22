@@ -303,6 +303,43 @@ const SortPreview = () => (
   </div>
 );
 
+export const VoteSkeleton = ({ phone, railWidth }: { phone: boolean; railWidth: number }) => {
+  const rail = (
+    <div className="flex flex-col gap-2 p-3">
+      {Array.from({ length: VOTE_RAIL_ROWS }, (_, row) => (
+        <Block key={row} className={row === 0 ? "h-[148px] w-full" : "h-12 w-full"} />
+      ))}
+    </div>
+  );
+  const deck = (
+    <div className="flex flex-col gap-4 py-3">
+      <Block className="h-7 w-72" />
+      <PileRow sizes={BREAKDOWN_PILE_SIZES} />
+    </div>
+  );
+  if (phone) {
+    return (
+      <div className="flex flex-col" aria-busy aria-label="Loading the builds">
+        {rail}
+        <div className="px-3">{deck}</div>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="grid min-h-0 flex-1"
+      style={{ gridTemplateColumns: `${railWidth}px minmax(0, 1fr)` }}
+      aria-busy
+      aria-label="Loading the builds"
+    >
+      <div className="border-r border-border">{rail}</div>
+      <div className="px-6">{deck}</div>
+    </div>
+  );
+};
+
+const VOTE_RAIL_ROWS = 4;
+
 const PreviewButton = ({ icon, label }: { icon: ReactNode; label: string }) => (
   <span className={SURFACE_BUTTON}>
     {icon}

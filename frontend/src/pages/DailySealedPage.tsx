@@ -51,7 +51,6 @@ import { DAILY_SEALED_TITLE } from "../data/pageTitles";
 
 const NOTICE_MS = 2500;
 const SAVE_DELAY_MS = 1500;
-const MIN_BUILDS_TO_VOTE = 2;
 
 export const DailySealedPage = () => {
   const { day } = useParams();
@@ -214,12 +213,12 @@ const useBuilderView = (
   const { data: days } = useDailySealedDays();
   const { data: sets } = useSets();
   const save = useSaveDailySealedBuild(pool.day);
-  const phase = votePhase(pool.day);
+  const phase = votePhase(pool.day, Math.max(builds?.length ?? 0, dayBuildCount(days, pool.day)));
   const { data: best } = useBestBuild(pool.day, phase === "closed");
   const { data: ownVote } = useOwnVote(pool.day, !!user && phase !== "building");
   const vote = useCastVote(pool.day);
   const neighbors = neighborDays(days ?? [], pool.day);
-  const votingDay = isToday ? openVoteDay(neighbors.older) : null;
+  const votingDay = isToday ? null : openVoteDay(days ?? []);
   const { data: votingDayVote } = useOwnVote(votingDay?.day, !!user && !!votingDay);
   const [filters, setFilters] = useState<PoolFilters>(NO_FILTERS);
   const [ratings, setRatings] = useState(false);
@@ -460,8 +459,13 @@ const useCardStepper = (pool: DailySealedPool) => {
   };
 };
 
-const openVoteDay = (day: DailySealedDay | null) =>
-  day && votePhase(day.day) === "voting" && day.buildCount >= MIN_BUILDS_TO_VOTE ? day : null;
+const openVoteDay = (days: DailySealedDay[]) => {
+  const today = days.find((entry) => entry.day === servingDay());
+  return today && votePhase(today.day, today.buildCount) === "voting" ? today : null;
+};
+
+const dayBuildCount = (days: DailySealedDay[] | undefined, day: string) =>
+  days?.find((entry) => entry.day === day)?.buildCount ?? 0;
 
 const neighborDays = (days: DailySealedDay[], current: string) => {
   const index = days.findIndex((entry) => entry.day === current);

@@ -13,8 +13,9 @@ import {
   type PileZone,
   type Row,
 } from "../../data/dailySealedLayout";
+import { Tooltip } from "../Tooltip";
 import { CARD_RATIO, CardFace, CopiesBadge, DimmedVeil, RatingBadge, stackReveal, type CardActions } from "./cards";
-import { MARK_BLOCK_CLASS } from "./markStyle";
+import { CHANGE_OUTLINES, MARK_BLOCK_CLASS } from "./markStyle";
 import { stackedCardShadow } from "../pod/review/ReviewCard";
 import { PileSymbol } from "./PileSymbol";
 import { chipClass, SURFACE_BUTTON } from "../pod/review/reviewControls";
@@ -185,6 +186,10 @@ const PileColumn = ({
   const cardHeight = Math.round(width * CARD_RATIO);
   const heightAt = (position: number) =>
     position === shown.length + basics.length - 1 ? cardHeight : stripOf(shown[position]);
+  const stacked = [
+    ...shown.map((index, position) => ({ entry: { index, card: cards[index] }, height: heightAt(position) })),
+    ...basics.map((entry, position) => ({ entry, height: position === basics.length - 1 ? cardHeight : reveal })),
+  ];
   return (
     <div
       {...(pileIndex === null ? {} : { [PILE_ATTR]: pileIndex })}
@@ -235,6 +240,20 @@ const PileColumn = ({
                 style={{ top: run.top, height: run.height + 2, borderRadius: width * 0.0475 }}
               />
             ),
+          )}
+        {actions.outline &&
+          OUTLINE_TONES.map((tone) =>
+            markedRuns(
+              stacked.map((_, position) => position),
+              (position) => actions.outline?.(stacked[position].entry) === tone,
+              (position) => stacked[position].height,
+            ).map((run) => (
+              <span
+                key={`${tone}-${run.top}`}
+                className={cn("pointer-events-none absolute inset-x-0 z-20", CHANGE_OUTLINES[tone])}
+                style={{ top: run.top, height: run.height + 2, borderRadius: width * 0.0475 }}
+              />
+            )),
           )}
         {basics.map((entry, position) => (
           <BasicPiledCard
@@ -365,7 +384,8 @@ const PiledCard = ({
 }) => {
   const drag = useDraggable({ id: `drag|${entry.index}`, data: { indexes: [entry.index] }, disabled: !draggable });
   const rating = actions.ratingFor?.(entry) ?? null;
-  return (
+  const hint = actions.hint?.(entry) ?? null;
+  const card = (
     <div
       ref={drag.setNodeRef}
       {...drag.attributes}
@@ -391,6 +411,14 @@ const PiledCard = ({
         {actions.dimmed?.(entry) && <DimmedVeil />}
       </div>
     </div>
+  );
+  if (hint === null) {
+    return card;
+  }
+  return (
+    <Tooltip label={hint} side="top" delayDuration={250}>
+      {card}
+    </Tooltip>
   );
 };
 
@@ -595,6 +623,8 @@ const currentShiftY = (card: HTMLElement) => {
   const transform = getComputedStyle(card).transform;
   return transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
 };
+
+const OUTLINE_TONES = ["added", "cut"] as const;
 
 const markedRuns = (
   indexes: number[],

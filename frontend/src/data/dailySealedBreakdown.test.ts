@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY_BASICS,
+  MIN_BUILDS_TO_OPEN_VOTE,
   votePhase,
   type DailySealedBuild,
   type DailySealedPool,
@@ -23,12 +24,19 @@ describe("cardRates", () => {
 });
 
 describe("votePhase", () => {
-  it("opens voting on a pool the day after it and closes it the day after that", () => {
-    const today = "2026-12-01";
+  it("opens voting on today's pool once the delay passes and enough builds are saved, closing it at turnover", () => {
+    const beforeOpen = new Date("2026-12-01T13:30:00Z");
+    const afterOpen = new Date("2026-12-01T14:30:00Z");
+    const enough = MIN_BUILDS_TO_OPEN_VOTE;
 
-    const phases = ["2026-12-01", "2026-11-30", "2026-11-29"].map((day) => votePhase(day, today));
+    const phases = [
+      votePhase("2026-12-01", enough, beforeOpen),
+      votePhase("2026-12-01", enough - 1, afterOpen),
+      votePhase("2026-12-01", enough, afterOpen),
+      votePhase("2026-11-30", enough, afterOpen),
+    ];
 
-    expect(phases).toEqual(["building", "voting", "closed"]);
+    expect(phases).toEqual(["building", "building", "voting", "closed"]);
   });
 });
 

@@ -56,6 +56,7 @@ import { PILE_GAP, PileBoard } from "./piles";
 import { useWidth } from "./elementSize";
 import { PileSymbol } from "./PileSymbol";
 import { Dock, DockButton, SAVE_TONES, type SaveTone } from "./shared";
+import { voteAnchored } from "./vote/voteAnchor";
 import { useCountdown } from "./useCountdown";
 
 type CardSort = SortKey | "rate";
@@ -264,7 +265,7 @@ export const DesktopBreakdown = ({ view }: { view: BuilderView }) => {
   );
 };
 
-const MarkLegend = () => (
+export const MarkLegend = () => (
   <span className={cn("flex h-7 items-center whitespace-nowrap rounded px-2 text-[13px] text-text", MARK_OUTLINE)}>
     Your Build
   </span>
@@ -617,7 +618,7 @@ const PhoneTabRow = ({
   </span>
 );
 
-const fittedBoardCardWidth = (boardWidth: number, rows: Row[], withDivider: boolean) => {
+export const fittedBoardCardWidth = (boardWidth: number, rows: Row[], withDivider: boolean) => {
   let columns = 0;
   for (const row of rows) {
     columns = Math.max(columns, row.length);
@@ -680,7 +681,7 @@ const deckNumberFromHash = () => {
 const deckAnchor = (number: number) => `${TAB_ANCHORS.decks}-${number}`;
 
 export const breakdownAnchored = () =>
-  breakdownTabFromHash() !== null || window.location.hash === `#${OVERVIEW_ANCHOR}`;
+  breakdownTabFromHash() !== null || window.location.hash === `#${OVERVIEW_ANCHOR}` || voteAnchored();
 
 type BreakdownState = ReturnType<typeof useBreakdown>;
 
@@ -891,7 +892,8 @@ const useBreakdown = (view: BuilderView) => {
   const ownVote = view.votes.ownVote;
   const votedOriginal = !!original && ownVote === ORIGINAL_BUILD_KEY;
   const votedPosition = ownVote ? ranked.findIndex((candidate) => candidate.buildKey === ownVote) : -1;
-  const votePosition = firstVotable(ranked, view.votes);
+  const yourPosition = yourBuild ? ranked.findIndex((candidate) => sameDeck(candidate, yourBuild)) : -1;
+  const votePosition = firstVotable(ranked, ownVote, yourPosition);
   const showVoteTarget = () => {
     if (votedOriginal) {
       setPair(null);
@@ -916,7 +918,6 @@ const useBreakdown = (view: BuilderView) => {
         ? { buildKey: shownBuild.buildKey }
         : null;
   const shownRankedNumber = deck?.key === "build" && shownBuild ? ranked.indexOf(shownBuild) + 1 : null;
-  const yourPosition = yourBuild ? ranked.findIndex((candidate) => sameDeck(candidate, yourBuild)) : -1;
   const yoursShown =
     deck?.key === "yours" || (deck?.key === "build" && yourPosition >= 0 && shownBuild === ranked[yourPosition]);
   const showYours = () => {
@@ -1027,7 +1028,7 @@ const sameDeck = (a: { main: number[]; basics: Basics | null }, b: { main: numbe
   );
 };
 
-const alignedZone = (
+export const alignedZone = (
   cards: PoolCard[],
   indexes: number[],
   sort: SortKey,
@@ -1584,7 +1585,7 @@ const castAction = (state: BreakdownState): VoteAction | null => {
   if (votes.phase !== "voting" || !candidate) {
     return null;
   }
-  if (votes.ownVote === candidate.buildKey) {
+  if (votes.ownVote === candidate.buildKey || state.yoursShown) {
     return null;
   }
   return {
@@ -1612,12 +1613,12 @@ const goVoteAction = (state: BreakdownState, onShowDecks: () => void): VoteActio
   };
 };
 
-const firstVotable = (ranked: DailySealedBuild[], votes: BuilderView["votes"]) => {
-  const voted = ranked.findIndex((build) => build.buildKey === votes.ownVote);
+const firstVotable = (ranked: DailySealedBuild[], ownVote: string | null, yourPosition: number) => {
+  const voted = ranked.findIndex((build) => build.buildKey === ownVote);
   if (voted >= 0) {
     return voted;
   }
-  return ranked.length > 0 ? 0 : -1;
+  return ranked.findIndex((_build, position) => position !== yourPosition);
 };
 
 const VoteDock = ({ action }: { action: VoteAction | null }) =>

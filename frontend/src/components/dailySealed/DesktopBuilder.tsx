@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
-import { ChartPie, Hammer, RotateCcw, Share2, Undo2 } from "lucide-react";
+import { Check, ChartPie, Hammer, RotateCcw, Share2, Trophy, Undo2 } from "lucide-react";
 
 import { LLU_LOGO_SRC, SetGlyph } from "../Brand";
 import { Link } from "react-router-dom";
@@ -15,7 +15,9 @@ import { DeckPanel, Pane, Panel, SIDEBAR_WIDTH_CLASS, SortControls } from "./pan
 import { usePreference } from "./usePreference";
 import { fittedCardWidth } from "./cardWidth";
 import { useWidth } from "./elementSize";
-import { DesktopBreakdown } from "./Breakdown";
+import { DesktopBreakdown, setAnchor } from "./Breakdown";
+import { VoteScreen } from "./vote/VoteScreen";
+import { VOTE_TAB_ANCHOR, voteAnchored } from "./vote/voteAnchor";
 import { TabButton } from "../TabButton";
 import { SURFACE_BUTTON, SwitchToggle, useCtrlWheelZoom, ZoomControl } from "../pod/review/reviewControls";
 import { BuildDock, DayNav, GREEN_CTA, PreviewMove, Toast } from "./shared";
@@ -23,11 +25,12 @@ import { useCountdown } from "./useCountdown";
 import { ShareDeckModal, ShareImageWarmup } from "./ShareDeckModal";
 import { Tooltip } from "../Tooltip";
 
-type Mode = "build" | "breakdown";
+type Mode = "build" | "breakdown" | "vote";
 
 export const DesktopBuilder = ({ view }: { view: BuilderView }) => {
   const { builder } = view;
-  const mode: Mode = view.showingBreakdown ? "breakdown" : "build";
+  const [voting, setVoting] = useState(voteAnchored);
+  const mode: Mode = !view.showingBreakdown ? "build" : voting ? "vote" : "breakdown";
   const paneRef = useRef<HTMLDivElement>(null);
   const [hiddenWidth, setHiddenWidth] = useHiddenWidth();
   const [hiddenOpenPref, setHiddenOpenPref] = usePreference<"open" | "closed">(HIDDEN_OPEN_KEY, "closed");
@@ -45,17 +48,28 @@ export const DesktopBuilder = ({ view }: { view: BuilderView }) => {
     Math.round(fittedWidth * zoom.scale),
   );
   const overHidden = overZone === "hidden";
+  const showMode = (next: Mode) => {
+    if (voting && next !== "vote") {
+      setAnchor(null);
+    }
+    if (next === "vote" && !voteAnchored()) {
+      setAnchor(VOTE_TAB_ANCHOR);
+    }
+    setVoting(next === "vote");
+    if (next === "build") {
+      view.showBuild();
+    } else {
+      view.showBreakdown();
+    }
+  };
 
   return (
     <DndContext {...contextProps}>
       <div className="flex flex-col lg:h-full lg:min-h-0">
-        <Header
-          view={view}
-          mode={mode}
-          onMode={(next) => (next === "build" ? view.showBuild() : view.showBreakdown())}
-          zoomControl={<BoardZoomControl zoom={zoom} />}
-        />
-        {mode === "breakdown" ? (
+        <Header view={view} mode={mode} onMode={showMode} zoomControl={<BoardZoomControl zoom={zoom} />} />
+        {mode === "vote" ? (
+          <VoteScreen view={view} />
+        ) : mode === "breakdown" ? (
           <DesktopBreakdown view={view} />
         ) : (
           <div className="grid min-h-0 flex-1 grid-cols-[max-content_minmax(0,1fr)]">
@@ -240,6 +254,19 @@ const Header = ({
                 <span className="max-[1679px]:hidden">CARD </span>BREAKDOWN
               </span>
             </TabButton>
+            <TabButton active={mode === "vote"} onClick={() => onMode("vote")}>
+              {view.votes.ownVote ? (
+                <span className="inline-flex items-center gap-1.5 text-gold">
+                  <Check size={16} strokeWidth={3} />
+                  VOTED
+                </span>
+              ) : (
+                <>
+                  <Trophy size={16} />
+                  VOTE
+                </>
+              )}
+            </TabButton>
           </div>
         )}
       </div>
@@ -248,13 +275,13 @@ const Header = ({
         <HeaderButton icon={<Undo2 size={15} />} label="Undo" onClick={builder.undo} disabled={!builder.canUndo} />
         <HeaderButton icon={<RotateCcw size={15} />} label="Reset" onClick={builder.reset} />
       </BuildActions>
-      <BuildActions shown={mode === "breakdown" || !submitState.visible} className="order-4 max-[1279px]:order-6">
+      <BuildActions shown={mode !== "build" || !submitState.visible} className="order-4 max-[1279px]:order-6">
         <Tooltip label="Share an image of your deck" side="bottom">
           <button
             type="button"
             onClick={() => setSharing(true)}
             aria-label="Share"
-            tabIndex={mode === "breakdown" || !submitState.visible ? undefined : -1}
+            tabIndex={mode !== "build" || !submitState.visible ? undefined : -1}
             className={cn(
               "flex items-center justify-center gap-2 whitespace-nowrap px-3 tablet-touch:min-w-[44px]",
               GREEN_CTA,
