@@ -21,6 +21,7 @@ from bot.services.daily_sealed_deck_image import FONT_NUM
 from bot.services.pod_deck_color import format_deck_color_emojis
 from bot.services.pod_drafts import normalize_player_name, pod_page_url, strip_arena_suffix
 from bot.services.pod_practice import PracticeRun, practice_for_event
+from bot.services.pod_roles import role_member_ids
 from bot.services.pod_review_stats import PodReviewStats, pod_review_stats
 from bot.services.pod_staging import pod_base_name, pod_family_sync, pod_numeral
 from bot.services.pod_tournament import (
@@ -131,6 +132,18 @@ async def _post_review(bot: commands.Bot, event_id: str, pod: PracticePod) -> No
         log.warning(f"practice review: could not open the post for event {event_id}", exc_info=True)
         return
     log.info(f"practice review: opened the post for {pod.name} (event {event_id})")
+    await add_pod_players(post.thread, guild, event_id, pod.run)
+
+
+async def add_pod_players(thread: discord.Thread, guild: discord.Guild, event_id: str, run: PracticeRun) -> None:
+    """Add the pod's players without a ping, skipping whoever lacks the role that opens the private forum"""
+    displays = await asyncio.to_thread(load_participant_displays, event_id)
+    pod_player_ids = {display["discord_id"] for display in displays.values() if display["discord_id"]}
+    for player_id in sorted(pod_player_ids & role_member_ids(guild, run.role_name)):
+        try:
+            await thread.add_user(discord.Object(id=int(player_id)))
+        except discord.HTTPException:
+            log.warning(f"practice review: could not add {player_id} to thread {thread.id}", exc_info=True)
 
 
 async def build_practice_review(event_id: str, pod: PracticePod, guild: discord.Guild) -> PracticeReview | None:

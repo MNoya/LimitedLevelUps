@@ -8,8 +8,9 @@ import pytest
 from bot.config import settings
 from bot.models import PodDraftEvent
 from bot.services import practice_review_post
+from bot.services.pod_practice import PRACTICE_RUNS
 from bot.services.pod_schedule import SCHEDULE_TZ
-from bot.services.practice_review_post import open_practice_review, refresh_practice_review
+from bot.services.practice_review_post import add_pod_players, open_practice_review, refresh_practice_review
 
 
 @pytest.mark.parametrize("name, opened", [("FRA Dec 22 ALC Practice", 1), ("FRA Dec 22 Bonus Pod", 0)])
@@ -17,7 +18,7 @@ def test_only_a_practice_pod_opens_a_review_post(session, monkeypatch, name, ope
     monkeypatch.setattr(settings, "discord_guild_id", 1)
     monkeypatch.setattr(practice_review_post, "resolve_announcement_standings", _one_player_standings)
     forum = _review_forum()
-    guild = SimpleNamespace(id=1, forums=[SimpleNamespace(name="level-up-resources"), forum])
+    guild = SimpleNamespace(id=1, roles=[], forums=[SimpleNamespace(name="level-up-resources"), forum])
     bot = SimpleNamespace(get_guild=lambda guild_id: guild)
     event_id = _seed_pod(session, name)
 
@@ -34,7 +35,7 @@ def test_the_title_keeps_the_table_number_only_beside_a_second_practice_table(se
     monkeypatch.setattr(settings, "discord_guild_id", 1)
     monkeypatch.setattr(practice_review_post, "resolve_announcement_standings", _one_player_standings)
     forum = _review_forum()
-    bot = SimpleNamespace(get_guild=lambda guild_id: SimpleNamespace(id=1, forums=[forum]))
+    bot = SimpleNamespace(get_guild=lambda guild_id: SimpleNamespace(id=1, roles=[], forums=[forum]))
     event_id = _seed_pod(session, "FRA Dec 22 ALC Practice #3 1")
     _seed_pod(session, sibling)
 
@@ -60,6 +61,19 @@ def test_a_late_deck_updates_the_card_of_the_pod_it_belongs_to(session, monkeypa
 
     assert card.edit.await_count == 1
     assert other_card.edit.await_count == 0
+
+
+
+def test_only_pod_players_with_the_practice_role_are_added(monkeypatch):
+    displays = {"finkel": {"discord_id": "1"}, "lsv": {"discord_id": "2"}, "unlinked": {"discord_id": None}}
+    monkeypatch.setattr(practice_review_post, "load_participant_displays", lambda event_id: displays)
+    run = PRACTICE_RUNS[0]
+    role = SimpleNamespace(name=run.role_name, members=[SimpleNamespace(id=1), SimpleNamespace(id=3)])
+    thread = SimpleNamespace(id=1, add_user=AsyncMock())
+
+    asyncio.run(add_pod_players(thread, SimpleNamespace(roles=[role]), "event", run))
+
+    assert [call.args[0].id for call in thread.add_user.await_args_list] == [1]
 
 
 BOT_ID = 7
