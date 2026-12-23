@@ -298,10 +298,10 @@ export function deriveP0P1Phase(
   resultsPending: boolean,
   devPreset: P0P1DevPreset,
 ): P0P1Phase {
-  if (devPreset === "midwayScoring" || devPreset === "midwayDidNotVote") return "midway";
-  if (devPreset === "finalScoring" || devPreset === "finalLoggedOut") return "final";
-  if (devPreset === "closedLoggedOut" || devPreset === "closedComplete" || devPreset === "closedDidNotVote")
-    return "postVoting";
+  const presetPhase = phaseForDevPreset(devPreset);
+  if (presetPhase) {
+    return presetPhase;
+  }
 
   if (!isPastDeadline) return "voting";
 
@@ -314,4 +314,32 @@ export function deriveP0P1Phase(
 
   if (snapshot?.phase === "final" && dataPresent) return "final";
   return "midway";
+}
+
+export function p0p1PhaseFromDates(
+  isPastDeadline: boolean,
+  isPastScoringDate: boolean,
+  devPreset: P0P1DevPreset,
+): P0P1Phase {
+  const presetPhase = phaseForDevPreset(devPreset);
+  if (presetPhase) {
+    return presetPhase;
+  }
+  if (!isPastDeadline) {
+    return "voting";
+  }
+  return isPastScoringDate ? "final" : "postVoting";
+}
+
+function phaseForDevPreset(devPreset: P0P1DevPreset): P0P1Phase | null {
+  if (devPreset === "midwayScoring" || devPreset === "midwayDidNotVote") {
+    return "midway";
+  }
+  if (devPreset === "finalScoring" || devPreset === "finalLoggedOut") {
+    return "final";
+  }
+  if (devPreset === "closedLoggedOut" || devPreset === "closedComplete" || devPreset === "closedDidNotVote") {
+    return "postVoting";
+  }
+  return null;
 }

@@ -5,6 +5,7 @@
 // contract). The adapter converts snake_case rows to camelCase. The anon key
 // only has SELECT on these views; base tables stay locked under RLS.
 
+import { takeEmbeddedSetRows } from "./embeddedSetRows";
 import { fetchFirstJson } from "./fetchFirstJson";
 import { servesEdgeCachedReads, supabase } from "./supabase";
 import {
@@ -326,7 +327,8 @@ export async function fetchAllPodArchetypes(): Promise<PodArchetypeRow[]> {
 // ─── public_sets ───────────────────────────────────────────────────────────
 
 export async function fetchSets(): Promise<SetSummary[]> {
-  const rows = await edgeRowsOrDirect("/api/sets", fetchSetRows);
+  const embeddedRows = servesEdgeCachedReads ? takeEmbeddedSetRows() : null;
+  const rows = embeddedRows ?? (await edgeRowsOrDirect("/api/sets", fetchSetRows));
   return rows.map(adaptSet);
 }
 

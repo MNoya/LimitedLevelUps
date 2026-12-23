@@ -19,16 +19,10 @@ import { cn } from "../lib/utils";
 import { useBodyScrollLock } from "../lib/use-body-scroll-lock";
 import { useIsMobile } from "../lib/use-is-mobile";
 import { useAuth } from "../auth/useAuth";
-import {
-  useFantasyEventState,
-  useP0P1FeaturedContest,
-  useP0P1Picks,
-  useP0P1Ratings,
-  useMyProfilePath,
-} from "../data/hooks";
+import { useFantasyEventState, useP0P1FeaturedContest, useP0P1Picks, useMyProfilePath } from "../data/hooks";
 import { slotsForSet } from "../data/p0p1Slots";
 import { p0p1DevEnabled, p0p1Now, useP0P1DevPreset } from "../data/p0p1DevState";
-import { deriveP0P1Phase } from "../data/useP0P1Ballot";
+import { p0p1PhaseFromDates } from "../data/useP0P1Ballot";
 import type { P0P1Phase } from "../data/p0p1Results";
 import { WRAPPED_IN_NAV, WRAPPED_YEAR } from "../data/wrapped";
 import { UpdatesButton, WhatsNewDot } from "./UpdatesButton";
@@ -651,20 +645,12 @@ function useP0P1BadgeState() {
   const featured = useP0P1FeaturedContest();
   const setCode = featured?.code;
   const { data: picks } = useP0P1Picks(user ? setCode : undefined);
-  const { data: snapshot, isLoading: snapshotLoading } = useP0P1Ratings(setCode ?? "");
   const devPreset = useP0P1DevPreset();
   const devActive = p0p1DevEnabled && devPreset !== "live";
   const now = p0p1Now(featured?.scoringDate);
   const isPastDeadline = featured ? now > featured.votingDeadline.getTime() : false;
   const isPastScoringDate = featured ? now >= featured.scoringDate.getTime() : false;
-  const phase = deriveP0P1Phase(
-    isPastDeadline,
-    isPastScoringDate,
-    snapshot ?? undefined,
-    Boolean(snapshot),
-    snapshotLoading,
-    devActive ? devPreset : "live",
-  );
+  const phase = p0p1PhaseFromDates(isPastDeadline, isPastScoringDate, devActive ? devPreset : "live");
   const filled = user ? (picks?.length ?? 0) : 0;
   return { user, phase, filled, total: setCode ? slotsForSet(setCode).length : 0, setCode };
 }
@@ -677,8 +663,6 @@ function p0p1BadgeLabel(phase: P0P1Phase): string | null {
 
 function P0P1Badge({ active }: { active: boolean }) {
   const { user, phase, filled, total } = useP0P1BadgeState();
-  if (phase === "loading") return null;
-
   const pill = navPillClass(active);
 
   const label = p0p1BadgeLabel(phase);
@@ -710,8 +694,6 @@ function p0p1VotingLabel(signedIn: boolean, filled: number, total: number): stri
 
 function P0P1MenuBadge({ active }: { active: boolean }) {
   const { user, phase, filled, total, setCode } = useP0P1BadgeState();
-  if (phase === "loading") return null;
-
   const wrap = cn(
     "ml-3 inline-flex items-center gap-2 text-[14px] font-semibold font-sans tracking-[0.08em]",
     active ? "text-bg" : "text-green",

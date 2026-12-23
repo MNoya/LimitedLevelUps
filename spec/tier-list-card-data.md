@@ -50,7 +50,7 @@ Measured on production before and after, fresh browser contexts:
 
 - Link-preview card meta is resolved only for crawler user agents (`isLinkPreviewCrawler` in `functions/_middleware.ts`); people get the set meta with no lookup.
 - `restGet` in `functions/_shared/public-data.ts` caches Supabase reads with the Cache API; the `cf.cacheTtl` subrequest cache it used before did not hold Supabase responses.
-- The set list, Set Review mentions and transcripts are served from cached Functions (`/api/sets`, `/api/set-review-mentions/<SET>`, `/api/transcript/<id>`), one hour each, so the Tier List makes no Supabase calls.
+- The set list comes inside the page HTML, with `/api/sets` for later refreshes. The set list, Set Review mentions and transcripts are served from cached Functions (`/api/sets`, `/api/set-review-mentions/<SET>`, `/api/transcript/<id>`), one hour each, so the Tier List makes no Supabase calls.
 - The consensus tier list refreshes in the background after 10 minutes; Alex's and Marc's lists are kept 30 days.
 
 ## Adding a set

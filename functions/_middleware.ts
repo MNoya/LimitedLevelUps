@@ -31,6 +31,7 @@ import {
   resolveContestByCode,
   resolveFeaturedContest,
 } from "../frontend/src/data/p0p1Slots";
+import { embeddedSetRowsScript } from "../frontend/src/data/embeddedSetRows";
 import { categoryFromSlug, episodeSlugBase } from "../frontend/src/data/episodes";
 import { cubeForBoard, cubeVariantForBoard } from "../frontend/src/data/cubeVariants";
 import { CUBE_LIFETIME, isCubeSeasonCode, podDiscordName, stripDiscriminator } from "../frontend/src/data/utils";
@@ -51,7 +52,7 @@ import { WHATS_NEW_DESCRIPTION, WHATS_NEW_TITLE } from "../frontend/src/data/wha
 import { FIRST_WRAPPED_YEAR, WRAPPED_YEAR } from "../frontend/src/data/wrapped";
 import { SET_POLL_PAGE_TITLE, SET_POLL_PATH, SET_POLL_TITLE, SET_POLL_YEAR } from "../frontend/src/data/setPollMeta";
 import { scryfallWebp } from "../frontend/src/data/scryfallImage";
-import { SET_ROWS_QUERY, type SetRow, restGet, restRows, toSetSummary } from "./_shared/public-data";
+import { SET_ROWS_QUERY, type SetRow, cachedSetRows, restGet, restRows, toSetSummary } from "./_shared/public-data";
 import {
   type PodEventSummary,
   communityCrawlHtml,
@@ -265,7 +266,10 @@ export const onRequest: PagesFunction = async (context) => {
 
   const userAgent = context.request.headers.get("user-agent") ?? "";
   const segments = url.pathname.split("/").filter(Boolean);
-  const route = await resolveRoute(segments, url.searchParams, isLinkPreviewCrawler(userAgent));
+  const [route, setRows] = await Promise.all([
+    resolveRoute(segments, url.searchParams, isLinkPreviewCrawler(userAgent)),
+    cachedSetRows(context),
+  ]);
   if (route.kind === "redirect") {
     return Response.redirect(`${url.origin}${route.location}${url.search}`, route.status);
   }
@@ -305,6 +309,12 @@ export const onRequest: PagesFunction = async (context) => {
     .on('meta[name="description"]', descriptionHandler)
     .on('meta[property="og:description"]', descriptionHandler)
     .on('meta[name="twitter:description"]', descriptionHandler);
+
+  if (setRows) {
+    rewriter = rewriter.on("head", {
+      element: (el) => el.append(embeddedSetRowsScript(setRows), { html: true }),
+    });
+  }
 
   if (meta.noImagePreview) {
     rewriter = rewriter.on("head", {

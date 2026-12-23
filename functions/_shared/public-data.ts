@@ -8,17 +8,32 @@ export type SetRow = { code: string; name: string; start_date: string; end_date:
 
 export const SET_ROWS_QUERY = "public_sets?select=code,name,start_date,end_date,is_active&order=code";
 
+const ALL_SETS_QUERY = "public_sets?select=*&order=start_date.desc";
+const ALL_SETS_TTL_SECONDS = 60 * 60;
+
+export const allSetsResponse = (): Promise<Response> => restPassthrough(ALL_SETS_QUERY, ALL_SETS_TTL_SECONDS);
+
+export const cachedSetRows = async (
+  context: EventContext<unknown, string, unknown>,
+): Promise<Record<string, unknown>[] | null> => {
+  const hit = await caches.default.match(restCacheKey(ALL_SETS_QUERY));
+  if (hit) {
+    return hit.json();
+  }
+  context.waitUntil(restRows(ALL_SETS_QUERY, ALL_SETS_TTL_SECONDS));
+  return null;
+};
+
 type CacheTtl = number | ((rows: unknown[]) => number);
 
 export const restGet = async (query: string, cacheTtl: CacheTtl): Promise<Response> => {
-  const url = `${PUBLIC_SUPABASE_URL}/rest/v1/${query}`;
-  const cacheKey = new Request(url);
+  const cacheKey = restCacheKey(query);
   const hit = await caches.default.match(cacheKey);
   if (hit) {
     return hit;
   }
 
-  const upstream = await fetch(url, {
+  const upstream = await fetch(cacheKey.url, {
     headers: {
       apikey: PUBLIC_SUPABASE_PUBLISHABLE_KEY,
       authorization: `Bearer ${PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,
@@ -36,6 +51,8 @@ export const restGet = async (query: string, cacheTtl: CacheTtl): Promise<Respon
   await caches.default.put(cacheKey, response.clone());
   return response;
 };
+
+const restCacheKey = (query: string): Request => new Request(`${PUBLIC_SUPABASE_URL}/rest/v1/${query}`);
 
 export const restRows = async <T>(query: string, cacheTtl: number): Promise<T[] | null> => {
   try {
