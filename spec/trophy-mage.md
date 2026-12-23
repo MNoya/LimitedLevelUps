@@ -1,6 +1,6 @@
 # Trophy Mage
 
-How the game works today. Read the code for details; this is the map. The original build brief is in `spec/archive/trophy-mage-build-brief.md`.
+How the game works today. Read the code for details; this is the map.
 
 ## The game
 
