@@ -22,6 +22,7 @@ from bot.config import OWNER_DISCORD_ID, USER_AGENT, settings
 
 API_URL = "https://api.todoist.com/api/v1"
 DISCORD_API_URL = "https://discord.com/api/v10"
+TRIAGED_LABEL = "triaged"
 JUMP_URL_PATTERN = re.compile(r"discord\.com/channels/\d+/(\d+)/(\d+)")
 
 
@@ -29,7 +30,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
-    commands.add_parser("start").add_argument("task_id")
+    start = commands.add_parser("start")
+    start.add_argument("task_id")
+    start.add_argument("labels", nargs="+")
     rename = commands.add_parser("rename")
     rename.add_argument("task_id")
     rename.add_argument("title")
@@ -44,17 +47,19 @@ def main() -> None:
         sys.exit("TODOIST_API_TOKEN is not set in .env")
     client = TodoistClient(settings.todoist_api_token.get_secret_value())
     if args.command == "list":
-        reports = client.todo_cards()
+        reports = client.untriaged_cards()
         add_discord_context(reports)
         print(json.dumps(reports, indent=2, ensure_ascii=False))
     elif args.command == "start":
+        client.add_labels(args.task_id, args.labels)
         client.move(args.task_id, settings.todoist_in_progress_section_id)
-        print(f"moved {args.task_id} to In Progress")
+        print(f"moved {args.task_id} to In Progress with {', '.join(args.labels)}")
     elif args.command == "rename":
         client.rename(args.task_id, args.title, args.description_file.read_text())
         print(f"renamed {args.task_id}")
     elif args.command == "comment":
         client.comment(args.task_id, args.comment_file.read_text())
+        client.mark_triaged_in_todo(args.task_id)
         print(f"commented on {args.task_id}")
     else:
         client.comment(args.task_id, args.comment_file.read_text())
@@ -68,9 +73,12 @@ class TodoistClient:
         self.http = requests.Session()
         self.http.headers["Authorization"] = f"Bearer {token}"
 
-    def todo_cards(self) -> list[dict]:
+    def untriaged_cards(self) -> list[dict]:
         cards = []
         for task in self._tasks_in(settings.todoist_section_id):
+            if TRIAGED_LABEL in task["labels"]:
+                print(f"skipped, already triaged: {task['content']}", file=sys.stderr)
+                continue
             cards.append({
                 "id": task["id"], "title": task["content"], "description": task["description"],
                 "labels": task["labels"],
@@ -79,6 +87,8 @@ class TodoistClient:
 
     def move(self, task_id: str, section_id: str) -> None:
         self._post(f"tasks/{task_id}/move", {"section_id": section_id})
+        if section_id != settings.todoist_section_id:
+            self._drop_triaged_label(task_id)
 
     def move_to_top(self, task_id: str, section_id: str) -> None:
         others = [task for task in self._tasks_in(section_id) if task["id"] != task_id]
@@ -95,6 +105,26 @@ class TodoistClient:
 
     def comment(self, task_id: str, comment: str) -> None:
         self._post("comments", {"task_id": task_id, "content": comment})
+
+    def add_labels(self, task_id: str, labels: list[str]) -> None:
+        known = [label["name"] for label in self._get("labels", {"limit": 200})["results"]]
+        unknown = [label for label in labels if label not in known]
+        if unknown:
+            sys.exit(f"unknown labels: {', '.join(unknown)}. Todoist has: {', '.join(known)}")
+        current = self._get(f"tasks/{task_id}")["labels"]
+        added = [label for label in labels if label not in current]
+        self._post(f"tasks/{task_id}", {"labels": [*current, *added]})
+
+    def mark_triaged_in_todo(self, task_id: str) -> None:
+        task = self._get(f"tasks/{task_id}")
+        if task["section_id"] == settings.todoist_section_id and TRIAGED_LABEL not in task["labels"]:
+            self._post(f"tasks/{task_id}", {"labels": [*task["labels"], TRIAGED_LABEL]})
+
+    def _drop_triaged_label(self, task_id: str) -> None:
+        labels = self._get(f"tasks/{task_id}")["labels"]
+        if TRIAGED_LABEL in labels:
+            remaining = [label for label in labels if label != TRIAGED_LABEL]
+            self._post(f"tasks/{task_id}", {"labels": remaining})
 
     def _tasks_in(self, section_id: str) -> list[dict]:
         return self._all_tasks({"section_id": section_id})

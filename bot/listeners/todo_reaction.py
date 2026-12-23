@@ -9,7 +9,7 @@ import discord
 from discord.ext import commands
 
 from bot.config import OWNER_DISCORD_ID, settings
-from bot.discord_helpers import message_caption
+from bot.discord_helpers import image_attachments, message_caption
 from bot.services import todoist
 
 log = logging.getLogger(__name__)
@@ -35,9 +35,10 @@ class TodoReactionListener(commands.Cog):
         if message is None:
             self.filed.discard(payload.message_id)
             return
+        token = settings.todoist_api_token.get_secret_value()
         try:
-            await todoist.create_task(
-                settings.todoist_api_token.get_secret_value(),
+            task_id = await todoist.create_task(
+                token,
                 task_title(message_caption(message) or "", len(message.attachments)),
                 f"Reported by: {message.author.name}\n\n{message.jump_url}",
                 settings.todoist_project_id,
@@ -49,6 +50,15 @@ class TodoReactionListener(commands.Cog):
             self.filed.discard(payload.message_id)
             return
         log.info(f"[TODO] filed msg={message.id} author={message.author.id} to Todoist")
+        await self._attach_images(token, task_id, message)
+
+    async def _attach_images(self, token: str, task_id: str, message: discord.Message) -> None:
+        for attachment in image_attachments(message):
+            try:
+                data = await attachment.read()
+                await todoist.attach_file(token, task_id, attachment.filename, data, attachment.content_type)
+            except (aiohttp.ClientError, TimeoutError, discord.HTTPException):
+                log.warning(f"[TODO] could not attach {attachment.filename} of msg={message.id}", exc_info=True)
 
     async def _fetch_message(self, channel_id: int, message_id: int) -> discord.Message | None:
         try:

@@ -4,7 +4,7 @@ import { Pips } from "../../ManaPips";
 
 import {
   COLORS,
-  EMPTY_BASICS,
+  basicCount,
   isBasicIndex,
   isLand,
   sameBuild,
@@ -14,7 +14,7 @@ import {
   type PoolCard,
   type PoolEntry,
 } from "../../../data/dailySealed";
-import { playedIndexes, type PairBallot } from "../../../data/dailySealedBallot";
+import { basicsBeyond, basicsInEvery, playedIndexes, type PairBallot } from "../../../data/dailySealedBallot";
 import { signatureCards, splashColors } from "../../../data/dailySealedGrouping";
 import type { Pile } from "../../../data/dailySealedLayout";
 import type { BuilderView } from "../../../pages/DailySealedPage";
@@ -49,7 +49,7 @@ export const SideBySide = ({
         .filter(([slot, count]) => count === total && !isBasicIndex(slot))
         .map(([slot]) => slot);
   const sharedSet = new Set(shared);
-  const sharedBasics = typicalBasics(builds.map((build) => build.basics));
+  const sharedBasics = basicsInEvery(builds);
   const signature = new Set(single ? [] : signatureCards(pool, builds, pairmates, splashColors(ballot.pair)).plays);
   const sharedRows = alignedZone(pool.cards, shared, "mana", false, LAND_PILE).map((row) =>
     row.map((pile) => notableInFront(pile, signature)),
@@ -122,7 +122,7 @@ export const SideBySide = ({
         <Pips colors={groupColorNotation(builds)} size={17} />
         <TypeTally entries={[...entriesOf(view, shared), ...view.basicCardsOf(sharedBasics)]} />
         <span className="flex items-baseline gap-1.5 rounded border border-border2 bg-surface px-2.5 py-1">
-          <span className="font-num text-[15px] text-text">{shared.length + basicTotal(sharedBasics)}</span>
+          <span className="font-num text-[15px] text-text">{shared.length + basicCount(sharedBasics)}</span>
           <HeaderLabel>SHARED</HeaderLabel>
         </span>
       </div>
@@ -148,7 +148,7 @@ export const SideBySide = ({
               view={view}
               build={build}
               own={ownCards(pool.cards, playedIndexes(pool, build), sharedSet)}
-              basics={basicsMissingFrom(build.basics, sharedBasics)}
+              basics={basicsBeyond(build.basics, sharedBasics)}
               width={cardWidth}
               actions={actions}
             />
@@ -245,22 +245,3 @@ const groupColorNotation = (builds: DailySealedBuild[]) => {
   );
   return `${main.join("")}${splash.join("").toLowerCase()}`;
 };
-
-const typicalBasics = (all: Basics[]): Basics => {
-  const typical = { ...EMPTY_BASICS };
-  for (const color of COLORS) {
-    const counts = all.map((basics) => basics[color] ?? 0).sort((a, b) => a - b);
-    typical[color] = counts[Math.floor((counts.length - 1) / 2)];
-  }
-  return typical;
-};
-
-const basicsMissingFrom = (basics: Basics, shared: Basics): Basics => {
-  const splash = { ...EMPTY_BASICS };
-  for (const color of COLORS) {
-    splash[color] = shared[color] === 0 ? (basics[color] ?? 0) : 0;
-  }
-  return splash;
-};
-
-const basicTotal = (basics: Basics) => COLORS.reduce((sum, color) => sum + basics[color], 0);

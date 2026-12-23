@@ -1,4 +1,11 @@
-import { BASIC_SLOT, COLORS, type DailySealedBuild, type DailySealedPool } from "./dailySealed";
+import {
+  BASIC_SLOT,
+  COLORS,
+  EMPTY_BASICS,
+  type Basics,
+  type DailySealedBuild,
+  type DailySealedPool,
+} from "./dailySealed";
 import { copiesRun, copyRanks } from "./dailySealedBreakdown";
 
 export interface PairBallot {
@@ -46,4 +53,20 @@ export const slotCounts = (slotsBy: Set<number>[]) => {
     }
   }
   return counts;
+};
+
+export const basicsInEvery = (builds: DailySealedBuild[]): Basics => {
+  const shared = { ...EMPTY_BASICS };
+  for (const color of COLORS) {
+    shared[color] = Math.min(...builds.map((build) => build.basics[color] ?? 0));
+  }
+  return shared;
+};
+
+export const basicsBeyond = (basics: Basics, shared: Basics): Basics => {
+  const extra = { ...EMPTY_BASICS };
+  for (const color of COLORS) {
+    extra[color] = (basics[color] ?? 0) - shared[color];
+  }
+  return extra;
 };

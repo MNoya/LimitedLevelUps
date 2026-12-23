@@ -1,11 +1,11 @@
 ---
 name: triage-reports
-description: Triage every card in the Todoist ToDo section, the Discord player reports the owner flagged with 📝 and the owner's own cards. For each one, find the cause in the code and prod data, polish the card, leave an uncommitted fix on master when the fix is clear, post the findings as a Todoist comment, then ask the owner what to do with the open cards. Reads prod, never writes it. Never commits, pushes or replies in Discord. Run it by hand as /triage-reports.
+description: Triage every card in the Todoist ToDo section that has not been triaged yet, the Discord player reports the owner flagged with 📝 and the owner's own cards. For each one, find the cause in the code and prod data, polish the card, leave an uncommitted fix on master when the fix is clear, post the findings as a Todoist comment, then ask the owner what to do with the open cards. Reads prod, never writes it. Never commits, pushes or replies in Discord. Run it by hand as /triage-reports.
 ---
 
 # triage-reports
 
-The LLU project's 🔧 ToDo section holds two kinds of card. When the owner reacts 📝 to a Discord message, the bot files it there with the `discord` label: the title is the player's message, and the description starts with `Reported by: <username>` and ends with the message's Discord link. The owner also adds cards of their own by hand. This skill turns every card into investigated work so the owner opens a finished diagnosis instead of a bare note.
+The LLU project's 🔧 ToDo section holds two kinds of card. When the owner reacts 📝 to a Discord message, the bot files it there with the `discord` label: the title is the player's message, and the description starts with `Reported by: <username>` and ends with the message's Discord link. The owner also adds cards of their own by hand. This skill turns every new card into investigated work so the owner opens a finished diagnosis instead of a bare note.
 
 Work in `/home/mnoya/Projects/Personal/LimitedLevelUps`. Read its `CLAUDE.md` and the project memory first: they hold the architecture, the conventions and where prod lives.
 
@@ -15,7 +15,7 @@ Work in `/home/mnoya/Projects/Personal/LimitedLevelUps`. Read its `CLAUDE.md` an
 .venv/bin/python -m bot.scripts.todoist_reports list
 ```
 
-It prints every card in 🔧 ToDo with its labels. If the list is empty, reply `To Do is empty` and stop.
+It prints every card in 🔧 ToDo that lacks the `triaged` label, and names the ones it skipped. A `triaged` card was already studied and waits for the owner to pick it up: don't investigate it, comment on it or ask about it unless the owner names it. If the list is empty, reply `No new cards` and stop.
 
 A card with a Discord link also carries what was said around it in Discord, read with the prod bot token `DISCORD_BOT_TOKEN_PROD` from `.env`:
 
@@ -55,8 +55,9 @@ Pick one per report:
 
 - **Clear fix.** Make it in the checkout, follow the repo conventions in `CLAUDE.md` and run the tests that cover the change. Leave the change uncommitted, then move the card to 🚧 In Progress. This is the only move a run makes on its own:
   ```bash
-  .venv/bin/python -m bot.scripts.todoist_reports start <task_id>
+  .venv/bin/python -m bot.scripts.todoist_reports start <task_id> <label> [<label> ...]
   ```
+  Pass every label that fits: `bot` or `website` for where the change lives, `pods`, `leaderboard`, `tierlist` or `episodes` for the feature, `bug` when something was broken and `big` for a large change. The card keeps its `discord` label.
 - **Needs a decision.** When the fix depends on product intent, copy wording or an architectural choice, write no code. Lay out the options with your recommendation first.
 - **Working as intended or not reproducible.** Say what the player saw and why, with the evidence.
 
@@ -67,6 +68,8 @@ Write the comment to a file in your scratchpad, then:
 ```bash
 .venv/bin/python -m bot.scripts.todoist_reports comment <task_id> <comment_file>
 ```
+
+Commenting on a card in 🔧 ToDo also adds the `triaged` label, so the next run skips it. The owner removes the label to have it triaged again. The label drops when the card moves to 🚧 In Progress or 🚀 Shipped.
 
 A card with a fix stays in 🚧 In Progress until it is committed. Every other card stays in 🔧 ToDo. The owner reads it on mobile, so keep it to a few lines in this shape:
 
@@ -85,7 +88,7 @@ End the run with one line per card in chat, each led by an emoji for its state: 
 
 Act on the answers:
 
-- **Build it:** make the fix, then move the card to 🚧 In Progress.
+- **Build it:** make the fix, then move the card to 🚧 In Progress with its labels.
 - **Defer or skip:** leave the card in 🔧 ToDo as it is.
 - **Close it:** complete the card, only on the owner's word.
 

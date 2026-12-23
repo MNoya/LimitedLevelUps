@@ -37,7 +37,9 @@ export const supabase: SupabaseClient | null = config
 
 export const useSupabase = supabase !== null;
 
-export const servesEdgeCachedReads = import.meta.env.PROD && config?.url === PUBLIC_SUPABASE_URL;
+export const readsProd = config?.url === PUBLIC_SUPABASE_URL;
+
+export const servesEdgeCachedReads = import.meta.env.PROD && readsProd;
 
 function fetchOutlivingPageUnload(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const keepaliveBodyLimit = 8_000;

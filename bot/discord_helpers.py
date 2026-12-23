@@ -365,10 +365,18 @@ def parse_message_link(url: str) -> tuple[int, int, int] | None:
     return int(m.group(1)), int(m.group(2)), int(m.group(3))
 
 
-def first_image_url(message: "discord.Message", include_embeds: bool = False) -> str | None:
+def image_attachments(message: "discord.Message") -> list["discord.Attachment"]:
+    images = []
     for attachment in message.attachments:
         if (attachment.content_type or "").lower().startswith("image/"):
-            return attachment.url
+            images.append(attachment)
+    return images
+
+
+def first_image_url(message: "discord.Message", include_embeds: bool = False) -> str | None:
+    images = image_attachments(message)
+    if images:
+        return images[0].url
     if include_embeds:
         for embed in message.embeds:
             if embed.image.url:

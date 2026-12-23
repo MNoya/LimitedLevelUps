@@ -277,12 +277,11 @@ function ScoreBlock({ tier, average, ownTier }: { tier: Tier; average: number; o
 }
 
 export function TierHistogram({ counts, plain = false }: { counts: number[]; plain?: boolean }) {
-  const lowToHigh = [...TIERS].reverse();
   const peak = Math.max(...counts, 1);
   return (
     <span className="grid h-7 w-full grid-cols-6 gap-[2px] border-b border-white/40 sm:h-9 sm:gap-[3px]">
-      {lowToHigh.map((tier) => {
-        const count = counts[TIERS.indexOf(tier)];
+      {TIERS.map((tier, index) => {
+        const count = counts[index];
         if (plain) {
           return (
             <span key={tier.label} className="flex h-full items-end">
