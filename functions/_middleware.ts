@@ -427,12 +427,12 @@ const resolveRoute = async (
     return dailySealedRoute(rest[0]);
   }
   if (section === SET_TIER_LIST_SEGMENT && rest.length === 0) {
-    const boardShot: ImageIntent = { kind: "asset", path: "/whats-new-images/set-tier-list.webp" };
-    const meta = { ...page("Set Tier List", SET_TIER_LIST_DESCRIPTION, boardShot), largeImage: true };
+    const meta = { ...page("Set Tier List", SET_TIER_LIST_DESCRIPTION, SET_TIER_LIST_SHOT), largeImage: true };
     return resolved(meta, `/${SET_TIER_LIST_SEGMENT}`);
   }
   if (section === SET_TIER_LIST_SEGMENT && rest.length === 1 && rest[0].toLowerCase() === "community") {
-    return resolved(page("Community Set Ranking", SET_RANKING_DESCRIPTION), `/${SET_TIER_LIST_SEGMENT}/community`);
+    const meta = { ...page("Community Set Ranking", SET_RANKING_DESCRIPTION, SET_TIER_LIST_SHOT), largeImage: true };
+    return resolved(meta, `/${SET_TIER_LIST_SEGMENT}/community`);
   }
   if (section === "set-of-the-year") {
     const description = `Make your personal tier list and check how the community ranked the sets of ${SET_POLL_YEAR}`;
@@ -569,8 +569,9 @@ const playerRoute = async (rawSlug: string, rawSetCode: string | undefined): Pro
 };
 
 const SET_TIER_LIST_SEGMENT = "set-tier-list";
-const SET_TIER_LIST_DESCRIPTION = "Rank every set on Arena and more!";
-const SET_RANKING_DESCRIPTION = "Every Arena set ranked by the community";
+const SET_TIER_LIST_DESCRIPTION = "Rank Magic sets all the way back to Alpha and compare your list with the community";
+const SET_RANKING_DESCRIPTION = "Every Magic set ranked by the community";
+const SET_TIER_LIST_SHOT: ImageIntent = { kind: "asset", path: "/whats-new-images/set-tier-list-community.webp" };
 
 const LEADERBOARD_SUBPAGES: Record<string, RouteMeta> = {
   about: page("About", "Learn how the community leaderboard works"),
