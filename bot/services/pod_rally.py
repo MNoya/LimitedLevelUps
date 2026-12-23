@@ -168,7 +168,6 @@ def gathering_targets_sync(guild_id: str) -> list[RallyTarget]:
 
 def build_rally_line(target: RallyTarget) -> str:
     """One line for one pod, in whichever shape its state has a number for."""
-    floor = settings.pod_signal_fire_threshold
     aim = settings.pod_draft_target_players
     if target.kind == KIND_STARTED:
         return build_underfill_fired_message(target.name, target.seated, target.url)
@@ -177,7 +176,7 @@ def build_rally_line(target: RallyTarget) -> str:
             target.name, target.yes, aim, target.event_time, target.url, target.maybe,
         )
     if target.kind == KIND_QUEUE_SIGNAL:
-        needed = max(1, floor - target.yes)
+        needed = max(1, settings.pod_queue_fire_threshold - target.yes)
         return RALLY_QUEUE.format(
             hello=emojis.prefix("chordoHello"), name=render_pod_name(target.name), needed=needed,
             plural=plural(needed), seated=target.yes,

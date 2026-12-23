@@ -4,7 +4,7 @@
 live scheduled RSVP card. All reuse the production builders and persistent views and register real
 signals, so clicking the buttons drives the real add / remove / fire path (a fire creates the thread
 and Draftmancer lobby for real, and `rsvp` creates its thread, event, and timed jobs at post time).
-Set POD_SIGNAL_FIRE_THRESHOLD low to reach a fire on your own.
+Set POD_SIGNAL_FIRE_THRESHOLD low to fire a slot on your own, or POD_QUEUE_FIRE_THRESHOLD for a queue.
 
 `launcher` drives the whole surface for real: it stages a scheduled pod at the day's last slot so that
 slot reflects as a committed jump-link with its Yes roster, leaving the other slots as live lazy

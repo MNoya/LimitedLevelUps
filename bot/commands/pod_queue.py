@@ -185,7 +185,7 @@ class PodQueueView(discord.ui.LayoutView):
     ) -> None:
         super().__init__(timeout=None)
         names = names or []
-        threshold = settings.pod_signal_fire_threshold
+        threshold = settings.pod_queue_fire_threshold
         container = discord.ui.Container(accent_colour=discord.Colour.green())
         self.add_item(container)
         container.add_item(discord.ui.TextDisplay(f"## {NBSP * 2}⚡ {_queue_title(role_mention, set_code)}"))
@@ -315,7 +315,7 @@ async def _handle_click(interaction: discord.Interaction, action: str) -> None:
 
 
 async def _claim_fire_if_ready(result) -> bool:
-    if not (result.joined and should_fire(result.state.count, settings.pod_signal_fire_threshold)):
+    if not (result.joined and should_fire(result.state.count, settings.pod_queue_fire_threshold)):
         return False
     return await asyncio.to_thread(pod_launch.claim_fire_sync, result.state.signal_id)
 
@@ -414,7 +414,7 @@ async def _link_thread_on_card(
 async def _maybe_nudge(interaction: discord.Interaction, state) -> None:
     """One ping when the queue reaches one short of firing, DraftBot-style: only once per queue and
     only after the quiet window, so a queue that fills quickly never pings at all."""
-    if state.count != settings.pod_signal_fire_threshold - 1:
+    if state.count != settings.pod_queue_fire_threshold - 1:
         return
     claimed = await asyncio.to_thread(
         pod_launch.claim_one_more_ping_sync, state.signal_id, QUEUE_NUDGE_QUIET_MINUTES,
