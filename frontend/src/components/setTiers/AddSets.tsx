@@ -54,7 +54,7 @@ export const AddSetsPicker = ({
         tabIndex={-1}
         aria-label="Add sets"
         onClick={(event) => event.stopPropagation()}
-        className="flex h-full md:h-[min(720px,92vh)] w-full max-w-[500px] md:max-w-[720px] flex-col gap-3 border border-border2 bg-surface p-3 outline-none lg:p-5"
+        className="flex h-full md:h-[min(780px,92vh)] w-full max-w-[500px] md:max-w-[720px] xl:max-w-[1060px] flex-col gap-3 border border-border2 bg-surface p-3 outline-none lg:p-5"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="shrink-0 font-display text-[20px] md:flex-1 md:text-[22px] md:pr-3 md:text-center lg:pr-5 leading-none tracking-[0.1em] text-text">
@@ -76,31 +76,33 @@ export const AddSetsPicker = ({
         {groups.length === 0 ? (
           <p className="m-auto text-center text-[14px] text-text">{noMatchHint(search.query, arenaSets)}</p>
         ) : null}
-        <div className="-m-1 grid min-h-0 flex-1 content-start gap-x-6 gap-y-2 overflow-y-auto overscroll-contain p-1 [scrollbar-gutter:stable] [scrollbar-width:thin] md:grid-cols-2">
-          {groups.map(([label, groupSets]) => (
-            <div key={label} className="flex items-center gap-2.5">
-              <span className="w-8 shrink-0 font-display text-[20px] leading-none tracking-[0.04em] text-subtle">
-                {label}
-              </span>
-              <div
-                className={cn(
-                  "grid min-w-0 flex-1 gap-1.5 md:max-w-[274px]",
-                  groupSets.length === 5 ? "grid-cols-5" : "grid-cols-4",
-                )}
-              >
-                {groupSets.map((set) => (
-                  <PickerTile
-                    key={set.code}
-                    set={set}
-                    added={added.includes(set.code)}
-                    tooltipOff={dragging && MOUSE_HOVERS}
-                    onToggle={onToggle}
-                    onPointerDown={onTilePointerDown}
-                  />
-                ))}
+        <div className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+          <div className="gap-x-6 md:columns-2 xl:columns-3">
+            {groups.map(([label, groupSets]) => (
+              <div key={label} className="flex break-inside-avoid items-center gap-2.5 pb-2">
+                <span className="w-8 shrink-0 font-display text-[20px] leading-none tracking-[0.04em] text-subtle">
+                  {label}
+                </span>
+                <div
+                  className={cn(
+                    "grid min-w-0 flex-1 gap-1.5 md:max-w-[274px]",
+                    groupSets.length === 5 ? "grid-cols-5" : "grid-cols-4",
+                  )}
+                >
+                  {groupSets.map((set) => (
+                    <PickerTile
+                      key={set.code}
+                      set={set}
+                      added={added.includes(set.code)}
+                      tooltipOff={dragging && MOUSE_HOVERS}
+                      onToggle={onToggle}
+                      onPointerDown={onTilePointerDown}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
     </div>,
