@@ -1,6 +1,6 @@
 ---
 name: p0p1
-description: Set up or refresh the P0P1 contest for a Magic set. Takes a set code (e.g. HOB). Pulls the card pool from Scryfall, decides whether the pool is complete enough to open voting, and schedules the contest window. Safe to re-run at any point in spoiler season. Never commits.
+description: Set up or refresh the P0P1 contest for a Magic set. Takes a set code (e.g. HOB). Pulls the card pool from Scryfall, decides whether the pool is complete enough to open voting, and schedules the contest window. Safe to re-run at any point in spoiler season. Commits locally when the contest is ready. User pushes manually.
 ---
 
 # p0p1
@@ -56,7 +56,7 @@ Relay its output: card count, layout breakdown, slot coverage, and which of thos
 
 ### 3. Report the state plainly
 
-- **Went live** — say voting is open once committed and deployed, and give the deadline.
+- **Went live** — say voting opens once the commit is pushed, and give the deadline.
 - **Still hidden** — name the empty slots and say the set stays invisible until a re-run with a
   fuller gallery. This is the normal mid-spoiler outcome, not a failure.
 - **Window untouched** — say when voting opens or opened, so it's clear nothing was rescheduled.
@@ -77,10 +77,11 @@ Never reschedule a window that already exists unless the user asked. Players may
 
 `cd frontend && node_modules/.bin/tsc -b`
 
-### 6. Hand off, do not commit
+### 6. Commit
 
-Show `git diff --stat`, tell the user to review at `npm run dev`, and let them commit and push.
-Never run `git commit` or `git push`.
+- **Went live, or refreshed the pool of a scheduled contest**: commit `p0p1_contests.json` and `cards-<code>.ts`, with a
+  subject like `Open the TRK P0P1 contest for voting`. Never push: the user's push is what opens voting.
+- **Still hidden**: don't commit. The next run rewrites the pool.
 
 ## Notes
 
