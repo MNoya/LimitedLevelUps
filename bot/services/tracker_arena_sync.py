@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from itertools import batched
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
@@ -110,18 +111,18 @@ def _save_collection(session: Session, user_id: str, payload: ArenaSyncPayload) 
         saved = _saved_owned(session, user_id)
         _remove_cards(session, user_id, saved.keys() - owned.keys())
         owned = {card: count for card, count in owned.items() if saved.get(card) != count}
-    if owned:
-        statement = upsert(TrackerCollection)
-        statement = statement.on_conflict_do_update(
-            index_elements=["user_id", "set_code", "card_name"],
-            set_={"owned": statement.excluded.owned, "updated_at": statement.excluded.updated_at},
-        )
+    rows_per_statement = 1_000
+    rows = [
+        {"user_id": user_id, "set_code": set_code, "card_name": card_name, "owned": count}
+        for (set_code, card_name), count in owned.items()
+    ]
+    for batch in batched(rows, rows_per_statement):
+        statement = upsert(TrackerCollection).values(list(batch))
         session.execute(
-            statement,
-            [
-                {"user_id": user_id, "set_code": set_code, "card_name": card_name, "owned": count}
-                for (set_code, card_name), count in owned.items()
-            ],
+            statement.on_conflict_do_update(
+                index_elements=["user_id", "set_code", "card_name"],
+                set_={"owned": statement.excluded.owned, "updated_at": statement.excluded.updated_at},
+            )
         )
     return len(owned)
 
