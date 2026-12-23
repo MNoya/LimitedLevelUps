@@ -88,7 +88,7 @@ def _load_invalidated(session, player_ids: list) -> list[Player]:
 def _post_report(rest: DiscordRest, summary: dict) -> None:
     if settings.discord_botlog_channel_id is None:
         return
-    rest.post_channel_message(settings.discord_botlog_channel_id, build_refresh_report(summary, "auto"))
+    rest.post_channel_message(settings.discord_botlog_channel_id, build_refresh_report(summary))
 
 
 def _notify_invalidated(rest: DiscordRest, player: Player) -> None:

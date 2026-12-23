@@ -495,8 +495,7 @@ class LeaderboardMessage(Base):
     """Tracks every bot-posted leaderboard embed per (channel, set).
 
     Multiple rows per (channel, set) are allowed: a pinned message stays
-    tracked alongside any newer bottom-fresh post. !refresh edits each tracked
-    message in place; /leaderboard deletes the unpinned prior posts and leaves
+    tracked alongside any newer bottom-fresh post. /leaderboard deletes the unpinned prior posts and leaves
     pinned ones alone.
     """
     __tablename__ = "leaderboard_messages"

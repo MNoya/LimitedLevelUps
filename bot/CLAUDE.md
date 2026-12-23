@@ -14,4 +14,3 @@
 - `!sync`: needed after changing a slash command's name, description or options
 - `!guide`: needed after editing `bot/server_guide/*.md`, and when a new set channel is created
 - `!test <word>`: previews in `bot/commands/test*.py`. A new render-only preview must be added to `PRODUCTION_SAFE_TESTS` to run on the production server
-- `!refresh`: active set only. Full history is `bot.scripts.refresh_stats`

@@ -13,14 +13,13 @@ def format_elapsed(seconds: float) -> str:
     return f"{minutes}m {sec}s"
 
 
-def build_refresh_report(summary: dict, trigger: str) -> str:
+def build_refresh_report(summary: dict) -> str:
     per_player = summary.get("per_player", [])
     n_players = len(per_player)
     elapsed = format_elapsed(summary.get("elapsed_s", 0.0))
     avg = f"{summary['elapsed_s'] / n_players:.1f}s avg" if n_players else ""
-    label = trigger.title()
 
-    body = f"🔄 {label} refresh complete · {elapsed} · {n_players} players"
+    body = f"🔄 Auto refresh complete · {elapsed} · {n_players} players"
     if avg:
         body += f" · {avg}"
     if summary["errors"]:

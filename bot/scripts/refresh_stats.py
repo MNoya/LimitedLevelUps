@@ -4,8 +4,7 @@
 
 Hits 17lands for every player back to the earliest registered set's start_date.
 Heavy — use only when reconciling (new set added retroactively, formula change,
-suspected drift). The periodic tick and the ``!refresh`` DM both use the
-narrower active-set window via ``refresh_active_players``.
+suspected drift). For the current set only, run ``bot.scripts.refresh_periodic``.
 """
 from __future__ import annotations
 

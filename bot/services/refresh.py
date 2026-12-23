@@ -6,7 +6,7 @@ tables are derived — rebuilt from ``draft_events`` after each ingest.
 
 Entry points:
 
-* ``refresh_active_players`` — periodic + ``!refresh`` DM. Fetch window
+* ``refresh_active_players`` — the periodic tick. Fetch window
   is ``min(today - PERIODIC_WINDOW_DAYS, ACTIVE_SET.start_date)``.
 * ``refresh_active_players_all_sets`` — console-only full-history pull
   via ``bot/scripts/refresh_stats.py``. Used for formula changes, backfills,
@@ -370,7 +370,7 @@ def refresh_active_players(session: Session, client: _DraftClient) -> dict:
 
 
 def refresh_active_players_all_sets(session: Session, client: _DraftClient) -> dict:
-    """Full-history rebuild from the earliest registered set. Expensive — used by ``!refresh`` and the seed
+    """Full-history rebuild from the earliest registered set. Expensive — used by the console
     script when schema or scoring logic changes; not the scheduled tick.
     """
     sets = session.execute(select(MagicSet).order_by(MagicSet.start_date.asc())).scalars().all()

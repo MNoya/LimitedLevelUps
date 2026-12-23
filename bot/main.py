@@ -495,22 +495,11 @@ def build_bot(guild_id: int) -> commands.Bot:
 
         await _reply_quietly(ctx, f"✅ Synced: {len(synced_guild)} guild, {len(synced_global)} global.")
 
-    async def run_refresh(*, trigger: str) -> dict:
-        """Pull 17lands data, recompute scores, repaint live messages, post a report to bot-spam.
-
-        ``trigger`` is "manual" (``!refresh`` DM) or "auto" (periodic tick); both use the
-        same active-set window. Tag is included in the channel post so the source is obvious.
-        """
+    async def run_refresh() -> None:
         def _do_db_work() -> dict:
-            limiter = (
-                MinIntervalLimiter(min_interval_s=AUTO_REFRESH_17L_INTERVAL_S)
-                if trigger == "auto" else None
-            )
-            client = SeventeenLandsClient(limiter=limiter)
-            if trigger == "auto":
-                refresh_live_card_stats_if_configured(client, settings)
+            client = SeventeenLandsClient(limiter=MinIntervalLimiter(min_interval_s=AUTO_REFRESH_17L_INTERVAL_S))
+            refresh_live_card_stats_if_configured(client, settings)
             with SessionLocal() as session:
-                # Full-history rebuilds live in bot/scripts/refresh_stats.py — too slow for a live command
                 return refresh_active_players(session, client)
 
         # 17lands fetches and SQLAlchemy work are blocking; running them inline
@@ -543,25 +532,16 @@ def build_bot(guild_id: int) -> commands.Bot:
                 f"🔑 Token invalidated — **{player.display_name}** ({status}):\n{MSG_TOKEN_INVALIDATED}"
             )
 
-        result = {
-            "summary": summary,
-            "trigger": trigger,
-        }
+        await _post_refresh_report(summary)
 
-        await _post_refresh_report(result)
-
-        return result
-
-    async def _post_refresh_report(result: dict) -> None:
-        summary = result["summary"]
+    async def _post_refresh_report(summary: dict) -> None:
         per_player = summary.get("per_player", [])
         n_players = len(per_player)
         elapsed = format_elapsed(summary.get("elapsed_s", 0.0))
         avg = f"{summary['elapsed_s'] / n_players:.1f}s avg" if n_players else ""
-        trigger = result["trigger"].title()
 
         rows: list[str] = [
-            f"{trigger} Refresh | {elapsed} | {n_players} Players{avg}",
+            f"Auto Refresh | {elapsed} | {n_players} Players{avg}",
             f"Updated {summary['updated']} | Invalidated {summary['invalidated']} | Errors {summary['errors']}",
         ]
         unknown = summary.get("unknown_formats") or {}
@@ -575,20 +555,13 @@ def build_bot(guild_id: int) -> commands.Bot:
         for row in rows:
             log.info(row)
 
-        await bot.bot_log.post_plain(build_refresh_report(summary, result["trigger"]))
-
-    @bot.command(name="refresh")
-    @commands.is_owner()
-    async def refresh_cmd(ctx: commands.Context) -> None:
-        """Owner-only. Refresh the active set for every active player (same window as the periodic tick)."""
-        await _reply_quietly(ctx, "⏳ Refreshing all sets…")
-        await run_refresh(trigger="manual")
+        await bot.bot_log.post_plain(build_refresh_report(summary))
 
     @tasks.loop(time=AUTO_REFRESH_TIMES)
     async def auto_refresh_tick() -> None:
         try:
             log.info("auto-refresh: scheduled tick firing (periodic window)")
-            await run_refresh(trigger="auto")
+            await run_refresh()
         except Exception:
             log.exception("auto-refresh tick failed")
             await _notify_owner(bot, "⚠️ auto-refresh tick crashed:", traceback.format_exc())

@@ -1806,8 +1806,7 @@ async def _replace_tracked_message(
     same (channel, set, filter_type, filter_value).
 
     For each matching prior row:
-      - if the message is pinned, leave the message and keep the tracking row
-        so !refresh continues to edit it in place.
+      - if the message is pinned, leave the message and keep the tracking row.
       - otherwise delete the message and drop the tracking row.
 
     The freshly-posted message gets its own tracking row carrying the filter
@@ -2023,8 +2022,7 @@ class Leaderboard(commands.Cog):
             embed.title = f"{embed.title} {suffix}"
 
         # A specific past set is a post-and-forget snapshot: send it once, no
-        # tracking row (so !refresh skips it) and no cycle button (cycling needs
-        # the tracking row). The board set keeps the tracked, refreshable path.
+        # tracking row and no cycle button (cycling needs the tracking row).
         if board_set is None or magic_set.code != board_set.code:
             await interaction.followup.send(
                 embed=embed,
@@ -2035,8 +2033,7 @@ class Leaderboard(commands.Cog):
             )
             return
 
-        # In a guild channel: track the post (filter-aware) so !refresh keeps it
-        # current. In a DM: single response, fully personalized.
+        # In a guild channel: track the post (filter-aware). In a DM: single response, fully personalized.
         if in_guild:
             await _replace_tracked_message(
                 interaction,
