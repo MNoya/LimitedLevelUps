@@ -2,19 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { SetSummary } from "../types/leaderboard";
-import { PLAYER_SET_TIERS_QUERY } from "./setTiersMeta";
+import { PLAYER_SET_TIERS_QUERY, SET_TIER_RANKING_QUERY } from "./setTiersMeta";
 import {
-  SKIP_TIER,
+  ALL_TIERS,
   TIERS,
   ballotFromRows,
   placeInOrder,
-  tierOfScore,
+  tierOfVote,
   type Ballot,
   type BallotRow,
   type Tier,
 } from "./setPoll";
+import { browserSetTiers } from "./browserSetTiers";
 import { signedInUserId } from "./setPollApi";
 import { supabase } from "./supabase";
+import { TierSaver, pendingSave } from "./tierSaver";
 import { isRealSeasonSet, parseLocalDate } from "./utils";
 
 export interface SetTiers {
@@ -30,31 +32,21 @@ export const rankableSets = (sets: SetSummary[], today: Date = new Date()): SetS
       released.push(set);
     }
   }
-  return released.sort(newestYearThenReleaseOrder);
+  return released;
 };
 
-const newestYearThenReleaseOrder = (a: SetSummary, b: SetSummary): number => {
-  const byYear = b.startDate.slice(0, 4).localeCompare(a.startDate.slice(0, 4));
-  return byYear !== 0 ? byYear : a.startDate.localeCompare(b.startDate);
-};
-
-export const setsInTier = (tiers: SetTiers, tier: Tier): string[] => {
-  if (tier === SKIP_TIER) {
-    return tiers.order.filter((code) => tiers.scores[code] === SKIP_TIER.score);
-  }
-  return tiers.order.filter((code) => tiers.scores[code] && tierOfScore(tiers.scores[code]) === tier);
-};
+export const setsInTier = (tiers: SetTiers, tier: Tier): string[] =>
+  tiers.order.filter((code) => isPlaced(tiers, code) && tierOfVote(tiers.scores[code]) === tier);
 
 export const isPlaced = (tiers: SetTiers, code: string) => code in tiers.scores;
 
 export const tierMembers = (sets: SetSummary[], tiers: SetTiers): Map<Tier, SetSummary[]> => {
   const byCode = new Map(sets.map((set) => [set.code, set]));
-  const members = new Map<Tier, SetSummary[]>([...TIERS, SKIP_TIER].map((tier) => [tier, []]));
+  const members = new Map<Tier, SetSummary[]>(ALL_TIERS.map((tier) => [tier, []]));
   for (const code of tiers.order) {
     const set = byCode.get(code);
     if (set && isPlaced(tiers, code)) {
-      const tier = tiers.scores[code] === SKIP_TIER.score ? SKIP_TIER : tierOfScore(tiers.scores[code]);
-      members.get(tier)!.push(set);
+      members.get(tierOfVote(tiers.scores[code]))!.push(set);
     }
   }
   return members;
@@ -81,15 +73,47 @@ export const usePlayerSetTiers = (slug: string | undefined, enabled = true) =>
     staleTime: 60_000,
   });
 
+export const placeSet = (
+  tiers: SetTiers,
+  code: string,
+  score: number,
+  before: string | null,
+  after: string | null,
+): SetTiers => ({
+  scores: { ...tiers.scores, [code]: score },
+  order: placeInOrder(tiers.order, code, before, after),
+});
+
+export const scoreSet = (tiers: SetTiers, code: string, score: number): SetTiers =>
+  tiers.scores[code] === score ? tiers : placeSet(tiers, code, score, null, null);
+
+export const clearSet = (tiers: SetTiers, code: string): SetTiers => {
+  const scores = { ...tiers.scores };
+  delete scores[code];
+  return { scores, order: tiers.order.filter((other) => other !== code) };
+};
+
+export const withBrowserTiers = (own: SetTiers, browser: SetTiers): SetTiers => {
+  let merged = own;
+  for (const code of browser.order) {
+    if (!isPlaced(own, code)) {
+      merged = placeSet(merged, code, browser.scores[code], null, null);
+    }
+  }
+  return merged;
+};
+
 export interface SetTiersEdit {
   place: (code: string, score: number, before: string | null, after: string | null) => void;
+  score: (code: string, score: number) => void;
   clear: (code: string) => void;
 }
 
-export const useOwnSetTiers = (slug: string | undefined, enabled: boolean) => {
+export const useOwnSetTiers = (enabled: boolean) => {
   const queryClient = useQueryClient();
   const [tiers, setTiers] = useState<SetTiers | null>(null);
   const [error, setError] = useState<Error | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const saver = useRef<TierSaver | null>(null);
 
   useEffect(() => {
@@ -97,22 +121,34 @@ export const useOwnSetTiers = (slug: string | undefined, enabled: boolean) => {
       return;
     }
     let cancelled = false;
-    readTiers(supabase?.from("set_tiers").select(TIER_COLUMNS)).then(
-      (own) => {
-        if (cancelled) {
-          return;
-        }
-        saver.current = new TierSaver(own, setError, () =>
-          queryClient.invalidateQueries({ queryKey: playerTiersKey(slug) }),
-        );
-        setTiers(own);
-      },
-      (failure: Error) => !cancelled && setError(failure),
-    );
+    const readOwn = () => readTiers(supabase?.from("set_tiers").select(TIER_COLUMNS));
+    pendingSave()
+      .then(readOwn)
+      .then(
+        (own) => {
+          if (cancelled) {
+            return;
+          }
+          saver.current = new TierSaver(own, saveSetTiers, (failed) => {
+            setSaveFailed(failed);
+            if (!failed) {
+              browserSetTiers.clear();
+              queryClient.invalidateQueries({ queryKey: [PLAYER_SET_TIERS_QUERY] });
+              queryClient.invalidateQueries({ queryKey: [SET_TIER_RANKING_QUERY], refetchType: "none" });
+            }
+          });
+          const merged = withBrowserTiers(own, browserSetTiers.get());
+          if (merged === own) {
+            browserSetTiers.clear();
+          }
+          setTiers(merged);
+        },
+        (failure: Error) => !cancelled && setError(failure),
+      );
     return () => {
       cancelled = true;
     };
-  }, [enabled, slug, queryClient]);
+  }, [enabled, queryClient]);
 
   useEffect(() => {
     const current = saver.current;
@@ -133,60 +169,16 @@ export const useOwnSetTiers = (slug: string | undefined, enabled: boolean) => {
     };
   }, []);
 
-  const place = (code: string, score: number, before: string | null, after: string | null) =>
-    setTiers((current) =>
-      current
-        ? { scores: { ...current.scores, [code]: score }, order: placeInOrder(current.order, code, before, after) }
-        : current,
-    );
-
-  const clear = (code: string) =>
-    setTiers((current) => {
-      if (!current) {
-        return current;
-      }
-      const scores = { ...current.scores };
-      delete scores[code];
-      return { scores, order: current.order.filter((other) => other !== code) };
-    });
+  const edit: SetTiersEdit = {
+    place: (...placement) => setTiers((current) => current && placeSet(current, ...placement)),
+    score: (code, score) => setTiers((current) => current && scoreSet(current, code, score)),
+    clear: (code) => setTiers((current) => current && clearSet(current, code)),
+  };
 
   const save = () => saver.current?.flush() ?? Promise.resolve();
 
-  return { tiers, error, edit: { place, clear }, save };
+  return { tiers, error, saveFailed, edit, save };
 };
-
-class TierSaver {
-  latest: SetTiers;
-  private sent: SetTiers;
-  private queue: Promise<void> = Promise.resolve();
-
-  constructor(
-    initial: SetTiers,
-    private onError: (error: Error) => void,
-    private onSaved: () => void,
-  ) {
-    this.latest = initial;
-    this.sent = initial;
-  }
-
-  flush(): Promise<void> {
-    const next = this.latest;
-    const previous = this.sent;
-    if (next === previous) {
-      return this.queue;
-    }
-    this.sent = next;
-    this.queue = this.queue
-      .then(() => saveSetTiers(next, previous))
-      .then(this.onSaved, (failure: Error) => {
-        if (this.sent === next) {
-          this.sent = previous;
-        }
-        this.onError(failure);
-      });
-    return this.queue;
-  }
-}
 
 const ARENA_SETS_WITHOUT_BOARD: SetSummary[] = [
   ["XLN", "Ixalan", "2018-01-01"],

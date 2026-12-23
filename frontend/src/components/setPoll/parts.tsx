@@ -1,9 +1,9 @@
 import { useState, type CSSProperties } from "react";
 import { cardArtSources, useCardImageMap, type CardImages } from "../../data/cardImages";
-import { POLL_SETS, scoreColor, type PollSet } from "../../data/setPoll";
-import { setLogoSrc } from "../wrapped/parts";
-import { SetGlyph } from "../Brand";
+import { POLL_SETS, scoreColor, tierColor, type PollSet, type Tier } from "../../data/setPoll";
+import { setBrand, setLogoPath } from "../../data/setBrands";
 import { cn } from "../../lib/utils";
+import { MEDAL_COLOR } from "../p0p1/P0P1BallotScorecard";
 
 export function useSetArt(): CardImages {
   return useCardImageMap(ART_ITEMS);
@@ -14,14 +14,16 @@ export function SetArt({
   images,
   className,
   style,
+  loading,
 }: {
-  set: PollSet;
+  set: Pick<PollSet, "code">;
   images: CardImages;
+  loading?: "lazy";
   className?: string;
   style?: CSSProperties;
 }) {
   const [failed, setFailed] = useState(0);
-  const sources = cardArtSources(set.artCard, set.code, images);
+  const sources = cardArtSources(setBrand(set.code)?.artCard, set.code, images);
   const src = sources[failed];
   return (
     <div className={cn("relative overflow-hidden bg-surface2", className)} style={style}>
@@ -30,6 +32,7 @@ export function SetArt({
         <img
           src={src}
           alt=""
+          loading={loading}
           draggable={false}
           onError={() => setFailed((index) => index + 1)}
           className="absolute inset-0 h-full w-full object-cover animate-fadeIn"
@@ -39,14 +42,49 @@ export function SetArt({
   );
 }
 
-export function SetWordmark({ set, className, style }: { set: PollSet; className?: string; style?: CSSProperties }) {
-  const src = setLogoSrc(set.code);
-  if (!src) {
-    return <SetGlyph code={set.code} size={32} />;
+export const BlurredSetArt = ({
+  set,
+  images,
+  loading,
+}: {
+  set: Pick<PollSet, "code">;
+  images: CardImages;
+  loading?: "lazy";
+}) => (
+  <>
+    <SetArt
+      set={set}
+      images={images}
+      loading={loading}
+      className="absolute -inset-6 scale-110 blur-xl brightness-[0.4] saturate-150"
+    />
+    <span className="absolute inset-0 bg-black/20" />
+  </>
+);
+
+export const TierChip = ({ tier, className }: { tier: Tier; className: string }) => (
+  <span
+    className={cn("flex shrink-0 items-center justify-center font-display leading-none text-bg", className)}
+    style={{ backgroundColor: tierColor(tier) }}
+  >
+    {tier.label}
+  </span>
+);
+
+export const medalStyle = (rank: number): CSSProperties | undefined => {
+  if (rank > 3) {
+    return undefined;
   }
+  const medal = MEDAL_COLOR[rank as 1 | 2 | 3];
+  return { clipPath: MEDAL_SLANT, background: `linear-gradient(115deg, ${medal}, ${medal}ee 50%, ${medal}99)` };
+};
+
+const MEDAL_SLANT = "polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%)";
+
+export function SetWordmark({ set, className, style }: { set: PollSet; className?: string; style?: CSSProperties }) {
   return (
     <img
-      src={src}
+      src={setLogoPath(set.code)}
       alt={set.name}
       draggable={false}
       className={cn("object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]", className)}
@@ -55,12 +93,20 @@ export function SetWordmark({ set, className, style }: { set: PollSet; className
   );
 }
 
-export function ScoreNumber({ score, className }: { score: number; className?: string }) {
+export function ScoreNumber({
+  score,
+  className,
+  keepDecimal = false,
+}: {
+  score: number;
+  className?: string;
+  keepDecimal?: boolean;
+}) {
   return (
     <span className={cn("font-display leading-none tabular-nums", className)} style={{ color: scoreColor(score) }}>
-      {Number.isInteger(score) ? score : score.toFixed(1)}
+      {Number.isInteger(score) && !keepDecimal ? score : score.toFixed(1)}
     </span>
   );
 }
 
-const ART_ITEMS = POLL_SETS.map((set) => ({ name: set.artCard, set: set.code }));
+const ART_ITEMS = POLL_SETS.map((set) => ({ name: setBrand(set.code)!.artCard, set: set.code }));

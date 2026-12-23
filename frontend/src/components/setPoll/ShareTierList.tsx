@@ -3,13 +3,14 @@ import { createPortal } from "react-dom";
 import { Check, Copy, Download, Share2, X } from "lucide-react";
 import { cardArtSources, type CardImages } from "../../data/cardImages";
 import { SKIP_TIER, tierColor, type PollSet, type Tier } from "../../data/setPoll";
+import { setBrand, setLogoPath } from "../../data/setBrands";
 import { SET_POLL_YEAR } from "../../data/setPollMeta";
 import { canCopyImages, renderShareImage } from "../../lib/share-image";
+import { useEscapeKey } from "../../lib/use-escape-key";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../auth/useAuth";
 import type { AuthUser } from "../../auth/AuthContext";
 import { AAvatar, ALogo } from "../Brand";
-import { setLogoSrc } from "../wrapped/parts";
 import { DisplayUrl } from "../wrapped/shareCanvas";
 import { TILE_ASPECT, fitTileHeight } from "./tileFit";
 
@@ -48,17 +49,43 @@ export function useTierListImage<S extends ShareSet>(
   spec: ShareCardSpec<S>,
   enabled: boolean,
 ): TierListImage {
-  const stageRef = useRef<HTMLDivElement>(null);
   const key = JSON.stringify({
     owner: spec.owner,
     file: spec.fileName,
     rows: rows.map((row) => row.sets.map((set) => set.code)),
   });
+  const { width, height } = cardLayout(rows, spec);
+  return useShareImage({
+    key,
+    card: <ShareCard rows={rows} spec={spec} />,
+    fileName: spec.fileName,
+    aspect: width / height,
+    ready: spec.ready,
+    enabled,
+  });
+}
+
+export function useShareImage({
+  key,
+  card,
+  fileName,
+  aspect,
+  ready,
+  enabled,
+}: {
+  key: string;
+  card: ReactNode;
+  fileName: string;
+  aspect: number;
+  ready: boolean;
+  enabled: boolean;
+}): TierListImage {
+  const stageRef = useRef<HTMLDivElement>(null);
   const [built, setBuilt] = useState<{ key: string; blob: Blob | null } | null>(null);
 
   useEffect(() => {
     const node = stageRef.current;
-    if (!enabled || !spec.ready || !node || builtImages.has(key)) {
+    if (!enabled || !ready || !node || builtImages.has(key)) {
       return;
     }
     let cancelled = false;
@@ -77,7 +104,7 @@ export function useTierListImage<S extends ShareSet>(
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [enabled, spec.ready, key]);
+  }, [enabled, ready, key]);
 
   const blob = builtImages.get(key) ?? null;
   const stage = useMemo(
@@ -85,17 +112,14 @@ export function useTierListImage<S extends ShareSet>(
       enabled
         ? createPortal(
             <div aria-hidden className="pointer-events-none fixed left-[-100000px] top-0">
-              <div ref={stageRef}>
-                <ShareCard rows={rows} spec={spec} />
-              </div>
+              <div ref={stageRef}>{card}</div>
             </div>,
             document.body,
           )
         : null,
-    [enabled, key, spec.ready],
+    [enabled, key, ready],
   );
-  const { width, height } = cardLayout(rows, spec);
-  return { stage, blob, failed: !blob && built?.key === key, fileName: spec.fileName, aspect: width / height };
+  return { stage, blob, failed: !blob && built?.key === key, fileName, aspect };
 }
 
 export function usePollShareSpec(images: CardImages): ShareCardSpec<PollSet> {
@@ -137,7 +161,7 @@ export function ShareButton({
   return (
     <button
       type="button"
-      aria-label={iconOnly ? "Share your tier list" : undefined}
+      aria-label={iconOnly ? "Share" : undefined}
       onClick={onClick}
       className={cn(
         "flex items-center justify-center rounded border border-green bg-green font-display text-bg transition-[filter] hover:brightness-110",
@@ -157,10 +181,12 @@ export function ShareTierListModal({
   image,
   onClose,
   options,
+  title = "SHARE YOUR TIER LIST",
 }: {
   image: TierListImage;
   onClose: () => void;
   options?: ReactNode;
+  title?: string;
 }) {
   const { blob, failed, fileName, aspect } = image;
   const [frameAspect] = useState(aspect);
@@ -179,11 +205,7 @@ export function ShareTierListModal({
     setImageUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [blob]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeKey(onClose);
 
   const copy = async () => {
     if (!blob) {
@@ -205,7 +227,7 @@ export function ShareTierListModal({
         onClick={(event) => event.stopPropagation()}
       >
         <div className="relative flex items-center justify-center">
-          <h2 className="font-display text-[15px] tracking-[0.18em] text-text">SHARE YOUR TIER LIST</h2>
+          <h2 className="font-display text-[15px] tracking-[0.18em] text-text">{title}</h2>
           <button
             type="button"
             aria-label="Close"
@@ -220,7 +242,7 @@ export function ShareTierListModal({
           style={{ aspectRatio: aspect, maxWidth: `calc((100dvh - 120px) * ${aspect})` }}
         >
           {imageUrl ? (
-            <img src={imageUrl} alt="Your tier list" className="absolute inset-0 h-full w-full" />
+            <img src={imageUrl} alt="Preview" className="absolute inset-0 h-full w-full" />
           ) : (
             <span className="absolute inset-0 flex items-center justify-center font-display text-[14px] tracking-[0.2em] text-subtle">
               {failed ? "THE IMAGE DID NOT BUILD" : "BUILDING YOUR IMAGE"}
@@ -361,22 +383,17 @@ function cardLayout<S extends ShareSet>(rows: ShareRow<S>[], spec: ShareCardSpec
   const linesPerRow = counts.map(() => 1);
   let tileHeight = lineTileHeight(linesPerRow);
   for (;;) {
-    const longest = longestOneLineRow(counts, linesPerRow);
-    if (longest === null || counts[longest] <= tilesPerLine(tileHeight, spec.tileAspect)) {
+    const fullest = fullestRow(counts, linesPerRow);
+    const fits = tilesOnLine(counts[fullest], linesPerRow[fullest]) <= tilesPerLine(tileHeight, spec.tileAspect);
+    if (fits || linesPerRow[fullest] === MAX_LINES_PER_TIER) {
       break;
     }
-    linesPerRow[longest] = 2;
+    linesPerRow[fullest] += 1;
     tileHeight = lineTileHeight(linesPerRow);
   }
-  const fittingPerLine = tilesPerLine(tileHeight, spec.tileAspect);
-  counts.forEach((count, index) => {
-    if (count <= fittingPerLine) {
-      linesPerRow[index] = 1;
-    }
-  });
   let widest = 0;
   counts.forEach((count, index) => {
-    widest = Math.max(widest, Math.ceil(count / linesPerRow[index]));
+    widest = Math.max(widest, tilesOnLine(count, linesPerRow[index]));
   });
   const tilesWidth = widest * tileHeight * spec.tileAspect + Math.max(0, widest - 1) * CARD.tileGap;
   const width = Math.max(CARD.width, Math.ceil(CARD.width - CARD.boxWidth + tilesWidth) + ROUNDING_SLACK_PX);
@@ -396,14 +413,16 @@ const lineTileHeight = (linesPerRow: number[]) => {
 const tilesPerLine = (tileHeight: number, aspect: number) =>
   Math.floor((CARD.boxWidth + CARD.tileGap) / (tileHeight * aspect + CARD.tileGap));
 
-const longestOneLineRow = (counts: number[], linesPerRow: number[]): number | null => {
-  let longest: number | null = null;
+const tilesOnLine = (count: number, lines: number) => Math.ceil(count / lines);
+
+const fullestRow = (counts: number[], linesPerRow: number[]): number => {
+  let fullest = 0;
   counts.forEach((count, index) => {
-    if (linesPerRow[index] === 1 && (longest === null || count > counts[longest])) {
-      longest = index;
+    if (tilesOnLine(count, linesPerRow[index]) > tilesOnLine(counts[fullest], linesPerRow[fullest])) {
+      fullest = index;
     }
   });
-  return longest;
+  return fullest;
 };
 
 const splitIntoLines = <S,>(sets: S[], lines: number): S[][] => {
@@ -415,7 +434,7 @@ const splitIntoLines = <S,>(sets: S[], lines: number): S[][] => {
   return split;
 };
 
-function ShareUrl({ text, className }: { text: string; className: string }) {
+export function ShareUrl({ text, className }: { text: string; className: string }) {
   return (
     <span className={cn("absolute flex items-center gap-1.5 opacity-80", className)}>
       <ALogo size={16} />
@@ -433,6 +452,7 @@ function skippedCount<S extends ShareSet>(rows: ShareRow<S>[]): number {
   return 0;
 }
 
+const MAX_LINES_PER_TIER = 4;
 const MODAL_PREVIEW_HEIGHT = 560;
 const ROUNDING_SLACK_PX = 2;
 const MODAL_CHROME_X = 24;
@@ -489,8 +509,7 @@ const voterNameSize = (name: string) => {
 };
 
 function PollShareTile({ set, images, height }: { set: PollSet; images: CardImages; height: number }) {
-  const art = cardArtSources(set.artCard, set.code, images)[0];
-  const logo = setLogoSrc(set.code);
+  const art = cardArtSources(setBrand(set.code)?.artCard, set.code, images)[0];
   return (
     <span
       className="relative shrink-0 overflow-hidden border border-black/40 bg-surface2"
@@ -498,13 +517,11 @@ function PollShareTile({ set, images, height }: { set: PollSet; images: CardImag
     >
       {art ? <img src={art} alt="" className="absolute inset-0 h-full w-full object-cover" /> : null}
       <span className="absolute inset-0 bg-black/30" />
-      {logo ? (
-        <img
-          src={logo}
-          alt={set.name}
-          className="absolute inset-[6%] h-[88%] w-[88%] object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
-        />
-      ) : null}
+      <img
+        src={setLogoPath(set.code)}
+        alt={set.name}
+        className="absolute inset-[6%] h-[88%] w-[88%] object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+      />
     </span>
   );
 }

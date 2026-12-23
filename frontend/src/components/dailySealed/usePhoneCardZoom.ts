@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 import { useIsLandscapePhone } from "../../lib/use-is-mobile";
-import { usePreference } from "./usePreference";
+import { usePreference } from "../../lib/use-preference";
 
 const PHONE_ZOOM_KEY = "daily-sealed:phone-zoom";
 const PHONE_ZOOM_LEVELS = [

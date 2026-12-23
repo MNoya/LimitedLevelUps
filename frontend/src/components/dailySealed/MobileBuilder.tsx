@@ -36,7 +36,8 @@ import {
   TodayPoolLink,
   VoteLink,
 } from "./shared";
-import { DECK_LAYOUT_KEY, usePreference, type DeckLayout } from "./usePreference";
+import { usePreference } from "../../lib/use-preference";
+import { DECK_LAYOUT_KEY, type DeckLayout } from "./deckLayout";
 import { usePhoneCardZoom } from "./usePhoneCardZoom";
 import { VoteScreen } from "./vote/VoteScreen";
 import { VOTE_TAB_ANCHOR, voteAnchored } from "./vote/voteAnchor";

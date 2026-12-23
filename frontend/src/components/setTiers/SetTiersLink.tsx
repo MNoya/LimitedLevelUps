@@ -1,10 +1,13 @@
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { useOwnPlayerSlug } from "../../auth/useOwnPlayerSlug";
+import { nonArenaSet } from "../../data/setHistory";
 import { topSets, usePlayerSetTiers } from "../../data/setTiers";
 import { setTiersPath } from "../../data/setTiersMeta";
 import { cn } from "../../lib/utils";
+import type { SetSummary } from "../../types/leaderboard";
 import { SetGlyph } from "../Brand";
+import { hasSetSymbol } from "./parts";
 
 export function SetTiersLink({ slug, className }: { slug: string; className?: string }) {
   const own = useOwnPlayerSlug().slug === slug;
@@ -29,11 +32,14 @@ export function SetTiersLink({ slug, className }: { slug: string; className?: st
     >
       {top.length === 0 ? "RANK YOUR SETS" : "SET TIER LIST"}
       {top.map((code) => (
-        <SetGlyph key={code} code={code} size={18} />
+        <SetMark key={code} set={nonArenaSet(code)} />
       ))}
       <ChevronRight size={16} />
     </Link>
   );
 }
+
+const SetMark = ({ set }: { set: SetSummary }) =>
+  hasSetSymbol(set) ? <SetGlyph code={set.code} size={18} /> : <span>{set.code}</span>;
 
 const TOP_COUNT = 3;

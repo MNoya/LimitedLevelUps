@@ -26,4 +26,3 @@ export function resultsVisible(phase: SetPollPhase, complete: boolean): boolean 
 }
 
 export const LOCKED_PREVIEW = { voters: 6, unlockAt: 10 };
-

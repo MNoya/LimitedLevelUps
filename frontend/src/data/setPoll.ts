@@ -1,12 +1,10 @@
 import { useSyncExternalStore } from "react";
+import { readJson } from "../lib/stored-json";
 import { SET_POLL_YEAR } from "./setPollMeta";
 
 export interface PollSet {
   code: string;
   name: string;
-  artCard: string;
-  logoAspect: number;
-  logoLift?: number;
   phoneLogoScale?: number;
 }
 
@@ -14,46 +12,30 @@ export const POLL_SETS: PollSet[] = [
   {
     code: "ECL",
     name: "Lorwyn Eclipsed",
-    artCard: "Gloom Ripper",
-    logoAspect: 2.04,
   },
   {
     code: "TMT",
     name: "Teenage Mutant Ninja Turtles",
-    artCard: "Armaggon, Future Shark",
-    logoAspect: 3.53,
-    logoLift: -0.06,
   },
   {
     code: "SOS",
     name: "Secrets of Strixhaven",
-    artCard: "Together as One",
-    logoAspect: 2.92,
   },
   {
     code: "MSH",
     name: "Marvel Super Heroes",
-    artCard: "Doctor Doom",
-    logoAspect: 3.26,
-    logoLift: 0.12,
   },
   {
     code: "HOB",
     name: "The Hobbit",
-    artCard: "Smaug the Magnificent",
-    logoAspect: 3.31,
   },
   {
     code: "FRA",
     name: "Reality Fracture",
-    artCard: "The Theorist, Jace Beleren",
-    logoAspect: 3.03,
   },
   {
     code: "TRK",
     name: "Star Trek",
-    artCard: "U.S.S. Enterprise-A, Free Spirit",
-    logoAspect: 1.36,
     phoneLogoScale: 1.2,
   },
 ];
@@ -78,6 +60,7 @@ export const TIERS: Tier[] = [
 ];
 
 export const SKIP_TIER: Tier = { label: "SKIP", score: 0 };
+export const ALL_TIERS: Tier[] = [...TIERS, SKIP_TIER];
 
 export const tierColor = (tier: Tier, alpha = 1) =>
   tier === SKIP_TIER ? `hsl(220 8% 46% / ${alpha})` : scoreColor(tier.score, alpha);
@@ -91,6 +74,22 @@ export function tierOfScore(score: number): Tier {
   }
   return nearest;
 }
+
+export const tierOfAverage = (average: number): Tier => {
+  const shown = Math.round(average * 10) / 10;
+  for (const [index, needed] of TIER_AVERAGES.entries()) {
+    if (shown >= needed) {
+      return TIERS[index];
+    }
+  }
+  return TIERS[TIERS.length - 1];
+};
+
+const TIER_AVERAGES = [8, 6.5, 5, 3.5, 2];
+
+export const tierOfVote = (score: number): Tier => (score === SKIP_TIER.score ? SKIP_TIER : tierOfScore(score));
+
+export const votesLabel = (votes: number) => (votes === 1 ? "1 vote" : `${votes} votes`);
 
 export type Ballot = Record<string, number>;
 
@@ -307,14 +306,6 @@ class BallotStore {
       order: readJson(this.orderKey, []),
       skipped: readJson(this.skippedKey, []),
     };
-  }
-}
-
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    return (JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null) ?? fallback;
-  } catch {
-    return fallback;
   }
 }
 

@@ -12,7 +12,7 @@ import { AutoLandsToggle, BasicsGrid, DeckCountLabel, DeckStats, PoolFilterBar }
 import { HiddenToggle, ListPanel, PileBoard } from "./piles";
 import { PileDragGhost, usePileDrag } from "./pileDrag";
 import { DeckPanel, Pane, Panel, SIDEBAR_WIDTH_CLASS, SortControls } from "./panels";
-import { usePreference } from "./usePreference";
+import { usePreference } from "../../lib/use-preference";
 import { fittedCardWidth } from "./cardWidth";
 import { useWidth } from "./elementSize";
 import { DesktopBreakdown, setAnchor } from "./Breakdown";

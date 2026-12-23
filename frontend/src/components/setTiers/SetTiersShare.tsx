@@ -1,16 +1,17 @@
 import { useState } from "react";
-import { SKIP_TIER, TIERS } from "../../data/setPoll";
+import { ALL_TIERS, SKIP_TIER } from "../../data/setPoll";
 import { isPlaced, tierMembers, type SetTiers } from "../../data/setTiers";
 import type { PlayerIdentity, SetSummary } from "../../types/leaderboard";
 import { ShareButton, ShareTierListModal, useTierListImage, type ShareCardSpec } from "../setPoll/ShareTierList";
-import { DIDNT_PLAY_CAPTION, GlyphFace } from "./parts";
+import { DIDNT_PLAY_CAPTION } from "./parts";
+import { renderSetShareTile } from "./shareTile";
 
 export function SetTiersShare({
   identity,
   sets,
   tiers,
 }: {
-  identity: PlayerIdentity;
+  identity: PlayerIdentity | null;
   sets: SetSummary[];
   tiers: SetTiers;
 }) {
@@ -18,28 +19,24 @@ export function SetTiersShare({
   const [includeDidntPlay, setIncludeDidntPlay] = useState(true);
   const members = tierMembers(sets, tiers);
   const hasDidntPlay = members.get(SKIP_TIER)!.length > 0;
-  const rows = [...TIERS, SKIP_TIER]
-    .map((tier) => ({ tier, sets: members.get(tier)! }))
-    .filter((row) => row.tier !== SKIP_TIER || (hasDidntPlay && includeDidntPlay));
+  const rows = ALL_TIERS.map((tier) => ({ tier, sets: members.get(tier)! })).filter(
+    (row) => row.tier !== SKIP_TIER || (hasDidntPlay && includeDidntPlay),
+  );
   const spec: ShareCardSpec<SetSummary> = {
-    owner: { username: identity.displayName, avatarUrl: identity.avatarUrl },
+    owner: identity ? { username: identity.displayName, avatarUrl: identity.avatarUrl } : null,
     title: <span className="text-green">SET TIER LIST</span>,
+    anonymousTitle: (
+      <>
+        MY <span className="text-green">SET TIER LIST</span>
+      </>
+    ),
     url: "LimitedLevelUps.com",
-    fileName: `${identity.slug}-set-tier-list.png`,
+    fileName: `${identity?.slug ?? "my"}-set-tier-list.png`,
     tileAspect: 1,
     skipCaption: DIDNT_PLAY_CAPTION,
     oneLinePerTier: true,
     ready: true,
-    renderTile: (set, height) => (
-      <span key={set.code} className="relative shrink-0 border border-black/40" style={{ height, width: height }}>
-        <GlyphFace
-          set={set}
-          glyphSize={Math.round(height * 0.46)}
-          codeStyle={{ fontSize: Math.max(10, Math.round(height * 0.22)) }}
-          className="absolute inset-0"
-        />
-      </span>
-    ),
+    renderTile: renderSetShareTile,
   };
   const image = useTierListImage(rows, spec, sharing);
 
@@ -48,7 +45,7 @@ export function SetTiersShare({
   }
   return (
     <>
-      <ShareButton iconOnly onClick={() => setSharing(true)} className="lg:hidden" />
+      <ShareButton iconOnly onClick={() => setSharing(true)} className="ml-auto shrink-0 lg:hidden" />
       <ShareButton onClick={() => setSharing(true)} className="max-lg:hidden" />
       {image.stage}
       {sharing ? (

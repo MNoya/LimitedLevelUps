@@ -15,6 +15,7 @@ import {
 } from "./Icons";
 import { DiscordIcon } from "./BrandIcons";
 import { ALogo, AWordmark, SetGlyph } from "./Brand";
+import { SET_TIERS_SEGMENT } from "../data/setTiersMeta";
 import { cn } from "../lib/utils";
 import { useBodyScrollLock } from "../lib/use-body-scroll-lock";
 import { useIsMobile } from "../lib/use-is-mobile";
@@ -87,7 +88,7 @@ const NAV: NavItem[] = [
     label: "LEADERBOARD",
     icon: Trophy,
     to: "/leaderboard",
-    match: (p) => p === "/leaderboard" || p.startsWith("/leaderboard/") || p.startsWith("/player/"),
+    match: (p) => p === "/leaderboard" || p.startsWith("/leaderboard/") || isPlayerProfile(p),
   },
   { label: "POD DRAFTS", icon: GiRoundTable, iconSize: 23, to: "/pods", match: (p) => p.startsWith("/pods") },
   { label: "COMMUNITY", icon: Rocket, to: "/community", match: (p) => p.startsWith("/community") },
@@ -98,6 +99,9 @@ const NAV: NavItem[] = [
     match: (p) => p.startsWith("/tools") || p.startsWith("/wheel-of-fortune") || p.startsWith("/trophy-mage"),
   },
 ];
+
+const isPlayerProfile = (pathname: string) =>
+  pathname.startsWith("/player/") && !pathname.endsWith(`/${SET_TIERS_SEGMENT}`);
 
 const HOME_ITEM: NavItem = { label: "HOME", icon: House, to: "/", match: (p) => p === "/" };
 

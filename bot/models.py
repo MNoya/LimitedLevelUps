@@ -346,6 +346,7 @@ class SetTier(Base):
     __table_args__ = (
         PrimaryKeyConstraint("user_id", "set_code"),
         CheckConstraint("score IN (10, 8, 6, 4, 2, 1, 0)", name="set_tiers_score"),
+        CheckConstraint("set_code ~ '^[A-Z0-9]{3,5}$'", name="set_tiers_code"),
     )
 
 

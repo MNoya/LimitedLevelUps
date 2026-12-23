@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -20,31 +21,39 @@ export function TierRow({
   tier,
   caption = tier.label,
   targeted,
-  choosing,
+  choosing: boardChoosing,
+  droppable = true,
   onClick,
   corner,
+  evenGaps = false,
   children,
 }: {
   tier: Tier;
   caption?: ReactNode;
   targeted: boolean;
   choosing: boolean;
+  droppable?: boolean;
   onClick: () => void;
   corner?: ReactNode;
+  evenGaps?: boolean;
   children: ReactNode;
 }) {
+  const choosing = boardChoosing && droppable;
+  const Label = choosing ? "button" : "span";
   return (
     <div
-      data-drop={tier.label}
+      data-drop={droppable ? tier.label : undefined}
       onClick={onClick}
       className={cn(
-        "relative flex min-h-0 flex-[1_1_auto] select-none bg-surface transition-colors",
+        "relative flex select-none bg-surface transition-colors",
+        evenGaps ? "flex-none" : "min-h-0 flex-[1_1_auto]",
         choosing && "cursor-pointer",
         targeted && "bg-surface2",
       )}
       style={targeted ? { boxShadow: `inset 0 0 0 2px ${tierColor(tier)}` } : undefined}
     >
-      <span
+      <Label
+        {...(choosing ? { type: "button", "aria-label": `Place in ${tier.label}` } : {})}
         className={cn(
           "flex w-11 shrink-0 items-center justify-center font-display lg:w-24",
           tier === SKIP_TIER
@@ -54,9 +63,12 @@ export function TierRow({
         style={tier === SKIP_TIER ? undefined : { backgroundColor: tierColor(tier) }}
       >
         {caption}
-      </span>
+      </Label>
       <GlideBox
-        className="m-1 flex min-h-[calc(var(--tile-h)+4px)] flex-1 flex-wrap content-center gap-1 rounded-[2px] border border-dashed p-px transition-colors lg:m-1.5 lg:gap-1.5"
+        className={cn(
+          "flex min-h-[calc(var(--tile-h)+4px)] flex-1 flex-wrap content-center gap-1 rounded-[2px] border border-dashed p-px transition-colors lg:gap-1.5",
+          evenGaps ? "m-0.5 lg:m-1" : "m-1 lg:m-1.5",
+        )}
         style={{ borderColor: choosing && !targeted ? tierColor(tier, 0.9) : "transparent" }}
       >
         {children}
@@ -134,18 +146,21 @@ export function GlideBox({
     }
     const still = prefersReducedMotion();
     const next = new Map<string, { x: number; y: number }>();
+    const moves: { tile: HTMLElement; dx: number; dy: number }[] = [];
     for (const tile of box.querySelectorAll<HTMLElement>(`[${TILE_ATTR}]:not([${LIFTED_ATTR}])`)) {
       const key = tile.getAttribute(TILE_ATTR)!;
       const now = { x: tile.offsetLeft, y: tile.offsetTop };
       const before = positions.current.get(key);
       next.set(key, now);
-      if (still || !before || (before.x === now.x && before.y === now.y)) {
-        continue;
+      if (!still && before && (before.x !== now.x || before.y !== now.y)) {
+        moves.push({ tile, dx: before.x - now.x, dy: before.y - now.y });
       }
-      tile.animate(
-        [{ transform: `translate(${before.x - now.x}px, ${before.y - now.y}px)` }, { transform: "translate(0, 0)" }],
-        { duration: GLIDE_MS, easing: "ease-out" },
-      );
+    }
+    for (const { tile, dx, dy } of moves) {
+      tile.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
+        duration: GLIDE_MS,
+        easing: "ease-out",
+      });
     }
     positions.current = next;
   });
@@ -170,6 +185,7 @@ export function SetTile({
   sizeClass,
   held,
   lifted,
+  swipe,
   onPointerDown,
   onKeyPick,
   children,
@@ -178,6 +194,7 @@ export function SetTile({
   sizeClass: string;
   held: boolean;
   lifted: boolean;
+  swipe?: Swipe;
   onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   onKeyPick: () => void;
   children: ReactNode;
@@ -185,6 +202,7 @@ export function SetTile({
   return (
     <button
       type="button"
+      aria-pressed={held}
       {...{ [TILE_ATTR]: code }}
       {...(lifted ? { [LIFTED_ATTR]: "" } : {})}
       onPointerDown={onPointerDown}
@@ -196,7 +214,8 @@ export function SetTile({
       }}
       className={cn(
         sizeClass,
-        "relative shrink-0 cursor-grab touch-none select-none overflow-hidden border transition-[transform,box-shadow,filter,border-color] duration-150 ease-out lg:hover:z-10 lg:hover:scale-[1.04] lg:hover:border-white/60 lg:hover:shadow-[0_6px_18px_rgba(0,0,0,0.55)] lg:hover:brightness-110",
+        "relative shrink-0 cursor-grab select-none overflow-hidden border transition-[transform,box-shadow,filter,border-color] duration-150 ease-out lg:hover:z-10 lg:hover:scale-[1.04] lg:hover:border-white/60 lg:hover:shadow-[0_6px_18px_rgba(0,0,0,0.55)] lg:hover:brightness-110",
+        swipe ? SWIPE_CLASS[swipe] : "touch-none",
         held ? "border-gold ring-2 ring-gold" : "border-black/40",
         lifted && "pointer-events-none absolute left-0 top-0 opacity-0",
       )}
@@ -243,7 +262,18 @@ interface DragState {
   height: number;
   active: boolean;
   target: DropTarget | null;
+  scrollAxis: Swipe | null;
+  onTap?: () => void;
 }
+
+export type Swipe = "x" | "y";
+
+interface DragSource {
+  swipe?: Swipe;
+  onTap?: () => void;
+}
+
+export type StartDrag = (code: string, event: ReactPointerEvent<HTMLElement>, source?: DragSource) => void;
 
 export function usePointerDrag({
   onDrop,
@@ -259,10 +289,10 @@ export function usePointerDrag({
   handlers.current = { onDrop, onTap };
   const dragging = drag !== null;
 
-  const update = (next: DragState | null) => {
+  const update = useCallback((next: DragState | null) => {
     dragRef.current = next;
     setDrag(next);
-  };
+  }, []);
 
   useEffect(() => {
     if (!dragging) {
@@ -275,12 +305,16 @@ export function usePointerDrag({
       if (!current) {
         return;
       }
+      const active =
+        current.active || (current.scrollAxis ? movedAcross(current, current.scrollAxis) : hasMoved(current));
+      const under = active ? document.elementFromPoint(current.x, current.y) : null;
+      const target = dropTargetAt(under, current.x, current.y);
       if (ghostRef.current) {
         ghostRef.current.style.transform = ghostTransform(current);
       }
-      const moved = Math.hypot(current.x - current.startX, current.y - current.startY);
-      const active = current.active || moved > DRAG_THRESHOLD_PX;
-      const target = active ? dropTargetAt(current.x, current.y) : null;
+      if (scrollNearEdge(under, current.y)) {
+        frame = requestAnimationFrame(settle);
+      }
       if (active !== current.active || !sameTarget(target, current.target)) {
         update({ ...current, active, target });
       }
@@ -290,58 +324,93 @@ export function usePointerDrag({
       dragRef.current = { ...current, x: event.clientX, y: event.clientY };
       frame ||= requestAnimationFrame(settle);
     };
+    const onHold = () => {
+      const current = dragRef.current;
+      if (current?.scrollAxis && !hasMoved(current)) {
+        update({ ...current, active: true });
+      }
+    };
     const onUp = (event: PointerEvent) => {
-      const current = dragRef.current!;
+      const current = { ...dragRef.current!, x: event.clientX, y: event.clientY };
       update(null);
-      if (current.active) {
-        handlers.current.onDrop(current.code, dropTargetAt(event.clientX, event.clientY));
+      if (current.active && !(current.scrollAxis && !hasMoved(current))) {
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        handlers.current.onDrop(current.code, dropTargetAt(under, event.clientX, event.clientY));
+      } else if (current.onTap) {
+        current.onTap();
       } else {
         handlers.current.onTap(current.code);
       }
     };
     const onCancel = () => update(null);
+    const holdTimer = window.setTimeout(onHold, HOLD_MS);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(holdTimer);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
     };
-  }, [dragging]);
+  }, [dragging, update]);
 
-  const startDrag = (code: string, event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) {
-      return;
-    }
-    event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    update({
-      code,
-      startX: event.clientX,
-      startY: event.clientY,
-      x: event.clientX,
-      y: event.clientY,
-      offsetX: event.clientX - rect.left,
-      offsetY: event.clientY - rect.top,
-      width: rect.width,
-      height: rect.height,
-      active: false,
-      target: null,
-    });
-  };
+  useEffect(() => {
+    const keepDragging = (event: TouchEvent) => {
+      if (dragRef.current?.active && event.cancelable) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("touchmove", keepDragging, { passive: false });
+    return () => window.removeEventListener("touchmove", keepDragging);
+  }, []);
+
+  const startDrag: StartDrag = useCallback(
+    (code, event, source = {}) => {
+      if (event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      update({
+        code,
+        startX: event.clientX,
+        startY: event.clientY,
+        x: event.clientX,
+        y: event.clientY,
+        offsetX: event.clientX - rect.left,
+        offsetY: event.clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
+        active: false,
+        target: null,
+        scrollAxis: event.pointerType === "touch" ? (source.swipe ?? null) : null,
+        onTap: source.onTap,
+      });
+    },
+    [update],
+  );
 
   return { drag, dragRef, ghostRef, startDrag };
 }
+
+const hasMoved = (drag: DragState) => Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > DRAG_THRESHOLD_PX;
+
+const movedAcross = (drag: DragState, scrollAxis: Swipe) => {
+  const sideways = Math.abs(drag.x - drag.startX);
+  const upright = Math.abs(drag.y - drag.startY);
+  const [across, along] = scrollAxis === "y" ? [sideways, upright] : [upright, sideways];
+  return across > DRAG_THRESHOLD_PX && across > along;
+};
 
 const sameTarget = (a: DropTarget | null, b: DropTarget | null) => a?.zone === b?.zone && a?.index === b?.index;
 
 const ghostTransform = (drag: DragState) =>
   `translate(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px) scale(1.08) rotate(-2deg)`;
 
-function dropTargetAt(x: number, y: number): DropTarget | null {
-  const zone = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]");
+function dropTargetAt(under: Element | null, x: number, y: number): DropTarget | null {
+  const zone = under?.closest<HTMLElement>("[data-drop]");
   if (!zone) {
     return null;
   }
@@ -365,8 +434,27 @@ function dropTargetAt(x: number, y: number): DropTarget | null {
   return { zone: zone.dataset.drop!, index };
 }
 
+const scrollNearEdge = (under: Element | null, y: number): boolean => {
+  const box = under?.closest<HTMLElement>("[data-drag-scroll]");
+  if (!box) {
+    return false;
+  }
+  const edge = 36;
+  const speed = 6;
+  const { top, bottom } = box.getBoundingClientRect();
+  const before = box.scrollTop;
+  if (y < top + edge) {
+    box.scrollTop -= speed;
+  } else if (y > bottom - edge) {
+    box.scrollTop += speed;
+  }
+  return box.scrollTop !== before;
+};
+
+const SWIPE_CLASS = { x: "touch-pan-x", y: "touch-pan-y" };
 const PLACEHOLDER = "placeholder";
 const TILE_ATTR = "data-tile";
 const LIFTED_ATTR = "data-lifted";
 const GLIDE_MS = 150;
 const DRAG_THRESHOLD_PX = 6;
+const HOLD_MS = 300;

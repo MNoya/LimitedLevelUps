@@ -3,6 +3,7 @@ import type { CardImages } from "../../data/cardImages";
 import { SET_POLL_YEAR } from "../../data/setPollMeta";
 import {
   POLL_SETS,
+  ALL_TIERS,
   SKIP_TIER,
   TIERS,
   ballotComplete,
@@ -78,7 +79,7 @@ export function TierBoard({
     setPhoneView(complete ? "community" : "mine");
   }, [complete]);
 
-  const boardRows = skippedSets.length > 0 ? [...TIERS, SKIP_TIER] : TIERS;
+  const boardRows = skippedSets.length > 0 ? ALL_TIERS : TIERS;
   const trayShown = !complete || !results;
   const skipCornerShown = !trayShown && skippedSets.length === 0;
   const membersOf = (tier: Tier) => {

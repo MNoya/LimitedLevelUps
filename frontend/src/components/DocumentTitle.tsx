@@ -212,7 +212,7 @@ export const resolvePageTitle = (
     return rest[0] ? `${rest[0].toUpperCase()} Set Championship` : "Set Champions";
   }
   if (`/${section}` === SET_TIERS_ENTRY_PATH) {
-    return "Set Tier List";
+    return rest[0] === "community" ? "Community Set Ranking" : "Set Tier List";
   }
   if (`/${section}` === SET_POLL_PATH) {
     return SET_POLL_PAGE_TITLE;

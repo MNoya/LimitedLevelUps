@@ -30,7 +30,7 @@ import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsCompact, useIsMobile } from "./lib/
 import { SetTiersPhoneHeader } from "./components/setTiers/SetTiersPhoneHeader";
 import { POD_HEAD_TO_HEAD_PATH } from "./data/podPageMeta";
 import { SET_POLL_PATH } from "./data/setPollMeta";
-import { SET_TIERS_ENTRY_PATH, SET_TIERS_SEGMENT } from "./data/setTiersMeta";
+import { SET_RANKING_PATH, SET_TIERS_ENTRY_PATH, SET_TIERS_SEGMENT } from "./data/setTiersMeta";
 import {
   ABOUT_TITLE,
   COLLECTION_TITLE,
@@ -64,19 +64,12 @@ import {
 
 const EpisodesPage = lazyPage(() => import("./pages/EpisodesPage"), "EpisodesPage", /^\/episodes(\/|$)/);
 const CommunityPage = lazyPage(() => import("./pages/CommunityPage"), "CommunityPage", /^\/community$/);
-const SetTierListEntryPage = lazyPage(
-  () => import("./pages/SetTierListEntryPage"),
-  "SetTierListEntryPage",
-  new RegExp(`^${SET_TIERS_ENTRY_PATH}$`),
+const SetTiersSection = lazyPage(
+  () => import("./pages/SetTiersSection"),
+  "SetTiersSection",
+  new RegExp(`^(${SET_TIERS_ENTRY_PATH}|${SET_RANKING_PATH}|/player/[^/]+/${SET_TIERS_SEGMENT})$`),
   SET_TIERS_TITLE,
-  { phoneHeader: () => <SetTiersPhoneHeader backTo="/" /> },
-);
-const SetTiersPage = lazyPage(
-  () => import("./pages/SetTiersPage"),
-  "SetTiersPage",
-  new RegExp(`^/player/[^/]+/${SET_TIERS_SEGMENT}$`),
-  SET_TIERS_TITLE,
-  { phoneHeader: (pathname) => <SetTiersPhoneHeader backTo={lifetimePlayerPath(pathname.split("/")[2])} /> },
+  { phoneHeader: (pathname) => <SetTiersPhoneHeader backTo={setTiersBackPath(pathname)} /> },
 );
 const CollectionPage = lazyPage(
   () => import("./pages/CollectionPage"),
@@ -205,10 +198,13 @@ export const appRoutes = () => (
     <Route path="/leaderboard/scoring-lab" element={<ScoringLabPage />} />
     <Route path="/leaderboard/:setCode" element={<LeaderboardPage />} />
 
-    <Route path={SET_TIERS_ENTRY_PATH} element={<SetTierListEntryPage />} />
+    <Route element={<SetTiersSection />}>
+      <Route path={SET_TIERS_ENTRY_PATH} />
+      <Route path={SET_RANKING_PATH} />
+      <Route path={`/player/:slug/${SET_TIERS_SEGMENT}`} />
+    </Route>
     <Route path="/player/profile" element={<MyProfilePage />} />
     <Route path="/player/:slug" element={<PlayerPage />} />
-    <Route path={`/player/:slug/${SET_TIERS_SEGMENT}`} element={<SetTiersPage />} />
     <Route path="/player/:slug/collection" element={<CollectionPage />} />
     <Route path="/player/:slug/collection/:setCode" element={<CollectionPage />} />
     <Route path="/player/:slug/:setCode" element={<PlayerPage />} />
@@ -285,6 +281,9 @@ function lazyPage<Module, Name extends keyof Module>(
   registerPage({ path, load, title, ...chrome });
   return lazy(() => load().then((module) => ({ default: module[name] as ComponentType<any> })));
 }
+
+const setTiersBackPath = (pathname: string) =>
+  pathname.startsWith("/player/") ? lifetimePlayerPath(pathname.split("/")[2]) : "/";
 
 const RouteFallback = () => {
   const { pathname } = useLocation();

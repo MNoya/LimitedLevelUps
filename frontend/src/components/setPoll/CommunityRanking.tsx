@@ -4,16 +4,19 @@ import type { CardImages } from "../../data/cardImages";
 import {
   TIERS,
   scoreColor,
+  tierOfAverage,
   tierOfScore,
+  votesLabel,
   type CommunityResult,
   type Tier,
 } from "../../data/setPoll";
+import { logoBalance, logoCentering, setBrand } from "../../data/setBrands";
 import { cn } from "../../lib/utils";
 import { MEDAL_COLOR } from "../p0p1/P0P1BallotScorecard";
 import { Tooltip } from "../Tooltip";
 import { SetGlyph } from "../Brand";
 import { DiscordSignInButton } from "../DiscordSignInButton";
-import { ScoreNumber, SetArt, SetWordmark } from "./parts";
+import { BlurredSetArt, ScoreNumber, SetWordmark, TierChip, medalStyle } from "./parts";
 
 export const COMMUNITY_WIDTH = "lg:w-[54%] xl:w-[680px]";
 
@@ -151,7 +154,7 @@ function CompactRow({
   rank: number;
   images: CardImages;
 }) {
-  const tier = tierOfScore(result.average);
+  const tier = tierOfAverage(result.average);
   const ownTier = result.ownScore ? tierOfScore(result.ownScore) : null;
   const champion = rank === 1;
   return (
@@ -163,7 +166,7 @@ function CompactRow({
       )}
       style={{ animationDelay: `${rank * 60}ms`, boxShadow: champion ? CHAMPION_GLOW : undefined }}
     >
-      <BlurredArt set={result.set} images={images} />
+      <BlurredSetArt set={result.set} images={images} />
       <span className="relative flex min-w-0 items-stretch">
         <RankBlock rank={rank} />
         <span
@@ -190,15 +193,12 @@ function CompactRow({
 const CHAMPION_GLOW = `0 0 28px ${MEDAL_COLOR[1]}33`;
 
 function RankBlock({ rank }: { rank: number }) {
-  const medal = rank <= 3 ? MEDAL_COLOR[rank as 1 | 2 | 3] : null;
+  const medal = medalStyle(rank);
   const step = PODIUM_STEPS[Math.min(rank, PODIUM_STEPS.length) - 1];
   return (
     <span
       className={cn("relative flex shrink-0 flex-col items-center justify-center", step.width)}
-      style={{
-        clipPath: medal ? PODIUM_SLANT : undefined,
-        background: medal ? `linear-gradient(115deg, ${medal}, ${medal}ee 50%, ${medal}99)` : "#1d2330",
-      }}
+      style={medal ?? { background: "#1d2330" }}
     >
       <span className={cn("font-display leading-none", medal && "pr-1.5", step.size, medal ? "text-bg" : "text-subtle")}>
         <span className="relative">
@@ -216,8 +216,6 @@ function RankBlock({ rank }: { rank: number }) {
   );
 }
 
-const PODIUM_SLANT = "polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%)";
-
 const PODIUM_STEPS = [
   { width: "w-[40px] sm:w-[60px] lg:w-[76px]", size: "text-[30px] sm:text-[40px] lg:text-[48px]" },
   { width: "w-[36px] sm:w-[54px] lg:w-[68px]", size: "text-[26px] sm:text-[34px] lg:text-[40px]" },
@@ -225,17 +223,9 @@ const PODIUM_STEPS = [
   { width: "w-[28px] sm:w-[40px] lg:w-[48px]", size: "text-[20px] sm:text-[24px] lg:text-[28px]" },
 ];
 
-function BlurredArt({ set, images }: { set: CommunityResult["set"]; images: CardImages }) {
-  return (
-    <>
-      <SetArt set={set} images={images} className="absolute -inset-6 scale-110 blur-xl brightness-[0.4] saturate-150" />
-      <span className="absolute inset-0 bg-black/20" />
-    </>
-  );
-}
-
 function BalancedWordmark({ set, champion }: { set: CommunityResult["set"]; champion: boolean }) {
-  const balance = Math.min(Math.sqrt(TYPICAL_LOGO_ASPECT / set.logoAspect), MAX_LOGO_GROWTH);
+  const logo = setBrand(set.code)!.logo!;
+  const balance = logoBalance(logo, MAX_LOGO_GROWTH);
   return (
     <span
       className={cn(
@@ -248,15 +238,14 @@ function BalancedWordmark({ set, champion }: { set: CommunityResult["set"]; cham
         className="w-auto max-w-none max-lg:[scale:var(--phone-logo-scale)]"
         style={{
           ["--phone-logo-scale" as string]: set.phoneLogoScale ?? 1,
-          height: `min(calc(var(--logo-base) * var(--logo-boost, 1) * ${balance}), 86cqh, calc(var(--logo-fill, 96) * ${1 / set.logoAspect} * 1cqw))`,
-          transform: `translateY(${-(set.logoLift ?? 0) * 100}%)`,
+          height: `min(calc(var(--logo-base) * var(--logo-boost, 1) * ${balance}), 86cqh, calc(var(--logo-fill, 96) * ${1 / logo.aspect} * 1cqw))`,
+          transform: logoCentering(logo),
         }}
       />
     </span>
   );
 }
 
-const TYPICAL_LOGO_ASPECT = 3;
 const MAX_LOGO_GROWTH = 1.5;
 
 const GLYPH_SIZE = "clamp(24px, 3.1vw, 50px)";
@@ -265,7 +254,10 @@ const GLYPH_BOX = `calc(${GLYPH_SIZE} * 1.3)`;
 function ScoreBlock({ tier, average, ownTier }: { tier: Tier; average: number; ownTier: Tier | null }) {
   return (
     <span className="grid grid-cols-[auto_auto] items-center gap-x-2 gap-y-2 lg:gap-x-3 lg:gap-y-[min(10px,11cqh)]">
-      <TierChip tier={tier} />
+      <TierChip
+        tier={tier}
+        className="h-7 w-7 text-[20px] sm:h-8 sm:w-8 sm:text-[22px] lg:h-[min(44px,44cqh)] lg:w-[min(44px,44cqh)] lg:text-[min(32px,32cqh)]"
+      />
       <ScoreNumber score={average} className="text-right text-[28px] leading-none sm:text-[38px] lg:text-[min(52px,52cqh)]" />
       {ownTier ? (
         <>
@@ -284,26 +276,22 @@ function ScoreBlock({ tier, average, ownTier }: { tier: Tier; average: number; o
   );
 }
 
-function TierChip({ tier }: { tier: Tier }) {
-  const color = scoreColor(tier.score);
-  return (
-    <span
-      className="flex h-7 w-7 shrink-0 items-center justify-center font-display text-[20px] text-bg sm:h-8 sm:w-8 sm:text-[22px] lg:h-[min(44px,44cqh)] lg:w-[min(44px,44cqh)] lg:text-[min(32px,32cqh)]"
-      style={{ backgroundColor: color }}
-    >
-      {tier.label}
-    </span>
-  );
-}
-
-function TierHistogram({ counts }: { counts: number[] }) {
+export function TierHistogram({ counts, plain = false }: { counts: number[]; plain?: boolean }) {
   const lowToHigh = [...TIERS].reverse();
   const peak = Math.max(...counts, 1);
   return (
     <span className="grid h-7 w-full grid-cols-6 gap-[2px] border-b border-white/40 sm:h-9 sm:gap-[3px]">
-      {lowToHigh.map((tier) => (
-        <GradeBar key={tier.label} tier={tier} count={counts[TIERS.indexOf(tier)]} peak={peak} />
-      ))}
+      {lowToHigh.map((tier) => {
+        const count = counts[TIERS.indexOf(tier)];
+        if (plain) {
+          return (
+            <span key={tier.label} className="flex h-full items-end">
+              <GradeFill tier={tier} count={count} peak={peak} />
+            </span>
+          );
+        }
+        return <GradeBar key={tier.label} tier={tier} count={count} peak={peak} />;
+      })}
     </span>
   );
 }
@@ -319,16 +307,29 @@ function GradeBar({ tier, count, peak }: { tier: Tier; count: number; peak: numb
           setOpen(true);
         }}
       >
-        {count > 0 ? (
-          <span
-            className={cn("w-full transition-[filter]", open && "brightness-125")}
-            style={{ height: `${Math.max((count / peak) * 100, 6)}%`, backgroundColor: scoreColor(tier.score) }}
-          />
-        ) : null}
+        <GradeFill tier={tier} count={count} peak={peak} className={cn("transition-[filter]", open && "brightness-125")} />
       </span>
     </Tooltip>
   );
 }
+
+const GradeFill = ({
+  tier,
+  count,
+  peak,
+  className,
+}: {
+  tier: Tier;
+  count: number;
+  peak: number;
+  className?: string;
+}) => {
+  if (count === 0) {
+    return null;
+  }
+  const height = `${Math.max((count / peak) * 100, 6)}%`;
+  return <span className={cn("w-full", className)} style={{ height, backgroundColor: scoreColor(tier.score) }} />;
+};
 
 function GradeVotes({ tier, count }: { tier: Tier; count: number }) {
   return (
@@ -336,7 +337,7 @@ function GradeVotes({ tier, count }: { tier: Tier; count: number }) {
       <span className="font-display text-[18px] leading-none" style={{ color: scoreColor(tier.score) }}>
         {tier.label}
       </span>
-      <span className="font-num text-[13px] text-text">{count === 1 ? "1 vote" : `${count} votes`}</span>
+      <span className="font-num text-[13px] text-text">{votesLabel(count)}</span>
     </span>
   );
 }

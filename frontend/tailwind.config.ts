@@ -187,6 +187,7 @@ const config: Config = {
   },
   plugins: [
     plugin(({ addVariant }) => {
+      addVariant("short", "@media (max-height: 640px)");
       addVariant("tablet-touch", "@media (pointer: coarse) and (min-width: 720px)");
       addVariant("landscape-phone", "@media (orientation: landscape) and (max-height: 520px)");
     }),

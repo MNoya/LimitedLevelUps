@@ -81,6 +81,7 @@ _ALLOWED_VIEWS = {
     "public_self_reported_events",
     "public_set_poll_results",
     "public_set_poll_status",
+    "public_set_tier_ranking",
     "public_set_review_card_mentions",
     "public_sets",
 }

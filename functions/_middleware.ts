@@ -431,6 +431,9 @@ const resolveRoute = async (
     const meta = { ...page("Set Tier List", SET_TIER_LIST_DESCRIPTION, boardShot), largeImage: true };
     return resolved(meta, `/${SET_TIER_LIST_SEGMENT}`);
   }
+  if (section === SET_TIER_LIST_SEGMENT && rest.length === 1 && rest[0].toLowerCase() === "community") {
+    return resolved(page("Community Set Ranking", SET_RANKING_DESCRIPTION), `/${SET_TIER_LIST_SEGMENT}/community`);
+  }
   if (section === "set-of-the-year") {
     const description = `Make your personal tier list and check how the community ranked the sets of ${SET_POLL_YEAR}`;
     const tierListShot: ImageIntent = { kind: "asset", path: "/whats-new-images/set-of-the-year.webp" };
@@ -528,6 +531,7 @@ const matchesAppRoute = (segments: string[]): boolean => {
     "/daily-sealed/:day",
     "/set-of-the-year",
     "/set-tier-list",
+    "/set-tier-list/community",
     "/wheel-of-fortune",
     "/wheel-of-fortune/:play",
     "/pro-play",
@@ -566,6 +570,7 @@ const playerRoute = async (rawSlug: string, rawSetCode: string | undefined): Pro
 
 const SET_TIER_LIST_SEGMENT = "set-tier-list";
 const SET_TIER_LIST_DESCRIPTION = "Rank every set on Arena and more!";
+const SET_RANKING_DESCRIPTION = "Every Arena set ranked by the community";
 
 const LEADERBOARD_SUBPAGES: Record<string, RouteMeta> = {
   about: page("About", "Learn how the community leaderboard works"),
