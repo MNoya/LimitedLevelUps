@@ -218,7 +218,11 @@ async def setup(bot: commands.Bot) -> None:
         contested = ContestedSeats(seats=3, players=tuple(
             ContestedPlayer(name, pods) for name, pods in zip(HALL_OF_FAME[5:9], (2, 0, 5, 1))
         ))
-        await ctx.send(contested_seats_body(contested), allowed_mentions=discord.AllowedMentions.none())
+        full_table = ContestedSeats(seats=8, first_position=5, players=tuple(
+            ContestedPlayer(name, pods) for name, pods in zip(HALL_OF_FAME[4:10], (4, 2, 6, 1, 3, 8))
+        ))
+        for state in (contested, full_table):
+            await ctx.send(contested_seats_body(state), allowed_mentions=discord.AllowedMentions.none())
 
     @test_group.command(name="rolegrant")
     @commands.is_owner()

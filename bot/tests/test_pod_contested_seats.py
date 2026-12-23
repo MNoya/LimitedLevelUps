@@ -25,6 +25,17 @@ def test_only_the_tier_the_cap_cuts_is_listed_in_signup_order_with_last_week_pod
     assert listed == [(HALL_OF_FAME[0], 0), (HALL_OF_FAME[1], 2), (HALL_OF_FAME[2], 0), (HALL_OF_FAME[3], 0)]
 
 
+def test_a_table_filled_by_priority_players_lists_its_last_four_seats_and_the_waitlist(session, pod, monkeypatch):
+    qualified = frozenset({"2", "3", "4", "5", "6"})
+    monkeypatch.setattr(pod_contested_seats, "qualified_ids_for_event", lambda *_: qualified)
+    monkeypatch.setattr(pod_staging, "qualified_ids_for_event", lambda *_: qualified)
+
+    contested = contested_seats_sync(EVENT_ID, capacity=5)
+
+    assert (contested.seats, contested.first_position, contested.last_position) == (5, 2, 6)
+    assert [player.display_name for player in contested.players] == [*HALL_OF_FAME[2:6], HALL_OF_FAME[0]]
+
+
 def test_nothing_is_contested_when_every_confirmed_player_fits(session, pod):
     assert contested_seats_sync(EVENT_ID, capacity=6) is None
 

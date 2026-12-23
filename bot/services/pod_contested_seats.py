@@ -13,7 +13,7 @@ from bot.discord_helpers import display_width
 from bot.services import pod_active
 from bot.services.pod_confirm import seat_priority
 from bot.services.pod_practice import qualified_ids_for_event
-from bot.services.pod_reminder_copy import CONTESTED_SEATS_COLUMNS, CONTESTED_SEATS_HEADLINE
+from bot.services.pod_reminder_copy import CONTESTED_SEATS_COLUMNS, CONTESTED_SEATS_HEADLINE, FULL_TABLE_HEADLINE
 from bot.services.pod_signals import RSVP_YES
 from bot.services.pod_staging import confirmed_first_roster_sync
 
@@ -28,10 +28,15 @@ class ContestedPlayer:
 class ContestedSeats:
     seats: int
     players: tuple[ContestedPlayer, ...]
+    first_position: int = 1
+
+    @property
+    def last_position(self) -> int:
+        return self.first_position + len(self.players) - 1
 
 
 def contested_seats_sync(event_id: str, capacity: int) -> ContestedSeats | None:
-    """The priority tier the seat cap cuts through, in signup order, or None when every confirmed player fits"""
+    """The tier the seat cap cuts through, the last seats and waitlist, or None when every confirmed player fits"""
     confirmed = [signup for signup in confirmed_first_roster_sync(event_id) if signup.confirmed]
     if len(confirmed) <= capacity:
         return None
@@ -50,23 +55,30 @@ def contested_seats_sync(event_id: str, capacity: int) -> ContestedSeats | None:
                 seats -= 1
             elif tier == cut_tier:
                 contested_ids.add(signup.discord_id)
-        signup_order = _signup_order(session, event_id)
-        pods = _pods_last_week(session, contested_ids, event_id)
+        first_position = 1
+        if seats == 0:
+            last_seated_shown = 4
+            seats = capacity
+            first_position = max(1, capacity - last_seated_shown + 1)
+            listed_ids = [signup.discord_id for signup in confirmed[first_position - 1:]]
+        else:
+            listed_ids = [
+                discord_id for discord_id in _signup_order(session, event_id) if discord_id in contested_ids
+            ]
+        pods = _pods_last_week(session, set(listed_ids), event_id)
     names = {signup.discord_id: signup.display_name for signup in confirmed}
-    players = tuple(
-        ContestedPlayer(names[discord_id], pods.get(discord_id, 0))
-        for discord_id in signup_order if discord_id in contested_ids
-    )
-    return ContestedSeats(seats=seats, players=players)
+    players = tuple(ContestedPlayer(names[discord_id], pods.get(discord_id, 0)) for discord_id in listed_ids)
+    return ContestedSeats(seats=seats, players=players, first_position=first_position)
 
 
 def contested_seats_body(contested: ContestedSeats) -> str:
-    headline = CONTESTED_SEATS_HEADLINE.format(
-        players=len(contested.players), seats=contested.seats, seat_word="seat" if contested.seats == 1 else "seats",
+    headline_copy = CONTESTED_SEATS_HEADLINE if contested.first_position == 1 else FULL_TABLE_HEADLINE
+    headline = headline_copy.format(
+        players=contested.last_position, seats=contested.seats, seat_word="seat" if contested.seats == 1 else "seats",
     )
     rows = [
         (f"{number}.", player.display_name, str(player.pods_last_week))
-        for number, player in enumerate(contested.players, start=1)
+        for number, player in enumerate(contested.players, start=contested.first_position)
     ]
     number_width = max(display_width(cell) for cell in [CONTESTED_SEATS_COLUMNS[0], *(row[0] for row in rows)])
     name_width = max(display_width(cell) for cell in [CONTESTED_SEATS_COLUMNS[1], *(row[1] for row in rows)])
