@@ -6,8 +6,13 @@
       "bot/**",
       "alembic/**",
       "alembic.ini",
+      "card_stats_sets.json",
       "cube_variants.json",
+      "event_calendar.json",
       "fantasy_events.json",
+      "frontend/src/data/fixtures/cards-*.ts",
+      "p0p1_contests.json",
+      "pro_events.json",
       "scoring_buckets.json",
       "requirements.txt",
       "railway.json"
