@@ -29,7 +29,7 @@ export const SetDetailCard = ({
       <span className="absolute inset-0 -z-10 bg-gradient-to-b from-black/10 via-black/55 to-black/90" />
       <span
         className={cn(
-          "flex h-[84px] flex-col items-center justify-center gap-1 px-6 [--logo-base:44px] [--logo-widest:180px] [--name-size:22px]",
+          "flex h-[84px] flex-col items-center justify-center gap-2 px-6 [--logo-base:44px] [--logo-widest:180px] [--name-size:22px]",
           ranked && format ? "pb-1 [--logo-most:42px]" : "[--logo-most:58px]",
         )}
       >

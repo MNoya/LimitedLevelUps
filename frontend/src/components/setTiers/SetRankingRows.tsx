@@ -6,8 +6,10 @@ import type { CommunityRanking } from "../../data/setTierRanking";
 import { SetGlyph } from "../Brand";
 import { TierHistogram } from "../setPoll/CommunityRanking";
 import { BlurredSetArt, ScoreNumber, TierChip } from "../setPoll/parts";
+import { Tooltip } from "../Tooltip";
 import { OwnTierChip } from "./OwnTierChip";
 import { PendingSets } from "./PendingSets";
+import { ignoreRestoredFocus } from "./SetDetailCard";
 import { SetNameTooltip } from "./SetNameTooltip";
 import { MedalRank, SetLogo } from "./rankingParts";
 
@@ -37,7 +39,7 @@ export const SetRankingRows = memo(
                 <span className="relative ml-[5.5%] flex w-7 shrink-0 items-center justify-center lg:ml-[3.5%] lg:w-9 min-[1600px]:ml-[5%] min-[1600px]:w-11">
                   <SetGlyph code={entry.set.code} size="clamp(26px, 2.2vw, 40px)" className="text-white" />
                 </span>
-                <span className="relative flex min-w-0 flex-1 items-center justify-center px-1">
+                <span className="relative flex min-w-0 flex-1 items-center justify-center px-1 lg:px-3">
                   <SetLogo set={entry.set} loading="lazy" />
                   <SetNameTooltip set={entry.set} />
                 </span>
@@ -79,19 +81,29 @@ const OwnTierButton = ({
   score: number | undefined;
   onOpen: (anchor: DOMRect) => void;
 }) => (
-  <button
-    type="button"
-    aria-label={`Rank ${name}`}
-    onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}
-    className="group relative flex w-10 shrink-0 flex-col items-center justify-center gap-0.5 text-center font-display leading-none transition-colors hover:bg-white/10 lg:w-11 lg:border-l lg:border-white/10 xl:w-14 min-[1600px]:w-[72px]"
+  <Tooltip
+    label={score === undefined ? "Add your vote" : "Change your vote"}
+    side="top"
+    delayDuration={VOTE_HINT_DELAY_MS}
+    className="text-[14px]"
   >
-    {score === undefined ? (
-      <Plus size={16} className="text-subtle/60 transition-colors group-hover:text-text" />
-    ) : (
-      <>
-        <OwnTierChip score={score} className="w-6 py-px text-[14px] lg:w-7 lg:text-[16px]" />
-        <span className="text-[12px] tracking-[0.08em] text-subtle">YOU</span>
-      </>
-    )}
-  </button>
+    <button
+      type="button"
+      onFocus={ignoreRestoredFocus}
+      aria-label={`Rank ${name}`}
+      onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}
+      className="group relative flex w-10 shrink-0 flex-col items-center justify-center gap-0.5 text-center font-display leading-none transition-colors hover:bg-white/10 lg:w-11 lg:border-l lg:border-white/10 xl:w-14 min-[1600px]:w-[72px]"
+    >
+      {score === undefined ? (
+        <Plus size={16} className="text-subtle/60 transition-colors group-hover:text-text" />
+      ) : (
+        <>
+          <OwnTierChip score={score} className="w-6 py-px text-[14px] lg:w-7 lg:text-[16px]" />
+          <span className="text-[12px] tracking-[0.08em] text-subtle">YOU</span>
+        </>
+      )}
+    </button>
+  </Tooltip>
 );
+
+const VOTE_HINT_DELAY_MS = 1000;
