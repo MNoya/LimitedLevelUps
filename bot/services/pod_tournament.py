@@ -211,7 +211,7 @@ DECK_NUDGE_MSG = "📸 Don't forget to share your deck screenshot here!"
 DeckPingAudience = tuple[list[str], list[str]]  # (owes-screenshot ids, owes-colors ids)
 
 
-def build_deck_ping(blocking: DeckPingAudience, other: DeckPingAudience, pod_url: str) -> str:
+def build_deck_ping(blocking: DeckPingAudience, other: DeckPingAudience) -> str:
     """Compose the R3 deck-chase ping, one line per owe-group so nobody is pinged twice"""
     block_shots, block_colors = blocking
     other_shots, other_colors = other
@@ -235,8 +235,6 @@ def build_deck_ping(blocking: DeckPingAudience, other: DeckPingAudience, pod_url
         lines.append(f"📸 {_mention_run(only_shots)}")
     if only_colors:
         lines.append(f"🎨 {_mention_run(only_colors)}")
-    lines.append("")
-    lines.append(_pod_page_deck_line(pod_url))
     return "\n".join(lines)
 
 
@@ -258,7 +256,8 @@ def _split_deck_owers(block_shots, block_colors, other_shots, other_colors):
     return both, only_shots, only_colors
 
 
-def _pod_page_deck_line(pod_url: str) -> str:
+def build_draft_recap_line(event_name: str) -> str:
+    pod_url = pod_page_url(event_name)
     label = pod_url.split("://", 1)[-1]
     return f"Draft Recap at [__**{label}**__]({pod_url}) ➡️"
 
@@ -4243,7 +4242,7 @@ async def ping_missing_deck_participants(manager, blocking_keys: set[str] | None
     standings = pod_swiss.compute_standings(manager.tournament_players, prior)
     blocking, other = _missing_deck_mentions(
         standings, dm_info, deck_data, blocking_keys, event_name=event_name)
-    content = build_deck_ping(blocking, other, pod_page_url(event_name))
+    content = build_deck_ping(blocking, other)
     if not content:
         log.info(f"[FINALIZE] deck_ping.skip event={event_id} reason=all_complete")
         return

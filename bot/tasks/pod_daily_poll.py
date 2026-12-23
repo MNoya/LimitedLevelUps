@@ -146,13 +146,14 @@ from bot.services.pod_signals import (
     slot_role_name_for_event_time,
     time_key_of,
 )
-from bot.services.pod_drafts import TABLE_SUFFIX_RE
+from bot.services.pod_drafts import TABLE_SUFFIX_RE, load_event_name_sync
 from bot.services.pod_slot import pod_display_name, pod_slot_label, practice_slot_label
 from bot.services.practice_review_post import open_practice_review, refresh_practice_review
 from bot.tasks.practice_pods import post_due_practice_pods
 from bot.services.pod_staging import pod_index, pod_is_numbered
 from bot.services.pod_tournament import (
     CHAMPIONSHIP_DEADLINE_SECONDS,
+    build_draft_recap_line,
     build_podium_link_button,
 )
 from bot.sets import active_set_code, set_name_for
@@ -2252,12 +2253,23 @@ async def post_play_again_prompt(bot: commands.Bot, event_id: str, jump_url: str
     thread = await pod_launch.fetch_pod_thread(bot, int(thread_id))
     if thread is None:
         return
-    embed, view = build_play_again_prompt(bucket_keys, thread.guild, jump_url=jump_url)
+    event_name = await asyncio.to_thread(load_event_name_sync, event_id)
     try:
-        await thread.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+        await send_pod_signoff(thread, bucket_keys, event_name, jump_url=jump_url)
         _PLAY_AGAIN_POSTED.add(event_id)
     except discord.HTTPException:
         log.warning(f"could not post the play again prompt in thread {thread_id}", exc_info=True)
+
+
+async def send_pod_signoff(
+    channel: discord.abc.Messageable, bucket_keys: list[str], event_name: str, *, jump_url: str | None,
+) -> None:
+    embed, view = build_play_again_prompt(bucket_keys, channel.guild, jump_url=jump_url)
+    await channel.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+    try:
+        await channel.send(build_draft_recap_line(event_name))
+    except discord.HTTPException:
+        log.warning(f"could not post the draft recap link for {event_name}", exc_info=True)
 
 
 async def close_recent_launchers(bot: commands.Bot, today: date) -> None:

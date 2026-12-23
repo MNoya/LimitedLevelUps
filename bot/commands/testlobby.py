@@ -142,7 +142,7 @@ from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.pod_signals import SLOT_EARLY, bucket_for_slot, named_bucket_key
 from bot.services.pod_slot import pod_event_date
 from bot.slug import disambiguate_slug, slugify
-from bot.tasks.pod_daily_poll import build_play_again_prompt
+from bot.tasks.pod_daily_poll import send_pod_signoff
 
 
 log = logging.getLogger(__name__)
@@ -1226,7 +1226,7 @@ async def _post_podium_signoff_preview(ctx) -> None:
     deck_ping_view.add_item(build_live_deck_description_button())
     me = ctx.author.id
     await ctx.send(
-        build_deck_ping(([me], [me]), ([me], []), pod_page_url(_pod_preview_name())),
+        build_deck_ping(([me], [me]), ([me], [])),
         allowed_mentions=discord.AllowedMentions(users=True),
         view=deck_ping_view,
     )
@@ -1235,10 +1235,7 @@ async def _post_podium_signoff_preview(ctx) -> None:
         view=_champion_announcement_preview(ctx.guild, _pod_preview_name(), _POD_PREVIEW_RECORDS),
         allowed_mentions=discord.AllowedMentions.none(),
     )
-    embed, view = build_play_again_prompt(
-        _play_again_preview_keys(), ctx.guild, jump_url=podium.jump_url,
-    )
-    await ctx.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+    await send_pod_signoff(ctx.channel, _play_again_preview_keys(), _pod_preview_name(), jump_url=podium.jump_url)
 
 
 def _play_again_preview_keys() -> list[str]:

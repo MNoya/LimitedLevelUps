@@ -164,7 +164,7 @@ def test_deck_missing_parts_reports_each_gap():
 
 
 def test_deck_ping_mentions_each_owing_player_once():
-    text = build_deck_ping((["1"], ["1", "2"]), (["3"], ["3"]), "https://limitedlevelups.com/pods/pod-7")
+    text = build_deck_ping((["1"], ["1", "2"]), (["3"], ["3"]))
 
     assert text.count("<@1>") == 1
     assert text.count("<@2>") == 1
@@ -172,13 +172,13 @@ def test_deck_ping_mentions_each_owing_player_once():
 
 
 def test_deck_ping_drops_podium_header_once_post_is_clear():
-    text = build_deck_ping(([], []), (["3"], ["3"]), "https://limitedlevelups.com/pods/pod-7")
+    text = build_deck_ping(([], []), (["3"], ["3"]))
     assert PODIUM_DECK_HEADER not in text
     assert "<@3>" in text
 
 
 def test_deck_ping_is_empty_when_nobody_owes_anything():
-    assert build_deck_ping(([], []), ([], []), "https://limitedlevelups.com/pods/pod-7") == ""
+    assert build_deck_ping(([], []), ([], [])) == ""
 
 
 def test_finished_players_exclude_anyone_with_a_match_still_open():
