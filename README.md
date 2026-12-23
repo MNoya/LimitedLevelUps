@@ -62,4 +62,4 @@ npm --prefix frontend test
 
 The bot tests need Docker for a Postgres testcontainer, or a `TEST_DATABASE_URL`.
 
-Architecture and conventions: `CLAUDE.md`
+Conventions: `CLAUDE.md`, `bot/CLAUDE.md` and `frontend/CLAUDE.md`
