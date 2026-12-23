@@ -157,6 +157,7 @@
   "UMA": {"artCard": "Karn Liberated"},
   "USG": {"artCard": "Serra Avatar", "logo": {"aspect": 3.45, "centerX": 0.004, "centerY": -0.027, "scale": 1.15}},
   "VIS": {"artCard": "Nekrataal", "logo": {"aspect": 2.31, "centerX": -0.02, "centerY": 0.023}},
+  "VMA": {"artCard": "Black Lotus"},
   "VOW": {"artCard": "Sorin the Mirthless", "logo": {"aspect": 1.76, "centerX": 0.018, "centerY": -0.036}},
   "WAR": {"artCard": "Nicol Bolas, Dragon-God", "logo": {"aspect": 2.17, "centerX": -0.019, "centerY": 0.012}},
   "WOE": {"artCard": "Beseech the Mirror", "logo": {"aspect": 2.42, "centerX": -0.014, "centerY": 0.061}},

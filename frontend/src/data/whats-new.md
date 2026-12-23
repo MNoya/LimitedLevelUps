@@ -1,6 +1,6 @@
 ## Dec 23, 2026
 🎄 Share your [Set Tier List](/set-tier-list)!
-  Rank Magic sets all the way back to Alpha and compare your list with the community
+  Rank every Magic set and compare your list with the community
   ![Personal Set Tier List next to the community ranking](/whats-new-images/set-tier-list-community.webp)
 
 ## Dec 13, 2026

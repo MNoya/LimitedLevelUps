@@ -30,6 +30,16 @@ export const AddSetsPicker = ({
   if (search.custom) {
     groups.unshift(["NEW", [search.custom]]);
   }
+  const pickerTile = (set: SetSummary) => (
+    <PickerTile
+      key={set.code}
+      set={set}
+      added={added.includes(set.code)}
+      tooltipOff={dragging && MOUSE_HOVERS}
+      onToggle={onToggle}
+      onPointerDown={onTilePointerDown}
+    />
+  );
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => dialogRef.current?.focus(), []);
@@ -73,32 +83,32 @@ export const AddSetsPicker = ({
           </div>
         </div>
         <SetSearchField query={search.query} onChange={search.setQuery} />
-        {groups.length === 0 ? (
+        {groups.length === 0 && search.masters.length === 0 ? (
           <p className="m-auto text-center text-[14px] text-text">{noMatchHint(search.query, arenaSets)}</p>
         ) : null}
         <div className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
-          <div className="gap-x-6 md:columns-2 xl:columns-3">
+          {search.masters.length > 0 ? (
+            <section className="flex items-center pb-6">
+              <h3 className="w-14 shrink-0 pr-2 text-center font-display text-[14px] leading-none tracking-[0.02em] text-subtle lg:text-[16px]">
+                MASTER
+                <br />
+                SETS
+              </h3>
+              <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5 md:grid-cols-8 xl:grid-cols-[repeat(15,minmax(0,1fr))]">
+                {search.masters.map(pickerTile)}
+              </div>
+            </section>
+          ) : null}
+          <div className="gap-x-6 pl-3.5 md:columns-2 xl:columns-3">
             {groups.map(([label, groupSets]) => (
               <div key={label} className="flex break-inside-avoid items-center gap-2.5 pb-2">
                 <span className="w-8 shrink-0 font-display text-[20px] leading-none tracking-[0.04em] text-subtle">
                   {label}
                 </span>
                 <div
-                  className={cn(
-                    "grid min-w-0 flex-1 gap-1.5 md:max-w-[274px]",
-                    groupSets.length === 5 ? "grid-cols-5" : "grid-cols-4",
-                  )}
+                  className={cn("grid min-w-0 flex-1 gap-1.5", groupSets.length === 5 ? "grid-cols-5" : "grid-cols-4")}
                 >
-                  {groupSets.map((set) => (
-                    <PickerTile
-                      key={set.code}
-                      set={set}
-                      added={added.includes(set.code)}
-                      tooltipOff={dragging && MOUSE_HOVERS}
-                      onToggle={onToggle}
-                      onPointerDown={onTilePointerDown}
-                    />
-                  ))}
+                  {groupSets.map(pickerTile)}
                 </div>
               </div>
             ))}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { draftFormat } from "../../data/draftFormats";
 import type { SetSummary } from "../../types/leaderboard";
 import { MOUSE_HOVERS } from "../../lib/pointer";
 import { Tooltip } from "../Tooltip";
@@ -8,12 +9,18 @@ export const SetNameTooltip = ({ set, disabled = false }: { set: SetSummary; dis
   if (set.custom) {
     return null;
   }
+  const format = draftFormat(set.code);
   if (!MOUSE_HOVERS) {
     return <span className="sr-only">{set.name}</span>;
   }
   return (
     <Tooltip
-      label={set.name}
+      label={
+        <span className="flex flex-col items-center gap-0.5">
+          {set.name}
+          {format ? <span className="text-[13px] text-subtle">{format}</span> : null}
+        </span>
+      }
       side="top"
       delayDuration={0}
       className="z-[80] text-[14px]"

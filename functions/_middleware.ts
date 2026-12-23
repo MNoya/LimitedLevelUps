@@ -569,7 +569,7 @@ const playerRoute = async (rawSlug: string, rawSetCode: string | undefined): Pro
 };
 
 const SET_TIER_LIST_SEGMENT = "set-tier-list";
-const SET_TIER_LIST_DESCRIPTION = "Rank Magic sets all the way back to Alpha and compare your list with the community";
+const SET_TIER_LIST_DESCRIPTION = "Rank every Magic set and compare your list with the community";
 const SET_RANKING_DESCRIPTION = "Every Magic set ranked by the community";
 const SET_TIER_LIST_SHOT: ImageIntent = { kind: "asset", path: "/whats-new-images/set-tier-list-community.webp" };
 

@@ -6,11 +6,12 @@ export interface HistoricSet {
   code: string;
   name: string;
   released: string;
-  supplemental?: boolean;
+  listing?: "masters" | "searchOnly";
 }
 
 export interface SetSearch {
   sets: SetSummary[];
+  masters: SetSummary[];
   custom: SetSummary | null;
 }
 
@@ -19,19 +20,21 @@ export const searchNonArenaSets = (query: string, arenaSets: SetSummary[]): SetS
   const code = query.trim().toUpperCase();
   const text = query.trim().toLowerCase();
   const sets: SetSummary[] = [];
+  const masters: SetSummary[] = [];
   for (const historic of HISTORIC_SETS) {
     if (arenaCodes.has(historic.code)) {
       continue;
     }
     const listed = text
       ? historic.code.startsWith(code) || historic.name.toLowerCase().includes(text)
-      : !historic.supplemental;
+      : historic.listing !== "searchOnly";
     if (listed) {
-      sets.push(SUMMARY_BY_CODE.get(historic.code)!);
+      const group = historic.listing === "masters" ? masters : sets;
+      group.push(SUMMARY_BY_CODE.get(historic.code)!);
     }
   }
   const known = arenaCodes.has(code) || SUMMARY_BY_CODE.has(code);
-  return { sets, custom: CUSTOM_CODE.test(code) && !known ? customSet(code) : null };
+  return { sets, masters, custom: CUSTOM_CODE.test(code) && !known ? customSet(code) : null };
 };
 
 export const nonArenaSet = (code: string): SetSummary => SUMMARY_BY_CODE.get(code) ?? customSet(code);
@@ -64,5 +67,5 @@ const customSet = (code: string): SetSummary => ({
 });
 
 const CUSTOM_CODE = /^[A-Z0-9]{3,5}$/;
-const HISTORIC_SETS: HistoricSet[] = HISTORY;
+const HISTORIC_SETS = HISTORY as HistoricSet[];
 const SUMMARY_BY_CODE = new Map(HISTORIC_SETS.map((set) => [set.code, summaryOf(set)]));

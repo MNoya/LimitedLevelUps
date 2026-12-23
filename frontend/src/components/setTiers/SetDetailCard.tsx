@@ -1,5 +1,6 @@
 import type { FocusEvent, ReactNode } from "react";
 import type { CardImages } from "../../data/cardImages";
+import { draftFormat } from "../../data/draftFormats";
 import { votesLabel } from "../../data/setPoll";
 import type { PendingSet, RankedSet } from "../../data/setTierRanking";
 import { cn } from "../../lib/utils";
@@ -20,6 +21,7 @@ export const SetDetailCard = ({
   children?: ReactNode;
 }) => {
   const ranked = "average" in entry ? entry : null;
+  const format = draftFormat(entry.set.code);
   return (
     <span className={cn("relative isolate flex w-[224px] flex-col overflow-hidden rounded-md bg-black", className)}>
       <SetArt set={entry.set} images={images} className="absolute inset-0 -z-10 brightness-[0.6]" />
@@ -27,6 +29,7 @@ export const SetDetailCard = ({
       <span className="flex h-[84px] items-center justify-center px-6 [--logo-base:44px] [--logo-most:58px] [--logo-widest:180px] [--name-size:22px]">
         <SetLogo set={entry.set} />
       </span>
+      {format ? <span className="-mt-3 pb-3.5 text-center text-[13px] leading-none text-text">{format}</span> : null}
       <span className="flex flex-col gap-2.5 px-3 pb-3">
         <span className="flex items-baseline justify-between">
           {ranked ? <ScoreNumber keepDecimal score={ranked.average} className="text-[30px]" /> : null}

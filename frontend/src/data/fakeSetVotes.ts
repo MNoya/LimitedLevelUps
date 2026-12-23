@@ -23,7 +23,7 @@ const FEW_VOTES: [string, number][] = [
   ["TSP", 3],
   ["RAV", 3],
   ["DKA", 2],
-  ["LEA", 2],
+  ["VMA", 2],
   ["ZEN", 2],
   ["INV", 1],
   ["CNS", 1],

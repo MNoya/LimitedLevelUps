@@ -12,10 +12,10 @@ describe("rankSets", () => {
   });
 
   it("holds back real sets with fewer than 5 votes", () => {
-    const { ranked, pending } = rankSets([voted("FIN", 5), voted("LEA", 4)], ARENA);
+    const { ranked, pending } = rankSets([voted("FIN", 5), voted("MIR", 4)], ARENA);
 
     expect(codes(ranked)).toEqual(["FIN"]);
-    expect(codes(pending)).toEqual(["LEA"]);
+    expect(codes(pending)).toEqual(["MIR"]);
   });
 });
 
