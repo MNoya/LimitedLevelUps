@@ -146,14 +146,17 @@ from bot.services.pod_signals import (
     slot_role_name_for_event_time,
     time_key_of,
 )
-from bot.services.pod_drafts import TABLE_SUFFIX_RE, load_event_name_sync
+from bot.services.pod_drafts import TABLE_SUFFIX_RE
 from bot.services.pod_slot import pod_display_name, pod_slot_label, practice_slot_label
-from bot.services.practice_review_post import open_practice_review, refresh_practice_review
+from bot.services.practice_review_post import (
+    link_review_in_pod_thread,
+    open_practice_review,
+    refresh_practice_review,
+)
 from bot.tasks.practice_pods import post_due_practice_pods
 from bot.services.pod_staging import pod_index, pod_is_numbered
 from bot.services.pod_tournament import (
     CHAMPIONSHIP_DEADLINE_SECONDS,
-    build_draft_recap_line,
     build_podium_link_button,
 )
 from bot.sets import active_set_code, set_name_for
@@ -177,6 +180,7 @@ PLAY_AGAIN_FALLBACK_SECONDS = CHAMPIONSHIP_DEADLINE_SECONDS + PLAY_AGAIN_PODIUM_
 _repost_lock = asyncio.Lock()
 _roll_lock = asyncio.Lock()
 _PLAY_AGAIN_POSTED: set[str] = set()
+_REVIEWS_AWAITING_SIGNOFF: dict[str, str] = {}
 
 CHAMPIONSHIP_SLOT_LABEL = "Set Championship"
 CHAMPIONSHIP_CROWN = "👑"
@@ -2207,7 +2211,13 @@ def _arm_play_again(bot: commands.Bot, event_id: str) -> None:
 
 async def follow_up_podium(bot: commands.Bot, event_id: str, jump_url: str | None) -> None:
     await release_play_again(bot, event_id, jump_url)
-    await open_practice_review(bot, event_id)
+    review_url = await open_practice_review(bot, event_id)
+    if review_url is None:
+        return
+    if event_id in _PLAY_AGAIN_POSTED:
+        await link_review_in_pod_thread(bot, event_id, review_url)
+    else:
+        _REVIEWS_AWAITING_SIGNOFF[event_id] = review_url
 
 
 async def release_play_again(bot: commands.Bot, event_id: str, jump_url: str | None) -> None:
@@ -2253,23 +2263,15 @@ async def post_play_again_prompt(bot: commands.Bot, event_id: str, jump_url: str
     thread = await pod_launch.fetch_pod_thread(bot, int(thread_id))
     if thread is None:
         return
-    event_name = await asyncio.to_thread(load_event_name_sync, event_id)
+    embed, view = build_play_again_prompt(bucket_keys, thread.guild, jump_url=jump_url)
     try:
-        await send_pod_signoff(thread, bucket_keys, event_name, jump_url=jump_url)
+        await thread.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
         _PLAY_AGAIN_POSTED.add(event_id)
     except discord.HTTPException:
         log.warning(f"could not post the play again prompt in thread {thread_id}", exc_info=True)
-
-
-async def send_pod_signoff(
-    channel: discord.abc.Messageable, bucket_keys: list[str], event_name: str, *, jump_url: str | None,
-) -> None:
-    embed, view = build_play_again_prompt(bucket_keys, channel.guild, jump_url=jump_url)
-    await channel.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
-    try:
-        await channel.send(build_draft_recap_line(event_name))
-    except discord.HTTPException:
-        log.warning(f"could not post the draft recap link for {event_name}", exc_info=True)
+    review_url = _REVIEWS_AWAITING_SIGNOFF.pop(event_id, None)
+    if review_url is not None:
+        await link_review_in_pod_thread(bot, event_id, review_url)
 
 
 async def close_recent_launchers(bot: commands.Bot, today: date) -> None:

@@ -20,7 +20,7 @@ from bot.services.card_stats import gih_win_rates
 from bot.services.daily_sealed_deck_image import FONT_NUM
 from bot.services.pod_deck_color import format_deck_color_emojis
 from bot.services.pod_drafts import normalize_player_name, pod_page_url, strip_arena_suffix
-from bot.services.pod_launch import fetch_pod_thread
+from bot.services.pod_launch import event_thread_id_sync, fetch_pod_thread
 from bot.services.pod_practice import PracticeRun, practice_for_event
 from bot.services.pod_roles import role_member_ids
 from bot.services.pod_review_stats import PodReviewStats, pod_review_stats
@@ -84,12 +84,13 @@ class ReviewedPlayer:
     screenshot_url: str | None
 
 
-async def open_practice_review(bot: commands.Bot, event_id: str) -> None:
+async def open_practice_review(bot: commands.Bot, event_id: str) -> str | None:
+    """The jump URL of the post it opened, None when the pod gets no review"""
     pod = await asyncio.to_thread(load_practice_pod_sync, event_id)
     if pod is None:
-        return
+        return None
     async with _event_lock(event_id):
-        await _post_review(bot, event_id, pod)
+        return await _post_review(bot, event_id, pod)
 
 
 async def refresh_practice_review(bot: commands.Bot, event_id: str) -> None:
@@ -111,16 +112,16 @@ async def refresh_practice_review(bot: commands.Bot, event_id: str) -> None:
             log.warning(f"practice review: could not update the post for event {event_id}", exc_info=True)
 
 
-async def _post_review(bot: commands.Bot, event_id: str, pod: PracticePod) -> None:
+async def _post_review(bot: commands.Bot, event_id: str, pod: PracticePod) -> str | None:
     guild = _guild(bot)
     forum = _review_forum(guild, pod.run)
     if forum is None:
         log.warning(f"practice review: no forum matching {pod.run.review_forum_name!r} for event {event_id}")
-        return
+        return None
     review = await build_practice_review(event_id, pod, guild)
     if review is None:
         log.warning(f"practice review: no standings for event {event_id}")
-        return
+        return None
     no_pings = discord.AllowedMentions.none()
     try:
         post = await forum.create_thread(name=review.title, content=review.preview, allowed_mentions=no_pings)
@@ -131,21 +132,26 @@ async def _post_review(bot: commands.Bot, event_id: str, pod: PracticePod) -> No
                 await message.add_reaction(emoji)
     except discord.HTTPException:
         log.warning(f"practice review: could not open the post for event {event_id}", exc_info=True)
-        return
+        return None
     log.info(f"practice review: opened the post for {pod.name} (event {event_id})")
-    await link_review_in_pod_thread(bot, pod, post.thread)
     await add_pod_players(post.thread, guild, event_id, pod.run)
+    return post.thread.jump_url
 
 
-async def link_review_in_pod_thread(bot: commands.Bot, pod: PracticePod, review_thread: discord.Thread) -> None:
-    pod_thread = await fetch_pod_thread(bot, int(pod.thread_id))
+async def link_review_in_pod_thread(bot: commands.Bot, event_id: str, review_url: str) -> None:
+    thread_id = await asyncio.to_thread(event_thread_id_sync, event_id)
+    pod_thread = await fetch_pod_thread(bot, int(thread_id)) if thread_id is not None else None
     if pod_thread is None:
-        log.warning(f"practice review: no pod thread {pod.thread_id} to link the post for {pod.name}")
+        log.warning(f"practice review: no pod thread {thread_id} to link the post for event {event_id}")
         return
     try:
-        await pod_thread.send(f"**Draft Review Thread** ➡️ {review_thread.jump_url}")
+        await pod_thread.send(build_review_link(review_url))
     except discord.HTTPException:
-        log.warning(f"practice review: could not link the post in thread {pod.thread_id}", exc_info=True)
+        log.warning(f"practice review: could not link the post in thread {thread_id}", exc_info=True)
+
+
+def build_review_link(review_url: str) -> str:
+    return f"**Draft Review Thread** ➡️ {review_url}"
 
 
 async def add_pod_players(thread: discord.Thread, guild: discord.Guild, event_id: str, run: PracticeRun) -> None:

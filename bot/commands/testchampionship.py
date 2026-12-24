@@ -66,6 +66,7 @@ from bot.services.pod_tournament import (
     build_live_deck_description_button,
     build_live_submit_deck_button,
     mark_trophy_match,
+    pod_page_url,
 )
 from bot.sets import active_set_code
 
@@ -224,7 +225,7 @@ async def setup(bot: commands.Bot) -> None:
         view.add_item(build_live_deck_description_button())
         await ctx.send(DECK_NUDGE_MSG, allowed_mentions=discord.AllowedMentions.none())
         await ctx.send(
-            build_deck_ping(([me, owes_shot_only], [me]), ([], [owes_colors_only])),
+            build_deck_ping(([me, owes_shot_only], [me]), ([], [owes_colors_only]), pod_page_url("Sample Pod 7")),
             allowed_mentions=discord.AllowedMentions(users=True),
             view=view,
         )

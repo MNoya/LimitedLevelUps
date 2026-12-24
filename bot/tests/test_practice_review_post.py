@@ -11,23 +11,47 @@ from bot.services import practice_review_post
 from bot.services.pod_practice import PRACTICE_RUNS
 from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.practice_review_post import add_pod_players, open_practice_review, refresh_practice_review
+from bot.tasks import pod_daily_poll
 
 
 @pytest.mark.parametrize("name, opened", [("FRA Dec 22 ALC Practice", 1), ("FRA Dec 22 Bonus Pod", 0)])
-def test_only_a_practice_pod_opens_a_review_post_and_links_it_in_its_thread(session, monkeypatch, name, opened):
+def test_only_a_practice_pod_opens_a_review_post(session, monkeypatch, name, opened):
     monkeypatch.setattr(settings, "discord_guild_id", 1)
     monkeypatch.setattr(practice_review_post, "resolve_announcement_standings", _one_player_standings)
     forum = _review_forum()
     guild = SimpleNamespace(id=1, roles=[], forums=[SimpleNamespace(name="level-up-resources"), forum])
-    pod_thread = SimpleNamespace(send=AsyncMock())
-    monkeypatch.setattr(practice_review_post, "fetch_pod_thread", AsyncMock(return_value=pod_thread))
     bot = SimpleNamespace(get_guild=lambda guild_id: guild)
     event_id = _seed_pod(session, name)
 
     asyncio.run(open_practice_review(bot, event_id))
 
     assert forum.create_thread.await_count == opened
-    assert pod_thread.send.await_count == opened
+
+
+@pytest.mark.parametrize("signed_off_first", [True, False])
+def test_the_review_link_follows_the_sign_off_whichever_is_ready_first(session, monkeypatch, signed_off_first):
+    event_id = _seed_pod(session, "FRA Dec 22 ALC Practice")
+    pod_thread = SimpleNamespace(guild=None, send=AsyncMock())
+    fetch_thread = AsyncMock(return_value=pod_thread)
+    monkeypatch.setattr(pod_daily_poll.pod_launch, "fetch_pod_thread", fetch_thread)
+    monkeypatch.setattr(practice_review_post, "fetch_pod_thread", fetch_thread)
+    monkeypatch.setattr(pod_daily_poll, "release_play_again", AsyncMock())
+    monkeypatch.setattr(pod_daily_poll, "open_practice_review", AsyncMock(return_value="https://review"))
+    bot = SimpleNamespace()
+
+    async def finish_pod():
+        steps = [
+            lambda: pod_daily_poll.post_play_again_prompt(bot, event_id, None),
+            lambda: pod_daily_poll.follow_up_podium(bot, event_id, None),
+        ]
+        for step in steps if signed_off_first else reversed(steps):
+            await step()
+
+    asyncio.run(finish_pod())
+
+    sign_off, review_link = pod_thread.send.await_args_list
+    assert "embed" in sign_off.kwargs
+    assert "https://review" in review_link.args[0]
 
 
 @pytest.mark.parametrize("sibling, title", [
@@ -37,7 +61,6 @@ def test_only_a_practice_pod_opens_a_review_post_and_links_it_in_its_thread(sess
 def test_the_title_keeps_the_table_number_only_beside_a_second_practice_table(session, monkeypatch, sibling, title):
     monkeypatch.setattr(settings, "discord_guild_id", 1)
     monkeypatch.setattr(practice_review_post, "resolve_announcement_standings", _one_player_standings)
-    monkeypatch.setattr(practice_review_post, "fetch_pod_thread", AsyncMock(return_value=None))
     forum = _review_forum()
     bot = SimpleNamespace(get_guild=lambda guild_id: SimpleNamespace(id=1, roles=[], forums=[forum]))
     event_id = _seed_pod(session, "FRA Dec 22 ALC Practice #3 1")
