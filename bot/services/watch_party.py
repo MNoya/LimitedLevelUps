@@ -5,7 +5,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from bot.services.pro_events import ARENA_CHAMPIONSHIP, HEADLINER_ORDER, WORLDS, CoveredEvent
+from bot.services.pro_events import (
+    ARENA_CHAMPIONSHIP,
+    ARENA_LIMITED_CHAMPIONSHIP,
+    HEADLINER_ORDER,
+    WORLDS,
+    CoveredEvent,
+)
 from bot.sets import active_set_code
 
 CHANNEL_PREFIX = "📺🎉-"
@@ -82,6 +88,8 @@ def channel_slug(covered: CoveredEvent) -> str:
         return "worlds"
     if covered.kind is ARENA_CHAMPIONSHIP:
         return f"ac{covered.edition_number or ''}"
+    if covered.kind is ARENA_LIMITED_CHAMPIONSHIP:
+        return covered.kind.key
     set_code = active_set_code(covered.starts_at()).lower()
     return f"{covered.kind.key}-{set_code}"
 

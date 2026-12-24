@@ -19,7 +19,13 @@ from bot.discord_helpers import NBSP, posts_publicly
 from bot.services import mtgscribe
 from bot.services.format_schedule import season_archived
 from bot.services.scribe_formats import short_format
-from bot.services.pro_events import ARENA_CHAMPIONSHIP, WORLDS, CoveredEvent, load_pro_events
+from bot.services.pro_events import (
+    ARENA_CHAMPIONSHIP,
+    ARENA_LIMITED_CHAMPIONSHIP,
+    WORLDS,
+    CoveredEvent,
+    load_pro_events,
+)
 from bot.services.watch_party import CHANNEL_TZ, upcoming_windows
 from bot.sets import ALL_SETS
 
@@ -263,7 +269,7 @@ def _coverage_block(covered: CoveredEvent, emojis: dict) -> str:
 def coverage_emoji(covered: CoveredEvent, emojis: dict) -> str | None:
     if covered.kind is WORLDS:
         return WORLDS_EMOJI
-    if covered.kind is ARENA_CHAMPIONSHIP:
+    if covered.kind in (ARENA_CHAMPIONSHIP, ARENA_LIMITED_CHAMPIONSHIP):
         emoji = emojis.get(ARENA_CHAMP_EMOJI_NAME)
         return str(emoji) if emoji else None
     return None

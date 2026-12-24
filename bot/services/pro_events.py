@@ -24,8 +24,9 @@ class CoverageKind:
 WORLDS = CoverageKind("worlds", "World Championship", headline=True)
 PRO_TOUR = CoverageKind("pt", "Pro Tour", headline=True)
 ARENA_CHAMPIONSHIP = CoverageKind("ac", "Arena Championship", headline=True)
+ARENA_LIMITED_CHAMPIONSHIP = CoverageKind("alc", "Arena Limited Championship", headline=True)
 SPOTLIGHT = CoverageKind("spotlight", "Spotlight Series", headline=False)
-HEADLINER_ORDER = (WORLDS, PRO_TOUR, ARENA_CHAMPIONSHIP, SPOTLIGHT)
+HEADLINER_ORDER = (WORLDS, PRO_TOUR, ARENA_CHAMPIONSHIP, ARENA_LIMITED_CHAMPIONSHIP, SPOTLIGHT)
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,8 @@ class CoveredEvent:
             return _numbered("Worlds", self.edition_number)
         if self.kind is ARENA_CHAMPIONSHIP:
             return _numbered("AC", self.edition_number)
+        if self.kind is ARENA_LIMITED_CHAMPIONSHIP:
+            return "ALC"
         if self.kind is PRO_TOUR:
             return f"PT {active_set_code(self.starts_at())}"
         return self.name

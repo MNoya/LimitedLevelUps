@@ -12,7 +12,7 @@ Rebuild `event_calendar.json` from two sources and reconcile the code with whate
 - **Wizards' MTG Arena event schedule article** owns the Arena queues: Premier, Pick-Two, Traditional, Quick, Sealed, Flashback, Contender, Arena Direct, Cube, Omniscience, Mixed-Up and the Arena Championship Qualifiers. Wizards posts it weeks before release, and when the two disagree it is the one that is right.
 - **MTG Scribe** keeps everything else on Arena: prerelease and release dates and Constructed events.
 
-The pro events the watch party covers do not come from either source. Worlds, Pro Tours, Arena Championships and Spotlight Series live in the hand-kept `pro_events.json`, filled from Wizards' and magic.gg's announcements, because Scribe adds them late or not at all. Step 4b keeps it current.
+The pro events the watch party covers do not come from either source. Worlds, Pro Tours, Arena Championships, the Arena Limited Championship and Spotlight Series live in the hand-kept `pro_events.json`, filled from Wizards' and magic.gg's announcements, because Scribe adds them late or not at all. Step 4b keeps it current.
 
 `event_calendar.json` keeps Scribe's shape for both sources, because every reader parses Scribe-style titles and tags.
 
@@ -82,7 +82,7 @@ Apply the mechanical fixes yourself. Ask the user before anything that changes c
 
 ### 4b. Refresh the pro events
 
-Search Wizards and magic.gg for pro events announced since the last run: Pro Tours, the World Championship, Arena Championships and Spotlight Series. Add each one to `pro_events.json` with its `kind` (`worlds`, `pt`, `ac` or `spotlight`), `details`, `draft`, the venue's `timezone`, its `stream` when known, `source` and one row per day. Without published times, use 9 AM to 6 PM local for a two-day event or 9 AM to 7 PM with a Top 8 last day for a three-day one, and set `estimated` to true. Rename a placeholder such as `Pro Tour Tokyo` once Wizards names its set, unless a fantasy event already points at the name through `scheduleName`.
+Search Wizards and magic.gg for pro events announced since the last run: Pro Tours, the World Championship, Arena Championships, the Arena Limited Championship and Spotlight Series. Add each one to `pro_events.json` with its `kind` (`worlds`, `pt`, `ac`, `alc` or `spotlight`), `details`, `draft`, the venue's `timezone`, its `stream` when known, `source` and one row per day. Without published times, use 9 AM to 6 PM local for a two-day event or 9 AM to 7 PM with a Top 8 last day for a three-day one, and set `estimated` to true. Rename a placeholder such as `Pro Tour Tokyo` once Wizards names its set, unless a fantasy event already points at the name through `scheduleName`.
 
 ### 5. Flashback season starts
 

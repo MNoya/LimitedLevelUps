@@ -102,6 +102,30 @@
     ]
   },
   {
+    "name": "Arena Limited Championship",
+    "kind": "alc",
+    "details": "Reality Fracture & Star Trek Draft",
+    "draft": true,
+    "timezone": "America/Los_Angeles",
+    "stream": "https://twitch.tv/magic",
+    "estimated": false,
+    "source": "https://magic.gg/events/arena-limited-championship-tournament-rules",
+    "days": [
+      {
+        "date": "2027-01-16",
+        "start": "09:00",
+        "end": "18:00",
+        "subject": "Day 1"
+      },
+      {
+        "date": "2027-01-17",
+        "start": "09:00",
+        "end": "18:00",
+        "subject": "Day 2"
+      }
+    ]
+  },
+  {
     "name": "Pro Tour Nauctis",
     "kind": "pt",
     "details": "Nauctis Draft & Modern",

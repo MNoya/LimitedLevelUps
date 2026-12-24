@@ -17,6 +17,7 @@ CALENDAR = [
     {"name": "Arena Championship 13", "kind": "ac", "days": ["2026-10-24", "2026-10-25"]},
     {"name": "World Championship 32", "kind": "worlds", "days": ["2026-11-13", "2026-11-15"]},
 ]
+ALC = {"name": "Arena Limited Championship", "kind": "alc", "days": ["2027-01-16", "2027-01-17"]}
 AC_AFTER_WORLDS = {"name": "Arena Championship 14", "kind": "ac", "days": ["2026-11-20", "2026-11-22"]}
 
 
@@ -26,6 +27,7 @@ AC_AFTER_WORLDS = {"name": "Arena Championship 14", "kind": "ac", "days": ["2026
     (CALENDAR, date(2026, 11, 5), "📺🎉-ac13-watch-party"),
     (CALENDAR, date(2026, 11, 6), "📺🎉-worlds-watch-party"),
     (CALENDAR, date(2027, 1, 30), "📺🎉-worlds-watch-party"),
+    ([*CALENDAR, ALC], date(2027, 1, 9), "📺🎉-alc-watch-party"),
     ([*CALENDAR, AC_AFTER_WORLDS], date(2026, 11, 19), "📺🎉-worlds-watch-party"),
     ([*CALENDAR, AC_AFTER_WORLDS], date(2026, 11, 20), "📺🎉-ac14-watch-party"),
 ])
