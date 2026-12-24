@@ -7,6 +7,7 @@ import type { Ballot } from "../../data/setPoll";
 import { communityTiers, type CommunityRanking, type PendingSet, type RankedSet } from "../../data/setTierRanking";
 import { useLingeringTooltip } from "../../lib/use-lingering-tooltip";
 import { Tooltip } from "../Tooltip";
+import { FindableText } from "./FindableText";
 import { OwnTierChip } from "./OwnTierChip";
 import { SetDetailTooltip, ignoreRestoredFocus } from "./SetDetailCard";
 import { ReadOnlyTile, SetTiersBoard, type VotingTile } from "./SetTiersBoard";
@@ -135,7 +136,9 @@ const CommunityTile = memo(
           }}
           className="relative flex shrink-0 cursor-grab touch-pan-y select-none hover:brightness-125 [-webkit-touch-callout:none]"
         >
-          <ReadOnlyTile set={set} />
+          <ReadOnlyTile set={set}>
+            <FindableText text={set.name} />
+          </ReadOnlyTile>
           {ownScore === undefined ? null : (
             <OwnTierChip
               score={ownScore}

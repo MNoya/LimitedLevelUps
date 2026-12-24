@@ -3,6 +3,7 @@ import { draftFormat } from "../../data/draftFormats";
 import type { SetSummary } from "../../types/leaderboard";
 import { MOUSE_HOVERS } from "../../lib/pointer";
 import { Tooltip } from "../Tooltip";
+import { FindableText } from "./FindableText";
 
 export const SetNameTooltip = ({ set, disabled = false }: { set: SetSummary; disabled?: boolean }) => {
   const [open, setOpen] = useState(false);
@@ -11,7 +12,7 @@ export const SetNameTooltip = ({ set, disabled = false }: { set: SetSummary; dis
   }
   const format = draftFormat(set.code);
   if (!MOUSE_HOVERS) {
-    return <span className="sr-only">{set.name}</span>;
+    return <FindableText text={set.name} />;
   }
   return (
     <Tooltip
@@ -28,7 +29,7 @@ export const SetNameTooltip = ({ set, disabled = false }: { set: SetSummary; dis
       onOpenChange={(next) => setOpen(next && !disabled)}
     >
       <span className="absolute inset-0">
-        <span className="sr-only">{set.name}</span>
+        <FindableText text={set.name} />
       </span>
     </Tooltip>
   );

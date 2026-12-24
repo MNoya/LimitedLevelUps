@@ -6,6 +6,7 @@ import type { PendingSet } from "../../data/setTierRanking";
 import type { Ballot } from "../../data/setPoll";
 import { useLingeringTooltip } from "../../lib/use-lingering-tooltip";
 import { SetGlyph } from "../Brand";
+import { FindableText } from "./FindableText";
 import { OwnTierChip } from "./OwnTierChip";
 import { SetDetailTooltip, ignoreRestoredFocus } from "./SetDetailCard";
 
@@ -50,6 +51,7 @@ export const PendingSets = ({
                 className="relative flex size-11 items-center justify-center border border-border2 bg-surface transition-colors hover:border-white/60"
               >
                 <SetGlyph code={entry.set.code} size={24} className="text-subtle" />
+                <FindableText text={`${entry.set.name} ${entry.set.code}`} />
                 {entry.set.code in ownScores ? (
                   <OwnTierChip
                     score={ownScores[entry.set.code]}

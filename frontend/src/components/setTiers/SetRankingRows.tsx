@@ -7,6 +7,7 @@ import { SetGlyph } from "../Brand";
 import { TierHistogram } from "../setPoll/CommunityRanking";
 import { BlurredSetArt, ScoreNumber, TierChip } from "../setPoll/parts";
 import { Tooltip } from "../Tooltip";
+import { FindableText } from "./FindableText";
 import { OwnTierChip } from "./OwnTierChip";
 import { PendingSets } from "./PendingSets";
 import { ignoreRestoredFocus } from "./SetDetailCard";
@@ -38,6 +39,7 @@ export const SetRankingRows = memo(
                 <MedalRank rank={index + 1} className="w-[34px] text-[20px] lg:w-12 lg:text-[26px]" />
                 <span className="relative ml-[5.5%] flex w-7 shrink-0 items-center justify-center lg:ml-[3.5%] lg:w-9 min-[1600px]:ml-[5%] min-[1600px]:w-11">
                   <SetGlyph code={entry.set.code} size="clamp(26px, 2.2vw, 40px)" className="text-white" />
+                  <FindableText text={entry.set.code} />
                 </span>
                 <span className="relative flex min-w-0 flex-1 items-center justify-center px-1 lg:px-3">
                   <SetLogo set={entry.set} loading="lazy" />
