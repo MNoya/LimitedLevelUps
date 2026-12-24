@@ -40,7 +40,6 @@ def test_sole_member_leave_cancels_the_queue(session, open_queue):
 
     assert resolution.outcome == LEAVE_CANCELLED
     assert open_queue.status == pod_signals.STATUS_EXPIRED
-    assert resolution.set_code == "MH3"
 
 
 def test_leave_when_others_joined_keeps_the_queue_open(session, open_queue):
@@ -51,7 +50,7 @@ def test_leave_when_others_joined_keeps_the_queue_open(session, open_queue):
 
     assert resolution.outcome == LEAVE_LEFT
     assert open_queue.status == pod_signals.STATUS_OPEN
-    assert resolution.names == ["Liliana Vess"]
+    assert queue_member_count(session, MESSAGE_ID, "u2") == (True, 1)
 
 
 def test_leave_on_already_closed_queue_reports_gone(session, open_queue):

@@ -20,11 +20,13 @@ from discord.ext import commands
 
 from bot import audit, emojis
 from bot.config import settings
+from bot.discord_helpers import resolve_pod_chat_channel
 from bot.services import pod_launch, pod_rally
 from bot.services.pod_schedule import build_underfill_fired_message
 from bot.services.pod_active import active_manager_for_channel
 from bot.services.pod_draft_manager import set_rally_fired_hook
 from bot.services.pod_join_button import build_join_view
+from bot.services.pod_queue_line import queue_chat_lines
 from bot.services.pod_reminder_copy import RALLY_NO_POD, RALLY_NO_POD_NO_LAUNCHER
 
 log = logging.getLogger(__name__)
@@ -37,6 +39,7 @@ NOTICE_LIFETIME_S = 15
 @dataclass
 class PostedRally:
     event_id: str | None
+    signal_id: str | None
     name: str
     message: discord.Message
 
@@ -93,11 +96,15 @@ async def _rally(ctx: commands.Context, set_codes: Sequence[str] = (), thread_po
     if target is None:
         await ctx.send(await _no_pod_message(guild_id), suppress_embeds=True)
         return
+    chat = resolve_pod_chat_channel(ctx.bot)
+    if target.signal_id is not None and chat is not None and ctx.channel.id == chat.id:
+        await queue_chat_lines.sync(ctx.bot, target.signal_id, to_bottom=True)
+        return
     posted = await ctx.send(
         pod_rally.build_rally_line(target), view=_join_view(target), suppress_embeds=True,
         allowed_mentions=discord.AllowedMentions.none(),
     )
-    _LAST_RALLY[ctx.channel.id] = PostedRally(target.event_id, target.name, posted)
+    _LAST_RALLY[ctx.channel.id] = PostedRally(target.event_id, target.signal_id, target.name, posted)
     audit.event("pod_rally", user_id=str(ctx.author.id), channel_id=str(ctx.channel.id), kind=target.kind)
     log.info(f"pod: {ctx.author} rallied {target.kind} pod '{target.name}' in channel {ctx.channel.id}")
 
@@ -114,9 +121,12 @@ async def finish_rally_on_start(bot, event_id: str, player_count: int, thread_ur
     static post in whichever channel someone called it from, so left alone it would keep asking for players
     for a pod that is already drafting. Editing it in place keeps the caller's own `!pod` message answered
     instead of deleting the reply and leaving the question hanging with no context above it. The record stays
-    tracked, so the channel's next rally retires it like any other."""
+    tracked, so the channel's next rally retires it like any other. A rally for a queue predates the pod's event
+    and is found by the queue's own id."""
+    queue_id = await asyncio.to_thread(pod_launch.queue_id_for_event_sync, event_id)
     for rally in list(_LAST_RALLY.values()):
-        if rally.event_id != event_id:
+        from_this_queue = queue_id is not None and rally.signal_id == queue_id
+        if rally.event_id != event_id and not from_this_queue:
             continue
         record = build_underfill_fired_message(rally.name, player_count, thread_url)
         try:

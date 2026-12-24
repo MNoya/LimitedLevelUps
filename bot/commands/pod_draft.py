@@ -26,7 +26,6 @@ from bot.services.lobby_embed import guard_ready_check, open_settings_panel
 from bot.services.pod_active import (
     ACTIVE_POD_MANAGERS,
     set_card_phase_hook,
-    set_pod_card_hook,
     set_role_holders_hook,
     set_rsvp_roster_hook,
 )
@@ -73,7 +72,6 @@ from bot.services.pod_drafts import (
 )
 from bot.commands.pod_rsvp import (
     fetch_channel,
-    post_pod_card,
     reflect_format_change,
     refresh_card_embed,
     reschedule_event,
@@ -1229,7 +1227,6 @@ async def setup(bot: commands.Bot) -> None:
     set_seeding_repost_hook(repost_seeding_table)
     set_card_refresh_hook(refresh_card_embed)
     set_card_phase_hook(refresh_card_embed)
-    set_pod_card_hook(post_pod_card)
     set_rsvp_roster_hook(pod_launch.lobby_rosters_for_event)
     set_role_holders_hook(lambda role_name: role_member_ids(_home_guild(bot), role_name))
     await bot.add_cog(PodDraft(bot))

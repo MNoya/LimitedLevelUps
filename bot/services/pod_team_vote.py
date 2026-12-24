@@ -121,10 +121,8 @@ async def find_team_vote_card(thread: discord.Thread, event_id: str) -> discord.
     target = f"{VOTE_BUTTON_PREFIX}:{SIDE_TEAM}:{event_id}"
     try:
         async for message in thread.history(limit=50):
-            for row in message.components:
-                for child in getattr(row, "children", []):
-                    if getattr(child, "custom_id", None) == target:
-                        return message
+            if target in pod_vote_card.button_ids(message):
+                return message
     except discord.HTTPException:
         return None
     return None

@@ -75,14 +75,6 @@ def test_card_surfaces_follow_the_same_card(session, with_signal, expected):
     assert pod_launch.event_card_surfaces_sync(event_id) == expected
 
 
-def test_recording_a_card_moves_the_pod_onto_it(session):
-    event_id = _event(session)
-
-    pod_launch.record_pod_card_sync(event_id, "chan-own", "msg-own")
-
-    assert pod_launch.pod_card_ref_sync(event_id) == ("chan-own", "msg-own", None)
-
-
 def test_a_mocks_reposted_card_is_not_a_pod_card(session):
     event_id = _event(session, card_channel_id="chan-own", card_message_id="msg-own")
     session.execute(update(PodDraftEvent).where(PodDraftEvent.id == event_id).values(kind="mock"))

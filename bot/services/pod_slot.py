@@ -44,9 +44,9 @@ def _dated_pod_name(set_code: str, event_time: datetime, label: str) -> str:
     return f"{format_display(set_code)} {local:%b %-d} {label}"
 
 
-def queue_display_name(set_code: str, event_time: datetime) -> str:
-    local = event_time.astimezone(SCHEDULE_TZ)
-    return f"{format_display(set_code)} {local:%b %-d} Pod Draft Queue"
+def queue_display_name(set_code: str, event_time: datetime, run: PracticeRun | None = None) -> str:
+    kind = run.label if run is not None else "Pod Draft"
+    return _dated_pod_name(set_code, event_time, f"{kind} Queue")
 
 
 def next_collision_index(names: Iterable[str], index_re: re.Pattern[str] = COLLISION_INDEX_RE) -> int:

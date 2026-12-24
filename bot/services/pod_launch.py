@@ -45,7 +45,7 @@ from bot.services.pod_confirm import (
     ready_to_open_early,
 )
 from bot.services.pod_contested_seats import contested_seats_body, contested_seats_sync
-from bot.services.pod_practice import practice_for_event
+from bot.services.pod_practice import PracticeRun, practice_for_event, practice_run_offered
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
     pod_base_name,
@@ -89,7 +89,13 @@ from bot.services.pod_active import ACTIVE_POD_MANAGERS
 from bot.services.pod_organizer_rotation import add_organizer_on_duty
 from bot.services.pod_signals import SCHEDULE_TZ, slot_event_time
 from bot.services.pod_format_schedule import formats_on, latest_on, schedule_overlay
-from bot.services.pod_slot import COLLISION_INDEX_RE, next_collision_index, pod_display_name, pod_event_date
+from bot.services.pod_slot import (
+    COLLISION_INDEX_RE,
+    next_collision_index,
+    pod_display_name,
+    pod_event_date,
+    queue_display_name,
+)
 from bot.sets import active_set_code
 from bot.tasks.pod_draft_reminder import (
     build_attendance_hold_body,
@@ -142,17 +148,12 @@ class SignalState:
     slot_time: datetime | None
     event_id: str | None
     set_code: str | None
-    created_at: datetime | None = None
-    opened_by: str | None = None
-    notify_role: str | None = None
-    description: str | None = None
     format_locked: bool = False
 
 
 @dataclass(frozen=True)
 class ToggleResult:
     state: SignalState
-    names: list[str]
     joined: bool
     changed: bool
     closed: bool
@@ -177,16 +178,9 @@ class BoardLeave:
 class LeaveResolution:
     """Outcome of the last-player Leave confirmation. `cancelled` when the confirmer was still the only
     member and the queue was closed; `left` when others joined during the prompt so the confirmer was
-    just removed and the queue stays open; `gone` when the signal had already closed. `names`, `set_code`,
-    `created_at`, `opened_by`, `notify_role`, and `description` re-render the still-open card on the
-    `left` path."""
+    just removed and the queue stays open; `gone` when the signal had already closed."""
     outcome: str
-    names: list[str]
-    set_code: str | None
-    created_at: datetime | None
-    opened_by: str | None
-    notify_role: str | None = None
-    description: str | None = None
+    signal_id: str | None
 
 
 LEAVE_CANCELLED = "cancelled"
@@ -609,8 +603,8 @@ def open_slot_for_bucket_sync(bucket_key: str, now: datetime) -> tuple[str, str,
 
 def create_queue_signal_sync(
     *, guild_id: str, channel_id: str, message_id: str, signal_date: date, opened_by: str,
-    set_code: str | None = None, pairing_mode: str | None = None, seating_mode: str | None = None,
-    pick_timer: int | None = None, notify_role: str | None = None, description: str | None = None,
+    set_code: str | None = None, pick_timer: int | None = None, notify_role: str | None = None,
+    description: str | None = None,
 ) -> str:
     with SessionLocal() as session:
         signal = PodSignal(
@@ -622,8 +616,6 @@ def create_queue_signal_sync(
             signal_date=signal_date,
             opened_by=opened_by,
             set_code=set_code,
-            pairing_mode=pairing_mode,
-            seating_mode=seating_mode,
             pick_timer=pick_timer,
             notify_role=notify_role,
             description=description,
@@ -635,57 +627,91 @@ def create_queue_signal_sync(
 
 
 @dataclass(frozen=True)
-class QueuePresets:
-    set_code: str | None
-    pairing_mode: str | None
-    seating_mode: str | None
+class QueueSnapshot:
+    signal_id: str
+    status: str
+    guild_id: str
+    channel_id: str
+    message_id: str
+    thread_id: str | None
+    thread_message_id: str | None
+    event_id: str | None
+    set_code: str
     pick_timer: int | None
+    notify_role: str | None
+    description: str | None
+    opened_at: datetime
+    opened_by: str | None
+    player_ids: list[str]
+    names: list[str]
+
+    @property
+    def is_open(self) -> bool:
+        return self.status == pod_signals.STATUS_OPEN
+
+    @property
+    def practice(self) -> PracticeRun | None:
+        run = practice_run_offered(self.set_code, self.opened_at)
+        if run is None or run.role_name != self.notify_role:
+            return None
+        return run
+
+    @property
+    def name(self) -> str:
+        return queue_display_name(self.set_code, self.opened_at, self.practice)
+
+    @property
+    def jump_url(self) -> str:
+        return f"https://discord.com/channels/{self.guild_id}/{self.channel_id}/{self.message_id}"
 
 
-def queue_presets_sync(signal_id: str) -> QueuePresets:
-    """The set + pairing / seating / pick-timer chosen in the /draft launcher, applied to the pod once
-    its queue fires. All None when the pod was opened without presets (defaults to the active set)."""
+def queue_snapshot_sync(signal_id: str) -> QueueSnapshot | None:
     with SessionLocal() as session:
         signal = session.get(PodSignal, signal_id)
-        if signal is None:
-            return QueuePresets(None, None, None, None)
-        return QueuePresets(
-            signal.set_code, signal.pairing_mode, signal.seating_mode, signal.pick_timer,
-        )
+        return _queue_snapshot(session, signal) if signal is not None else None
 
 
-def queue_opener_sync(signal_id: str) -> tuple[datetime | None, str | None]:
-    """(opened_at, opened_by) for a queue signal, so a closed card can still credit who opened it."""
+def queue_snapshot_for_card_sync(message_id: str) -> QueueSnapshot | None:
     with SessionLocal() as session:
-        signal = session.get(PodSignal, signal_id)
-        if signal is None:
-            return None, None
-        return signal.created_at, signal.opened_by
+        signal = _signal_by_message_bucket(session, message_id, pod_signals.QUEUE_BUCKET)
+        return _queue_snapshot(session, signal) if signal is not None else None
 
 
-def queue_member_names_sync(signal_id: str) -> list[str]:
-    """Display names still in the queue, so a timed-out card keeps showing who was around."""
+def _queue_snapshot(session: Session, signal: PodSignal) -> QueueSnapshot:
+    players = _member_rows(session, signal.id)
+    return QueueSnapshot(
+        signal_id=signal.id, status=signal.status, guild_id=signal.guild_id, channel_id=signal.channel_id,
+        message_id=signal.message_id, thread_id=signal.discussion_thread_id,
+        thread_message_id=signal.thread_message_id, event_id=signal.event_id,
+        set_code=signal.set_code or active_set_code(), pick_timer=signal.pick_timer,
+        notify_role=signal.notify_role, description=signal.description, opened_at=signal.created_at,
+        opened_by=signal.opened_by, player_ids=[discord_id for discord_id, _ in players],
+        names=[name for _, name in players],
+    )
+
+
+def open_queue_ids_sync() -> list[str]:
     with SessionLocal() as session:
-        return _member_names(session, signal_id)
+        return list(session.execute(
+            select(PodSignal.id).where(
+                PodSignal.kind == pod_signals.KIND_QUEUE, PodSignal.status == pod_signals.STATUS_OPEN,
+            )
+        ).scalars())
 
 
-def set_discussion_thread_sync(signal_id: str, thread_id: str) -> None:
+def queue_id_for_event_sync(event_id: str) -> str | None:
+    with SessionLocal() as session:
+        return session.execute(
+            select(PodSignal.id).where(PodSignal.event_id == event_id, PodSignal.kind == pod_signals.KIND_QUEUE)
+        ).scalar_one_or_none()
+
+
+def set_queue_thread_sync(signal_id: str, thread_id: str) -> None:
     with SessionLocal() as session:
         signal = session.get(PodSignal, signal_id)
         if signal is not None:
             signal.discussion_thread_id = thread_id
             session.commit()
-
-
-def discussion_thread_id_sync(message_id: str) -> str | None:
-    """The standalone discussion thread's id for a queue card, keyed by the card message id."""
-    with SessionLocal() as session:
-        return session.execute(
-            select(PodSignal.discussion_thread_id).where(
-                PodSignal.message_id == message_id,
-                PodSignal.bucket == pod_signals.QUEUE_BUCKET,
-            )
-        ).scalar_one_or_none()
 
 
 @dataclass(frozen=True)
@@ -913,7 +939,7 @@ def set_membership(
     now = datetime.now(timezone.utc)
     if _lazy_status(signal.status, signal.slot_time, now) == pod_signals.STATUS_EXPIRED:
         names = _member_names(session, signal.id)
-        return ToggleResult(_state(signal, len(names)), names, joined=False, changed=False, closed=True)
+        return ToggleResult(_state(signal, len(names)), joined=False, changed=False, closed=True)
 
     existing = session.execute(
         select(PodSignalMember).where(
@@ -941,7 +967,7 @@ def set_membership(
         changed = True
     session.flush()
     names = _member_names(session, signal.id)
-    return ToggleResult(_state(signal, len(names)), names, joined=joined, changed=changed, closed=False)
+    return ToggleResult(_state(signal, len(names)), joined=joined, changed=changed, closed=False)
 
 
 def set_membership_sync(
@@ -971,33 +997,21 @@ def queue_member_count_sync(message_id: str, discord_user_id: str) -> tuple[bool
 
 
 def resolve_last_leave(session: Session, message_id: str, discord_user_id: str) -> LeaveResolution:
-    """Settle a confirmed last-player Leave. Cancels the queue only if the confirmer is still the sole
-    member; if anyone joined during the prompt the confirmer is just removed and the queue stays open.
-    Does not commit."""
+    """Take the confirmer off the queue, and close it unless someone joined during the prompt. Does not commit."""
     signal = _signal_by_message_bucket(session, message_id, pod_signals.QUEUE_BUCKET)
     if signal is None or signal.status != pod_signals.STATUS_OPEN:
-        return LeaveResolution(LEAVE_GONE, [], None, None, None)
-    member_ids = session.execute(
-        select(PodSignalMember.discord_user_id).where(PodSignalMember.signal_id == signal.id)
-    ).scalars().all()
-    if discord_user_id in member_ids and len(member_ids) > 1:
-        session.execute(
-            delete(PodSignalMember).where(
-                PodSignalMember.signal_id == signal.id,
-                PodSignalMember.discord_user_id == discord_user_id,
-            )
+        return LeaveResolution(LEAVE_GONE, signal.id if signal is not None else None)
+    session.execute(
+        delete(PodSignalMember).where(
+            PodSignalMember.signal_id == signal.id,
+            PodSignalMember.discord_user_id == discord_user_id,
         )
-        session.flush()
-        names = _member_names(session, signal.id)
-        return LeaveResolution(
-            LEAVE_LEFT, names, signal.set_code, signal.created_at, signal.opened_by,
-            signal.notify_role, signal.description,
-        )
-    signal.status = pod_signals.STATUS_EXPIRED
-    return LeaveResolution(
-        LEAVE_CANCELLED, [], signal.set_code, signal.created_at, signal.opened_by,
-        signal.notify_role, signal.description,
     )
+    session.flush()
+    if _member_names(session, signal.id):
+        return LeaveResolution(LEAVE_LEFT, signal.id)
+    signal.status = pod_signals.STATUS_EXPIRED
+    return LeaveResolution(LEAVE_CANCELLED, signal.id)
 
 
 def resolve_last_leave_sync(message_id: str, discord_user_id: str) -> LeaveResolution:
@@ -1024,14 +1038,14 @@ def claim_fire_sync(signal_id: str) -> bool:
         return claimed
 
 
-def claim_slot_fire_sync(signal_id: str) -> bool:
-    """Claim a launcher slot's fire, but only while it still holds a full pod: signups can leave between the
-    press that filled it and this claim."""
+def claim_fire_with_players_sync(signal_id: str, min_players: int) -> bool:
+    """Claim a slot's or a queue's fire, but only while it still holds enough players: signups can leave between
+    the press that asks for the fire and this claim."""
     with SessionLocal() as session:
         signal = session.get(PodSignal, signal_id)
         if signal is None:
             return False
-        if not pod_signals.should_fire(len(signal.members), settings.pod_signal_fire_threshold):
+        if not pod_signals.should_fire(len(signal.members), min_players):
             return False
         claimed = claim_fire(session, signal_id)
         session.commit()
@@ -1064,7 +1078,7 @@ def release_fire_sync(signal_id: str) -> None:
 
 
 def claim_one_more_ping_sync(signal_id: str, quiet_minutes: int) -> bool:
-    """Atomically claim the one one-short-of-firing ping a queue gets. True only for a still-open
+    """Atomically claim the one ping a queue gets when it is close to full. True only for a still-open
     signal that is older than the quiet window and hasn't pinged yet, so fast-filling queues stay
     silent and concurrent joins can't double-ping."""
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=quiet_minutes)
@@ -1340,14 +1354,6 @@ def event_thread_id_sync(event_id: str) -> str | None:
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
         return event.discord_thread_id if event else None
-
-
-def signal_message_ref_sync(signal_id: str) -> tuple[str, str] | None:
-    with SessionLocal() as session:
-        row = session.execute(
-            select(PodSignal.channel_id, PodSignal.message_id).where(PodSignal.id == signal_id)
-        ).first()
-    return (row[0], row[1]) if row else None
 
 
 def slot_occupied_by_any_pod_sync(slot_time: datetime) -> bool:
@@ -1945,18 +1951,6 @@ def move_scheduled_card_sync(event_id: str, message_id: str, thread_id: str) -> 
         session.commit()
 
 
-def scheduled_card_opener_sync(event_id: str) -> str | None:
-    """The discord user id of whoever scheduled this pod with /draft, so a full card re-render keeps
-    crediting them. None for every pod the launcher or a job created."""
-    with SessionLocal() as session:
-        row = session.execute(
-            select(PodSignal.opened_by).where(
-                PodSignal.event_id == event_id, PodSignal.kind == pod_signals.KIND_SCHEDULED
-            )
-        ).first()
-    return row[0] if row else None
-
-
 def event_opener_sync(event_id: str) -> str | None:
     """Discord user id of whoever created this pod with /draft, queue or scheduled. None for a pod the
     launcher or a job opened, which no one person owns."""
@@ -1989,15 +1983,6 @@ def own_card_ref_sync(event_id: str) -> tuple[str, str] | None:
     if row is None or not row[0] or not row[1]:
         return None
     return row[0], row[1]
-
-
-def record_pod_card_sync(event_id: str, channel_id: str, message_id: str) -> None:
-    with SessionLocal() as session:
-        session.execute(
-            update(PodDraftEvent).where(PodDraftEvent.id == event_id)
-            .values(card_channel_id=channel_id, card_message_id=message_id)
-        )
-        session.commit()
 
 
 def set_thread_message_sync(signal_id: str, thread_message_id: str) -> None:
@@ -2039,8 +2024,8 @@ def dedupe_thread_name(channel: discord.TextChannel, base_name: str) -> str:
 
     Reads the guild's cached active threads only — no API call — and reuses the collision-index scheme
     behind ` - Table N`, so back-to-back queues for one slot stay distinguishable without ever
-    renumbering past a finished, archived thread. Used for queue discussion threads, which carry no
-    pod_draft_events row; pod events dedupe against the DB via `dedupe_pod_name`.
+    renumbering past a finished, archived thread. Used for queue threads, which carry no pod_draft_events
+    row until the queue fires; pod events dedupe against the DB via `dedupe_pod_name`.
     """
     live = [
         thread.name for thread in channel.threads
@@ -2081,74 +2066,62 @@ async def dedupe_pod_name(channel: discord.TextChannel, base_name: str) -> str:
     return await asyncio.to_thread(dedupe_pod_name_sync, base_name, live_names)
 
 
-async def launch_from_signal(
-    bot: commands.Bot, signal_id: str, *, set_code: str, event_time: datetime,
-    name: str, open_now: bool,
+async def launch_queue(
+    bot: commands.Bot, signal_id: str, *, set_code: str, event_time: datetime, name: str,
 ) -> str | None:
-    """Create the thread + PodDraftEvent for a claimed signal, then open (or arm) the lobby. Returns
-    the event id, or None if the coordination channel is unreachable. Participants are not pre-seeded:
-    the live Draftmancer session is authoritative, matching record_mock_event.
-
-    An open-now pod anchors its thread on a pod card of its own, so the pod still leaves standings in the
-    channel. A scheduled pod anchors its thread on the message carrying the start time.
-
-    The pairing and seating the opener picked in the launcher are written at insert, so the pod is born
-    with them and every surface reads them on its first render with nothing to correct afterwards."""
-    channel = await _fetch_text_channel(bot, settings.pod_draft_channel_id)
+    queue = await asyncio.to_thread(queue_snapshot_sync, signal_id)
+    channel = await _fetch_text_channel(bot, int(queue.channel_id)) if queue is not None else None
     if channel is None:
-        log.error(f"launch_from_signal: coordination channel {settings.pod_draft_channel_id} unreachable")
+        log.error(f"launch_queue: the channel of queue {signal_id} is unreachable")
         return None
 
     name = await dedupe_pod_name(channel, name)
-    roster = await asyncio.to_thread(queue_member_names_sync, signal_id)
-    try:
-        if open_now:
-            anchor = await pod_active.post_pod_card(
-                channel, name=name, event_time=event_time, set_code=set_code, roster=roster,
-            )
-        else:
-            unix = int(event_time.timestamp())
-            anchor = await channel.send(f"🚀 **{name}** is set for <t:{unix}:F> (<t:{unix}:R>)")
-        if anchor is None:
-            thread = await channel.create_thread(name=name[:100], type=discord.ChannelType.public_thread)
-        else:
-            thread = await anchor.create_thread(name=name[:100])
-    except discord.HTTPException:
-        log.warning("launch_from_signal: could not create pod thread", exc_info=True)
+    thread = await _pod_thread_for_queue(bot, channel, queue, name)
+    if thread is None:
         return None
 
-    def _create() -> tuple[str, bool]:
-        with SessionLocal() as session:
-            event = record_ondemand_event(
-                session, set_code=set_code, event_time=event_time, name=name,
-                discord_thread_id=str(thread.id),
-            )
-            signal = session.get(PodSignal, signal_id)
-            chose_pairing = signal is not None and bool(signal.pairing_mode)
-            if signal is not None:
-                event.description = signal.description
-                if signal.pairing_mode:
-                    event.pairing_mode = signal.pairing_mode
-                if signal.seating_mode:
-                    event.seating_mode = signal.seating_mode
-            session.commit()
-            return event.id, chose_pairing
-
-    event_id, chose_pairing = await asyncio.to_thread(_create)
+    event_id = await asyncio.to_thread(
+        _record_queue_pod_sync, queue, set_code, event_time, name, str(thread.id),
+    )
     await add_organizer_on_duty(thread, event_id)
-    await asyncio.to_thread(link_event_sync, signal_id, event_id)
-    if open_now and anchor is not None:
-        await asyncio.to_thread(record_pod_card_sync, event_id, str(channel.id), str(anchor.id))
-
-    if open_now:
-        await open_ondemand_lobby(bot, event_id, pairing_chosen=chose_pairing)
-    else:
-        _arm_open(bot, event_id, event_time)
+    pod_active.notify_card_phase(bot, event_id)
+    await open_ondemand_lobby(bot, event_id)
     return event_id
 
 
+async def _pod_thread_for_queue(
+    bot: commands.Bot, channel: discord.TextChannel, queue: QueueSnapshot, name: str,
+) -> discord.Thread | None:
+    thread = await fetch_pod_thread(bot, int(queue.thread_id)) if queue.thread_id is not None else None
+    try:
+        if thread is None:
+            return await channel.get_partial_message(int(queue.message_id)).create_thread(name=name[:100])
+        await thread.edit(name=name[:100], archived=False)
+    except discord.HTTPException:
+        log.warning(f"launch_queue: could not prepare the thread of queue {queue.signal_id}", exc_info=True)
+    return thread
+
+
+def _record_queue_pod_sync(
+    queue: QueueSnapshot, set_code: str, event_time: datetime, name: str, thread_id: str,
+) -> str:
+    with SessionLocal() as session:
+        event = record_ondemand_event(
+            session, set_code=set_code, event_time=event_time, name=name, discord_thread_id=thread_id,
+        )
+        event.description = queue.description
+        event.card_channel_id = queue.channel_id
+        event.card_message_id = queue.message_id
+        signal = session.get(PodSignal, queue.signal_id)
+        if signal is not None:
+            signal.event_id = event.id
+            signal.discussion_thread_id = None
+        session.commit()
+        return event.id
+
+
 async def open_ondemand_lobby(
-    bot: commands.Bot, event_id: str, allow_hold: bool = True, *, pairing_chosen: bool = False,
+    bot: commands.Bot, event_id: str, allow_hold: bool = True,
 ) -> None:
     """Own the Draftmancer session, post its link, ping seat holders and list who wants the last Practice seats"""
     loaded = await asyncio.to_thread(_load_event_for_lobby_sync, event_id)
@@ -2191,7 +2164,6 @@ async def open_ondemand_lobby(
         bot, event_id, session_id, thread_id, set_code, expected,
         event_name=event_name, draftmancer_url=draftmancer_url,
         rsvps_yes=display_names, rsvps_unconfirmed=unconfirmed_names, rsvps_maybe=maybe_names,
-        pairing_chosen=pairing_chosen,
     )
     if manager is not None and not await manager.await_ownership():
         manager, session_id = await _reseat_on_fresh_session(
@@ -2889,31 +2861,10 @@ def arm_queue_teardown(bot: commands.Bot, signal_id: str, teardown_time: datetim
 
 
 async def fire_queue_teardown(signal_id: str) -> None:
-    """Close an idle queue: swap the card for its closed state, which carries no buttons."""
-    from bot.commands.pod_queue import PodQueueView, queue_inactivity_close_reason, queue_role_mention
-
     if not await asyncio.to_thread(expire_signal_sync, signal_id):
         return
-    ref = await asyncio.to_thread(signal_message_ref_sync, signal_id)
-    if ref is None or _bot is None:
-        return
-    channel_id, message_id = ref
-    channel = await _fetch_text_channel(_bot, int(channel_id))
-    if channel is None:
-        return
-    presets = await asyncio.to_thread(queue_presets_sync, signal_id)
-    opened_at, opened_by = await asyncio.to_thread(queue_opener_sync, signal_id)
-    names = await asyncio.to_thread(queue_member_names_sync, signal_id)
-    try:
-        message = await channel.fetch_message(int(message_id))
-        closed_view = PodQueueView(
-            names=names, role_mention=queue_role_mention(channel.guild),
-            close_reason=queue_inactivity_close_reason(), set_code=presets.set_code,
-            opened_at=opened_at, opened_by=opened_by,
-        )
-        await message.edit(view=closed_view)
-    except discord.HTTPException:
-        log.warning(f"fire_queue_teardown: could not edit queue message {message_id}", exc_info=True)
+    if _bot is not None and _QUEUE_IDLE_HOOK is not None:
+        await _QUEUE_IDLE_HOOK(_bot, signal_id)
 
 
 async def rearm_signals(bot: commands.Bot) -> None:
@@ -2941,7 +2892,7 @@ async def rearm_signals(bot: commands.Bot) -> None:
         elif kind == pod_signals.KIND_QUEUE:
             teardown = pod_signals.teardown_at(last_activity, settings.pod_queue_inactivity_minutes)
             if teardown <= now:
-                await asyncio.to_thread(expire_signal_sync, signal_id)
+                await fire_queue_teardown(signal_id)
             else:
                 arm_queue_teardown(bot, signal_id, teardown)
 
@@ -2967,6 +2918,7 @@ def _load_rearm_rows_sync() -> tuple[list[tuple], list[tuple]]:
 _bot: commands.Bot | None = None
 
 _SLOT_ROLL_HOOK = None
+_QUEUE_IDLE_HOOK = None
 
 
 def init_launch(bot: commands.Bot) -> None:
@@ -2976,6 +2928,11 @@ def init_launch(bot: commands.Bot) -> None:
     _bot = bot
     set_card_close_hook(close_event_card)
     set_pod_cancel_hook(retire_canceled_pod)
+
+
+def set_queue_idle_hook(callback) -> None:
+    global _QUEUE_IDLE_HOOK
+    _QUEUE_IDLE_HOOK = callback
 
 
 def set_slot_roll_hook(callback) -> None:
@@ -3275,8 +3232,7 @@ def format_locked_for_event_sync(event_id: str) -> bool:
 def _state(signal: PodSignal, count: int) -> SignalState:
     return SignalState(
         signal.id, signal.kind, signal.bucket, signal.status, count, signal.slot_time, signal.event_id,
-        signal.set_code, signal.created_at, signal.opened_by, signal.notify_role, signal.description,
-        signal.format_locked,
+        signal.set_code, signal.format_locked,
     )
 
 

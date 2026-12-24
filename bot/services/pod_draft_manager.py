@@ -4053,9 +4053,7 @@ async def start_manager(
     rsvps_maybe: list[str] | None = None,
     reconnect: bool = False,
     created_by: str | None = None,
-    pairing_chosen: bool = False,
 ) -> PodDraftManager | None:
-    """`pairing_chosen` marks a launcher that committed a pairing, so the ready check stops offering one"""
     existing = ACTIVE_POD_MANAGERS.get(event_id)
     if existing is not None:
         log.info(f"[LIFECYCLE] start_manager.already_active event={event_id}")
@@ -4072,7 +4070,6 @@ async def start_manager(
     persisted_seating = await asyncio.to_thread(load_event_seating_mode_sync, event_id)
     if persisted_seating:
         manager.seating_mode = persisted_seating
-    manager.pairing_set_by_user = pairing_chosen
     stored_setup = await asyncio.to_thread(pod_event_settings.load_sync, event_id)
     pod_event_settings.apply_to_manager(manager, stored_setup)
     manager.scheduled_start = await asyncio.to_thread(load_event_time_sync, event_id)

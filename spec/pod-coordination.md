@@ -164,7 +164,7 @@ A reported result can be corrected until a later round reports. In a bracket pod
 
 Once the pod result is up, its thread signs off with a thank-you, a link to that post, and a **Play Again** button that signs you up for the same time slot and format on the next day, whenever that format is on the next day's schedule. A pod played outside the launcher's slots is invited to the slot closest to a day after it played. The sign-off waits for the result post, so it is the last thing the thread says, and it goes out anyway a few minutes later if no result post ever lands. The result also goes on that day's retired launcher, an On This Day list of every pod the day played with its winner, whose name links to that pod's page on the website.
 
-Every pod also leaves its final standings in the channel, on the card its thread hangs off. Pods that never gathered signups post a card of their own when they open, so a queue pod and a second table end the night with the same standings card as a scheduled pod.
+Every pod also leaves its final standings in the channel, on the card its thread hangs off. A queue turns its own card into the pod's card when it starts, and a second table posts one when it opens, so both end the night with the same standings card as a scheduled pod.
 
 ## The pod season
 
@@ -204,9 +204,11 @@ While a pod is closed, sign in with Discord on the website to see your own deck 
 
 ## For mods
 
-Beyond the daily launcher, you can schedule a pod at any time with the `/draft` command. Pick "Right now" to open a live lobby immediately, or pick a time to post a scheduled signup card. You can preset the set, pairing style, and pick timer. The signup buttons and thread work the same as a launcher pod.
+Beyond the daily launcher, you can schedule a pod at any time with the `/draft` command. Pick "Right now" to open a queue that starts as soon as 8 players join, or pick a time to post a scheduled signup card. You can preset the set, pairing style, and pick timer. The signup buttons and thread work the same as a launcher pod.
 
-Notify starts off, so the pod pings nobody until you turn it on. Anyone can run `/draft`, and a pod that nobody asked for should not wake a role at a bad hour. A quiet pod still reaches the channel on its own once it is short of players. Either way the bot posts one line where you ran the command, naming the pod and linking its card, and a scheduled card carries your name in its footer so players can see who organized it.
+A queue always goes to pod coordination, wherever the command was typed, so nobody has to be let into a private thread to join one. It is one card with one thread: players join on either, talk in the thread while it fills, and the Draftmancer lobby opens in that same thread at 8 players. At 6 players a card in the thread asks the queue to vote: start now or wait for 8. The lobby opens as soon as a majority votes to start, 4 of 6 or of 7, and until then votes can change. Only players in the queue can vote, and leaving the queue removes the vote. From then on `!pod` in any channel calls players for that queue ahead of a pod scheduled for later. After 3 hours with no new player the card closes and the thread is archived. While it is open, one line in pod-draft-chat counts the players still needed and moves back to the bottom when chat buries it. That line pings the queue role once, at 5 or at 7 players, and never in the queue's first 30 minutes. With the ping when it opens that is two at most, the same as a scheduled pod.
+
+Notify starts on for a queue, since a queue that nobody hears about rarely fills, and off for a scheduled pod, which has hours to gather and reaches the channel on its own once it is short of players. `/draft` typed in the ALC practice thread starts with ALC Practice on, so the pod pings that role and seats its players first. Either way the bot posts one line where you ran the command, naming the pod and linking its card, and the card names who opened it.
 
 Which formats a day offers is a table in the bot's code, so ask for a change ahead of time. A pod that already exists can change format from its lobby Settings panel. Both the `/draft` set picker and that Settings picker carry a **Write-in Code** option: type a set code for a set, or a CubeCobra cube name or link to draft any cube that is not on the list.
 

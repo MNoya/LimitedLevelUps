@@ -68,7 +68,6 @@ def clear_seat_shuffle(event_id: str) -> None:
 _CARD_PHASE_HOOK = None
 _POD_DRAFTING_HOOK = None
 _POD_COMPLETE_HOOK = None
-_POD_CARD_HOOK = None
 _PODIUM_POSTED_HOOK = None
 _DECKS_CHANGED_HOOK = None
 _CHAMPIONSHIP_CROWNED_HOOK = None
@@ -116,13 +115,6 @@ def set_championship_crowned_hook(callback) -> None:
     _CHAMPIONSHIP_CROWNED_HOOK = callback
 
 
-def set_pod_card_hook(callback) -> None:
-    """pod_rsvp registers the pod-card poster here so a pod born in the service layer can post one
-    without importing the command module."""
-    global _POD_CARD_HOOK
-    _POD_CARD_HOOK = callback
-
-
 def set_rsvp_roster_hook(callback) -> None:
     """pod_launch registers the live signal re-derivation here so a manager can refresh the roster it
     waits on without importing pod_launch, which imports the manager back."""
@@ -159,13 +151,6 @@ async def lobby_rosters_for(event_id: str):
     if _RSVP_ROSTER_HOOK is None:
         return None
     return await _RSVP_ROSTER_HOOK(event_id)
-
-
-async def post_pod_card(channel, *, name: str, event_time, set_code: str, roster=None):
-    """The card a pod with no scheduled signal owns, or None if the hook is unset or the post failed."""
-    if _POD_CARD_HOOK is None:
-        return None
-    return await _POD_CARD_HOOK(channel, name=name, event_time=event_time, set_code=set_code, roster=roster)
 
 
 def notify_card_phase(bot, event_id: str) -> None:

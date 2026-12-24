@@ -1,19 +1,8 @@
-"""Dynamic pod queue (Feature B) — the present-tense counterpart to the daily poll.
-
-`/pod-queue` posts a live "who's around right now" queue. The instant the fire threshold is reached
-the bot creates the thread + Draftmancer lobby immediately (open_now). Staleness follows Amelas/
-DraftBot: no per-entry expiry, one inactivity window that resets on each join.
-
-The queue message is one Components V2 card and the single interactive surface. A V2 card and an
-embed look identical, but text in a V2 TextDisplay counts as message content for notifications
-while an embed's does not, so the role ping lives inside the card and needs no bare content line
-above it. The persistent view re-attaches on restart, and closure is enforced in the DB, so a
-stale button goes inert on click and never becomes a dead duplicate card.
-"""
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 import discord
@@ -22,12 +11,13 @@ from discord.ext import commands
 
 from bot import emojis
 from bot.commands import descriptions as desc
-from bot.commands.messages import MSG_LOBBY_GATHERING, MSG_PLAYERS_JOINED, MSG_SET_CODE_PLACEHOLDER
-from bot.commands.pod_rsvp import parse_new_time, post_scheduled_card
+from bot.commands.messages import MSG_SET_CODE_PLACEHOLDER
+from bot.commands.pod_rsvp import CARD_PRACTICE_NOTE, fetch_channel, parse_new_time, post_scheduled_card
 from bot.config import settings
-from bot.discord_helpers import NBSP, resolve_pod_chat_channel, run_detached
+from bot.discord_helpers import NBSP, RenderQueue, resolve_pod_chat_channel, run_detached
 from bot.services import pod_format_interest as fi
 from bot.services import pod_launch
+from bot.services import pod_queue_vote
 from bot.services.pod_draft_manager import set_event_pick_timer
 from bot.services.pod_format import (
     default_pick_timer_for, format_display, is_custom, is_write_in_cube, resolve_write_in,
@@ -36,10 +26,15 @@ from bot.services.pod_format_select import (
     WRITE_IN_VALUE, format_options,
 )
 from bot.services.ping_roles import announce_pod_grant
-from bot.services.pod_practice import PracticeRun, practice_for_pod, practice_run_offered
-from bot.services.pod_roles import find_role, grant_pod_drafters
+from bot.services.pod_launch import QueueSnapshot
+from bot.services.pod_practice import (
+    PracticeRun, practice_for_pod, practice_run_for_thread, practice_run_offered,
+)
+from bot.services.pod_queue_line import queue_chat_lines
+from bot.services.pod_queue_vote import QueueVotes
+from bot.services.pod_roles import find_role, grant_pod_drafters, role_mention
 from bot.services.pod_schedule import CHAT_ANNOUNCE_MARKER, POD_QUEUE_ROLE_NAME
-from bot.services.pod_slot import pod_display_name, practice_pod_display_name, queue_display_name
+from bot.services.pod_slot import pod_display_name, practice_pod_display_name
 from bot.services.pod_settings_view import (
     TIMER_MAX, TIMER_MIN, PodDescriptionModal, description_label, pick_timer_label,
 )
@@ -52,6 +47,7 @@ from bot.services.pod_signals import (
     QUEUE_BUCKET,
     SCHEDULE_TZ,
     STATUS_FIRED,
+    STATUS_OPEN,
     bucket_for_slot,
     inactivity_window_text,
     next_bonus_start,
@@ -65,26 +61,25 @@ from bot.sets import active_set_code
 
 log = logging.getLogger(__name__)
 
-QUEUE_TITLE = "Pod Draft Queue"
-QUEUE_FIRED = "Join {thread}"
 QUEUE_CREATING = "Creating the lobby..."
 QUEUE_CLOSED_INACTIVE = "**Closed** after {window} of inactivity"
 QUEUE_CLOSED_MANUAL = "**Closed** {when}"
 QUEUE_CANCEL_CONFIRM = "Last one in the queue, please confirm"
 QUEUE_CANCEL_KEPT = "Still in the queue"
 QUEUE_CANCEL_LEFT = "Someone else joined, so you left and the queue stays open"
+QUEUE_GONE = "This queue already closed"
 QUEUE_INSTRUCTIONS = (
-    "- Hit **Join** if you can draft right now. **Leave** when you no longer can\n"
-    f"- {MSG_LOBBY_GATHERING}"
+    "- **Starts as soon as {threshold} players join** - Draftmancer lobby opens in the thread\n"
+    "- Hit **Join** if you can draft right now. **Leave** when you no longer can"
 )
+QUEUE_VOTE_NOT_IN_QUEUE = "Join the queue first to vote"
 QUEUE_CLOSES = "Closes after {window} of inactivity"
 QUEUE_OPENED = "Queue opened by {opener} {when}"
 QUEUE_OPENED_ANON = "Queue opened {when}"
-QUEUE_THREAD_INTRO = "💬 Chat while it fills\n[**Queue here**]({jump}) {manat}"
-QUEUE_THREAD_CLOSED = "🎉 Draft started in {thread}"
-QUEUE_NUDGE = "⚡ {count} players in queue! {mention}"
-QUEUE_NUDGE_QUIET_MINUTES = 30
-QUEUE_PLAYERS_EMPTY = "Players"
+QUEUE_PLAYERS = "Players ({count}/{threshold})"
+QUEUE_THREAD_INTRO = "💬 Chat while it fills"
+QUEUE_PING_QUIET_MINUTES = 30
+QUEUE_PING_PLAYERS_NEEDED = (3, 1)
 
 JOINABLE_WINDOW = timedelta(hours=6)
 MAX_JOINABLE_LINES = 3
@@ -106,134 +101,125 @@ LAUNCHER_SCHEDULING = "⏳ Creating the pod..."
 LAUNCHER_SCHEDULED = "Scheduled for {when}. RSVP card posted: {url}"
 LAUNCHER_SCHEDULE_FAILED = "The scheduled pod card could not be posted. Try again"
 LAUNCHER_SCHEDULE_NO_CHANNEL = "The pod coordination channel could not be reached"
+LAUNCHER_QUEUE_FAILED = "The queue could not be opened. Try again"
 WHEN_MODAL_BAD_TIME = "Enter a future time like _now_, _in 30 minutes_, _Today 7pm_ or _Fri 9pm_"
 
 
-class PodQueueActions(discord.ui.ActionRow):
+CARD_RENDERS = RenderQueue(delay_s=1.0)
+VOTE_LOCKS: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+class PodQueueView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
     @discord.ui.button(label="Join", emoji="⚡", style=discord.ButtonStyle.success, custom_id="pod_queue:join")
     async def join(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
         await _handle_click(interaction, "join")
 
     @discord.ui.button(label="Leave", style=discord.ButtonStyle.danger, custom_id="pod_queue:leave")
     async def leave(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        context = await asyncio.to_thread(
-            pod_launch.queue_member_count_sync, str(interaction.message.id), str(interaction.user.id),
+        await interaction.response.defer()
+        card_id = _card_message_id(interaction)
+        membership = await asyncio.to_thread(
+            pod_launch.queue_member_count_sync, card_id, str(interaction.user.id),
         )
-        if context is not None and context == (True, 1):
-            await interaction.response.send_message(
-                QUEUE_CANCEL_CONFIRM, view=_QueueCancelConfirm(interaction.message), ephemeral=True,
-            )
+        if membership == (True, 1):
+            await interaction.followup.send(
+                QUEUE_CANCEL_CONFIRM, view=_QueueCancelConfirm(card_id), ephemeral=True)
             return
         await _handle_click(interaction, "leave")
 
 
+class QueueVoteView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label=pod_queue_vote.START_LABEL, emoji=pod_queue_vote.START_EMOJI, style=discord.ButtonStyle.primary,
+        custom_id=pod_queue_vote.START_BUTTON_ID,
+    )
+    async def start(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
+        await _handle_vote(interaction, start=True)
+
+    @discord.ui.button(
+        label=pod_queue_vote.WAIT_LABEL, emoji=pod_queue_vote.WAIT_EMOJI, style=discord.ButtonStyle.secondary,
+        custom_id=pod_queue_vote.WAIT_BUTTON_ID,
+    )
+    async def wait_for_more(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
+        await _handle_vote(interaction, start=False)
+
+
 class _QueueCancelConfirm(discord.ui.View):
     """Ephemeral last-player prompt: close the queue, or stay in it. Closing self-corrects if someone
-    joined during the prompt — the confirmer just leaves and the card stays live."""
+    joined during the prompt: the confirmer just leaves and the queue stays open."""
 
-    def __init__(self, card: discord.Message) -> None:
+    def __init__(self, card_id: str) -> None:
         super().__init__(timeout=120)
-        self.card = card
+        self.card_id = card_id
 
     @discord.ui.button(label="Close Queue", style=discord.ButtonStyle.danger)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         resolution = await asyncio.to_thread(
-            pod_launch.resolve_last_leave_sync, str(self.card.id), str(interaction.user.id),
+            pod_launch.resolve_last_leave_sync, self.card_id, str(interaction.user.id),
         )
         if resolution.outcome == pod_launch.LEAVE_GONE:
-            await interaction.edit_original_response(content="This queue already closed", view=None)
+            await interaction.edit_original_response(content=QUEUE_GONE, view=None)
             return
-        mention = role_mention_for(interaction.guild, resolution.notify_role)
         if resolution.outcome == pod_launch.LEAVE_LEFT:
-            view = PodQueueView(
-                names=resolution.names, role_mention=mention, set_code=resolution.set_code,
-                opened_at=resolution.created_at, opened_by=resolution.opened_by,
-                description=resolution.description,
-            )
             await interaction.edit_original_response(content=QUEUE_CANCEL_LEFT, view=None)
-            run_detached(self.card.edit(view=view), label="queue_card_left")
+            _request_renders(interaction.client, resolution.signal_id)
             run_detached(
-                _remove_from_discussion_thread(
-                    str(self.card.id), interaction.guild, interaction.client, interaction.user,
-                ),
+                _set_thread_member(interaction.client, resolution.signal_id, interaction.user, present=False),
                 label="queue_cancel_thread",
             )
             return
         reason = QUEUE_CLOSED_MANUAL.format(when=f"<t:{int(datetime.now(timezone.utc).timestamp())}:R>")
-        view = PodQueueView(
-            role_mention=mention, close_reason=reason, set_code=resolution.set_code,
-            opened_at=resolution.created_at, opened_by=resolution.opened_by,
-        )
         await interaction.edit_original_response(content=reason, view=None)
-        run_detached(self.card.edit(view=view), label="queue_card_closed")
+        run_detached(_close_queue(interaction.client, resolution.signal_id, reason), label="queue_closed")
 
     @discord.ui.button(label="Stay in Queue", style=discord.ButtonStyle.secondary)
     async def keep(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.edit_message(content=QUEUE_CANCEL_KEPT, view=None)
 
 
-class PodQueueView(discord.ui.LayoutView):
-    """The whole queue message: one Components V2 container plus the Join / Leave row. Persistent —
-    the buttons carry static custom_ids and the no-arg form is registered at startup."""
-
-    def __init__(
-        self, names: list[str] | None = None, role_mention: str | None = None,
-        fired: bool = False, thread_mention: str | None = None, close_reason: str | None = None,
-        set_code: str | None = None, opened_at: datetime | None = None,
-        opened_by: str | None = None, description: str | None = None,
-    ) -> None:
-        super().__init__(timeout=None)
-        names = names or []
-        threshold = settings.pod_queue_fire_threshold
-        container = discord.ui.Container(accent_colour=discord.Colour.green())
-        self.add_item(container)
-        container.add_item(discord.ui.TextDisplay(f"## {NBSP * 2}⚡ {_queue_title(role_mention, set_code)}"))
-        if description and close_reason is None:
-            container.add_item(discord.ui.TextDisplay(f"> {description}"))
-        if close_reason is not None:
-            container.add_item(discord.ui.TextDisplay(close_reason))
-            if names:
-                roster = "\n".join(f"> {name}" for name in names)
-                container.add_item(discord.ui.TextDisplay(
-                    f"**{MSG_PLAYERS_JOINED.format(count=len(names))}**\n{roster}"))
-            opened = _opened_line(opened_at, opened_by)
-            if opened is not None:
-                container.add_item(discord.ui.TextDisplay(opened))
-            return
-        roster_name = MSG_PLAYERS_JOINED.format(count=len(names)) if names else QUEUE_PLAYERS_EMPTY
-        roster = "\n".join(f"> {name}" for name in names) if names else "-"
-        if fired:
-            body = QUEUE_FIRED.format(thread=thread_mention) if thread_mention else QUEUE_CREATING
-            container.add_item(discord.ui.TextDisplay(f"**{roster_name}**\n{roster}"))
-            container.add_item(discord.ui.TextDisplay(body))
-            return
-        instructions = QUEUE_INSTRUCTIONS.format(threshold=emojis.mana_number(threshold))
-        container.add_item(discord.ui.TextDisplay(instructions))
-        opened = _opened_line(opened_at, opened_by)
-        if opened is not None:
-            container.add_item(discord.ui.TextDisplay(opened))
-        container.add_item(discord.ui.TextDisplay(f"**{roster_name}**\n{roster}"))
+def build_queue_embed(
+    queue: QueueSnapshot, guild: discord.Guild | None, status_line: str | None = None,
+) -> discord.Embed:
+    threshold = settings.pod_queue_fire_threshold
+    symbol = fi.format_emoji(queue.set_code)
+    lines = [f"### {NBSP * 2}⚡ {queue.name} {symbol}"]
+    if queue.description:
+        lines.append(f"> {queue.description}")
+    if status_line is not None:
+        lines.append(status_line)
+    else:
+        if queue.practice is not None:
+            role = role_mention(guild, queue.practice.role_name)
+            lines.append(f"🏆 {CARD_PRACTICE_NOTE.format(role=role)}")
+        lines.append(QUEUE_INSTRUCTIONS.format(threshold=emojis.mana_number(threshold)))
+    lines.append(_opened_line(queue))
+    embed = discord.Embed(description="\n".join(lines), color=discord.Color.green())
+    if queue.names or status_line is None:
+        embed.add_field(
+            name=QUEUE_PLAYERS.format(count=len(queue.names), threshold=threshold),
+            value="\n".join(f"> {name}" for name in queue.names) or "-",
+        )
+    if status_line is None:
         window = inactivity_window_text(settings.pod_queue_inactivity_minutes)
-        container.add_item(discord.ui.Separator())
-        container.add_item(discord.ui.TextDisplay(f"-# {QUEUE_CLOSES.format(window=window)}"))
-        self.add_item(PodQueueActions())
+        embed.set_footer(text=QUEUE_CLOSES.format(window=window))
+    return embed
 
 
-def _opened_line(opened_at: datetime | None, opened_by: str | None) -> str | None:
-    if opened_at is None:
-        return None
-    when = f"<t:{int(opened_at.timestamp())}:R>"
-    if opened_by is not None:
-        return QUEUE_OPENED.format(opener=f"<@{opened_by}>", when=when)
+def _opened_line(queue: QueueSnapshot) -> str:
+    when = f"<t:{int(queue.opened_at.timestamp())}:R>"
+    if queue.opened_by is not None:
+        return QUEUE_OPENED.format(opener=f"<@{queue.opened_by}>", when=when)
     return QUEUE_OPENED_ANON.format(when=when)
-
-
-def _queue_title(role_mention: str | None, set_code: str | None) -> str:
-    """`SET Pod Draft Queue {emoji}` so a non-default queue is legible before anyone joins. The queue
-    role is itself named "Pod Draft Queue", so its mention doubles as the label and the ping."""
-    code = set_code or active_set_code()
-    return f"{format_display(code)} {role_mention or QUEUE_TITLE} {fi.format_emoji(code)}"
 
 
 def queue_inactivity_close_reason() -> str:
@@ -241,9 +227,74 @@ def queue_inactivity_close_reason() -> str:
     return QUEUE_CLOSED_INACTIVE.format(window=window)
 
 
+async def close_idle_queue(bot: commands.Bot, signal_id: str) -> None:
+    await _close_queue(bot, signal_id, queue_inactivity_close_reason())
+
+
+async def post_queue(
+    bot: commands.Bot, channel: discord.TextChannel, opener: discord.abc.User, *, set_code: str | None = None,
+    pick_timer: int | None = None, notify_role: str | None = None, ping: bool = False,
+    description: str | None = None,
+) -> QueueSnapshot | None:
+    guild = channel.guild
+    now = datetime.now(timezone.utc)
+    draft = QueueSnapshot(
+        signal_id="", status=STATUS_OPEN, guild_id=str(guild.id), channel_id=str(channel.id), message_id="",
+        thread_id=None, thread_message_id=None, event_id=None, set_code=set_code or active_set_code(),
+        pick_timer=pick_timer, notify_role=notify_role, description=description, opened_at=now,
+        opened_by=str(opener.id), player_ids=[str(opener.id)], names=[opener.display_name],
+    )
+    try:
+        message = await channel.send(
+            content=role_mention_for(guild, notify_role) if ping else None,
+            embed=build_queue_embed(draft, guild), view=PodQueueView(),
+            allowed_mentions=discord.AllowedMentions(roles=ping, users=False),
+        )
+    except discord.HTTPException:
+        log.warning(f"could not post a pod queue in {channel.id}", exc_info=True)
+        return None
+    signal_id = await asyncio.to_thread(
+        pod_launch.create_queue_signal_sync,
+        guild_id=draft.guild_id, channel_id=draft.channel_id, message_id=str(message.id),
+        signal_date=now.astimezone(SCHEDULE_TZ).date(), opened_by=draft.opened_by, set_code=set_code,
+        pick_timer=pick_timer, notify_role=notify_role, description=description,
+    )
+    await _open_queue_thread(message, draft.name, signal_id)
+    log.info(f"opened pod queue as message {message.id} (signal {signal_id})")
+    return await asyncio.to_thread(pod_launch.queue_snapshot_sync, signal_id)
+
+
+async def _open_queue_thread(message: discord.Message, name: str, signal_id: str) -> None:
+    try:
+        thread = await message.create_thread(name=pod_launch.dedupe_thread_name(message.channel, name)[:100])
+        await asyncio.to_thread(pod_launch.set_queue_thread_sync, signal_id, str(thread.id))
+        intro = await thread.send(QUEUE_THREAD_INTRO, view=PodQueueView())
+        await asyncio.to_thread(pod_launch.set_thread_message_sync, signal_id, str(intro.id))
+    except discord.HTTPException:
+        log.warning(f"could not open the thread of queue {signal_id}", exc_info=True)
+
+
+async def join_queue(
+    bot: commands.Bot, card_id: str, member: discord.abc.User,
+) -> tuple[pod_launch.ToggleResult | None, bool]:
+    result = await asyncio.to_thread(
+        pod_launch.set_membership_sync, card_id, QUEUE_BUCKET, str(member.id), member.display_name, "join",
+    )
+    if result is None or not result.joined:
+        return result, False
+    signal_id = result.state.signal_id
+    teardown = teardown_at(datetime.now(timezone.utc), settings.pod_queue_inactivity_minutes)
+    pod_launch.arm_queue_teardown(bot, signal_id, teardown)
+    fired = await _claim_fire_if_ready(result)
+    if fired:
+        run_detached(_launch_pod(bot, signal_id), label="queue_launch")
+    else:
+        _request_renders(bot, signal_id)
+    return result, fired
+
+
 def queue_role_mention(guild: discord.Guild | None) -> str | None:
-    role = find_role(guild, POD_QUEUE_ROLE_NAME)
-    return role.mention if role else None
+    return role_mention_for(guild, POD_QUEUE_ROLE_NAME)
 
 
 def role_mention_for(guild: discord.Guild | None, role_name: str | None) -> str | None:
@@ -265,53 +316,71 @@ def creation_ping_role(
     return pod_ping_role_name(scheduled_time)
 
 
+def _card_message_id(interaction: discord.Interaction) -> str:
+    if isinstance(interaction.channel, discord.Thread):
+        thread_starter_id = interaction.channel.id
+        return str(thread_starter_id)
+    return str(interaction.message.id)
+
+
 async def _handle_click(interaction: discord.Interaction, action: str) -> None:
-    if not interaction.response.is_done():
-        await interaction.response.defer()
-    message_id = str(interaction.message.id)
-    result = await asyncio.to_thread(
-        pod_launch.set_membership_sync,
-        message_id, QUEUE_BUCKET, str(interaction.user.id), interaction.user.display_name, action,
-    )
+    card_id = _card_message_id(interaction)
+    fired = False
+    if action == "join":
+        result, fired = await join_queue(interaction.client, card_id, interaction.user)
+    else:
+        result = await asyncio.to_thread(
+            pod_launch.set_membership_sync,
+            card_id, QUEUE_BUCKET, str(interaction.user.id), interaction.user.display_name, action,
+        )
     if result is None:
         await interaction.followup.send("This queue is no longer active", ephemeral=True)
         return
     if result.closed:
-        await interaction.followup.send("This queue already closed", ephemeral=True)
+        await interaction.followup.send(QUEUE_GONE, ephemeral=True)
         return
     if not result.changed:
         note = "You're already in the queue." if action == "join" else "You're not in the queue."
         await interaction.followup.send(note, ephemeral=True)
         return
-
-    if action == "join":
-        teardown = teardown_at(datetime.now(timezone.utc), settings.pod_queue_inactivity_minutes)
-        pod_launch.arm_queue_teardown(interaction.client, result.state.signal_id, teardown)
-
-    fired = await _claim_fire_if_ready(result)
-    mention = role_mention_for(interaction.guild, result.state.notify_role)
-    if not fired and result.state.status == STATUS_FIRED:
-        thread_id = None
-        if result.state.event_id is not None:
-            thread_id = await asyncio.to_thread(pod_launch.event_thread_id_sync, result.state.event_id)
-        view = PodQueueView(
-            names=result.names, role_mention=mention, fired=True,
-            thread_mention=f"<#{thread_id}>" if thread_id else None, set_code=result.state.set_code,
-            description=result.state.description,
-        )
-    else:
-        view = PodQueueView(
-            names=result.names, role_mention=mention, set_code=result.state.set_code,
-            opened_at=result.state.created_at, opened_by=result.state.opened_by,
-            description=result.state.description,
-        )
-    await interaction.edit_original_response(view=view)
     if action == "leave":
+        _request_renders(interaction.client, result.state.signal_id)
         run_detached(
-            _remove_from_discussion_thread(message_id, interaction.guild, interaction.client, interaction.user),
+            _set_thread_member(interaction.client, result.state.signal_id, interaction.user, present=False),
             label="queue_leave_thread",
         )
-    run_detached(_post_join_followups(interaction, result, fired), label="queue_join_followups")
+        return
+    run_detached(_follow_up_join(interaction, result.state, fired), label="queue_join_followups")
+
+
+def _request_renders(bot: commands.Bot, signal_id: str) -> None:
+    CARD_RENDERS.request(signal_id, lambda: _render_queue(bot, signal_id))
+    queue_chat_lines.refresh(bot, signal_id)
+
+
+async def _render_queue(bot: commands.Bot, signal_id: str, closed_reason: str | None = None) -> None:
+    queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, signal_id)
+    if queue is None or queue.event_id is not None:
+        return
+    status_line = closed_reason
+    if queue.status == STATUS_FIRED:
+        status_line = QUEUE_CREATING
+    if not queue.is_open and status_line is None:
+        return
+    channel = await fetch_channel(bot, queue.channel_id)
+    if channel is None:
+        return
+    try:
+        await channel.get_partial_message(int(queue.message_id)).edit(
+            embed=build_queue_embed(queue, channel.guild, status_line),
+            view=PodQueueView() if queue.is_open else None,
+        )
+    except discord.HTTPException:
+        log.warning(f"could not render the card of queue {signal_id}", exc_info=True)
+    if queue.is_open:
+        await sync_vote_card(bot, signal_id)
+    else:
+        await asyncio.gather(sync_vote_card(bot, signal_id), _set_thread_buttons(bot, queue, live=False))
 
 
 async def _claim_fire_if_ready(result) -> bool:
@@ -320,35 +389,31 @@ async def _claim_fire_if_ready(result) -> bool:
     return await asyncio.to_thread(pod_launch.claim_fire_sync, result.state.signal_id)
 
 
-async def _post_join_followups(interaction: discord.Interaction, result, fired: bool) -> None:
+async def _follow_up_join(interaction: discord.Interaction, state: pod_launch.SignalState, fired: bool) -> None:
+    await _set_thread_member(interaction.client, state.signal_id, interaction.user, present=True)
     first_pod = False
-    if result.joined and isinstance(interaction.user, discord.Member):
-        await _add_to_discussion_thread(interaction)
+    if isinstance(interaction.user, discord.Member):
         first_pod = await grant_pod_drafters(interaction.user)
     await announce_pod_grant(interaction, first_pod=first_pod)
-    if result.joined and not fired:
-        await _maybe_nudge(interaction, result.state)
-    if fired:
-        asyncio.create_task(_launch_pod(interaction.client, result.state))
+    if not fired:
+        await _ping_when_close(interaction.client, interaction.guild, state)
 
 
-async def _launch_pod(bot: commands.Bot, state) -> None:
-    presets = await asyncio.to_thread(pod_launch.queue_presets_sync, state.signal_id)
-    set_code = presets.set_code or active_set_code()
+async def _launch_pod(bot: commands.Bot, signal_id: str) -> None:
+    await _render_queue(bot, signal_id)
+    queue_chat_lines.refresh(bot, signal_id)
+    queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, signal_id)
     now = datetime.now(timezone.utc)
-    name = _launched_pod_name(set_code, now, _queue_practice_run(set_code, state.notify_role))
-    event_id = await pod_launch.launch_from_signal(
-        bot, state.signal_id, set_code=set_code, event_time=now, name=name, open_now=True,
-    )
+    name = _launched_pod_name(queue.set_code, now, queue.practice)
+    event_id = await pod_launch.launch_queue(bot, signal_id, set_code=queue.set_code, event_time=now, name=name)
     if event_id is None:
-        await asyncio.to_thread(pod_launch.release_fire_sync, state.signal_id)
-        log.warning(f"queue fire for {state.signal_id} failed to launch; reverted to open")
+        await asyncio.to_thread(pod_launch.release_fire_sync, signal_id)
+        await _set_thread_buttons(bot, queue, live=True)
+        _request_renders(bot, signal_id)
+        log.warning(f"queue fire for {signal_id} failed to launch; reverted to open")
         return
-    await _apply_queue_presets(event_id, presets)
-    await _link_thread_on_card(
-        bot, state.signal_id, event_id, set_code, state.notify_role, state.description,
-    )
-    await _close_discussion_thread(bot, state.signal_id, event_id)
+    if queue.pick_timer is not None:
+        await set_event_pick_timer(event_id, queue.pick_timer)
 
 
 def _launched_pod_name(set_code: str, event_time: datetime, practice: PracticeRun | None) -> str:
@@ -357,90 +422,114 @@ def _launched_pod_name(set_code: str, event_time: datetime, practice: PracticeRu
     return pod_launch.ondemand_event_name_sync(set_code, event_time)
 
 
-def _queue_practice_run(set_code: str, notify_role: str | None) -> PracticeRun | None:
-    """A practice queue is the one addressed to the practice role, which its signal keeps until it fires"""
-    run = practice_run_offered(set_code, datetime.now(timezone.utc))
-    if run is None or run.role_name != notify_role:
-        return None
-    return run
-
-
-async def _close_discussion_thread(bot: commands.Bot, signal_id: str, event_id: str) -> None:
-    """Archive the queue's discussion thread when the pod fires, after pointing its chatters at the draft room."""
-    ref = await asyncio.to_thread(pod_launch.signal_message_ref_sync, signal_id)
-    if ref is None:
+async def _close_queue(bot: commands.Bot, signal_id: str, reason: str) -> None:
+    await _render_queue(bot, signal_id, reason)
+    queue_chat_lines.refresh(bot, signal_id)
+    queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, signal_id)
+    thread = await _queue_thread(bot, queue)
+    if thread is None:
         return
-    _, card_message_id = ref
-    thread = await _resolve_discussion_thread(card_message_id, None, bot)
-    if thread is None or thread.archived:
-        return
-    event_thread_id = await asyncio.to_thread(pod_launch.event_thread_id_sync, event_id)
     try:
-        if event_thread_id is not None:
-            await thread.send(QUEUE_THREAD_CLOSED.format(thread=f"<#{event_thread_id}>"))
+        await thread.send(reason)
         await thread.edit(archived=True)
     except discord.HTTPException:
-        log.warning(f"could not close discussion thread for queue {signal_id}", exc_info=True)
+        log.warning(f"could not close the thread of queue {signal_id}", exc_info=True)
 
 
-async def _link_thread_on_card(
-    bot: commands.Bot, signal_id: str, event_id: str, set_code: str,
-    notify_role: str | None = None, description: str | None = None,
-) -> None:
-    """The fired card's only update: same roster, the thread link added, buttons gone. The card is
-    left untouched between the fire and the thread existing."""
-    thread_id = await asyncio.to_thread(pod_launch.event_thread_id_sync, event_id)
-    ref = await asyncio.to_thread(pod_launch.signal_message_ref_sync, signal_id)
-    if thread_id is None or ref is None:
+async def _queue_thread(bot: commands.Bot, queue: QueueSnapshot | None) -> discord.Thread | None:
+    if queue is None or queue.thread_id is None:
+        return None
+    return await pod_launch.fetch_pod_thread(bot, int(queue.thread_id))
+
+
+async def _set_thread_buttons(bot: commands.Bot, queue: QueueSnapshot, *, live: bool) -> None:
+    thread = await _queue_thread(bot, queue)
+    if thread is None or queue.thread_message_id is None:
         return
-    channel_id, message_id = ref
-    channel = bot.get_channel(int(channel_id))
-    guild = getattr(channel, "guild", None)
-    if channel is None or guild is None:
-        return
-    roster = await asyncio.to_thread(pod_launch.roster_for_event_sync, event_id)
-    names = [name for _, name in roster]
     try:
-        message = await channel.fetch_message(int(message_id))
-        view = PodQueueView(
-            names=names, role_mention=role_mention_for(guild, notify_role), fired=True,
-            thread_mention=f"<#{thread_id}>", set_code=set_code, description=description,
-        )
-        await message.edit(view=view)
+        await thread.get_partial_message(int(queue.thread_message_id)).edit(view=PodQueueView() if live else None)
     except discord.HTTPException:
-        log.warning(f"could not link pod thread on queue message {message_id}", exc_info=True)
+        log.warning(f"could not update the thread buttons of queue {queue.signal_id}", exc_info=True)
 
 
-async def _maybe_nudge(interaction: discord.Interaction, state) -> None:
-    """One ping when the queue reaches one short of firing, DraftBot-style: only once per queue and
-    only after the quiet window, so a queue that fills quickly never pings at all."""
-    if state.count != settings.pod_queue_fire_threshold - 1:
+async def _handle_vote(interaction: discord.Interaction, *, start: bool) -> None:
+    card_id = _card_message_id(interaction)
+    user_id = str(interaction.user.id)
+    async with VOTE_LOCKS[card_id]:
+        queue = await asyncio.to_thread(pod_launch.queue_snapshot_for_card_sync, card_id)
+        if queue is None or not queue.is_open:
+            await interaction.followup.send(QUEUE_GONE, ephemeral=True)
+            return
+        if user_id not in queue.player_ids:
+            await interaction.followup.send(QUEUE_VOTE_NOT_IN_QUEUE, ephemeral=True)
+            return
+        card = await interaction.channel.fetch_message(interaction.message.id)
+        votes = QueueVotes.read(card.embeds[0]).kept_for(queue.player_ids).toggled(user_id, start=start)
+        started = votes.starts(len(queue.names)) and await asyncio.to_thread(
+            pod_launch.claim_fire_with_players_sync, queue.signal_id, settings.pod_draft_min_ready_players,
+        )
+        if started:
+            run_detached(_launch_pod(interaction.client, queue.signal_id), label="queue_started_by_vote")
+            await card.edit(embed=pod_queue_vote.build_started_embed(votes, len(queue.names)), view=None)
+            return
+        await card.edit(embed=_vote_embed(queue, votes))
+
+
+async def sync_vote_card(bot: commands.Bot, signal_id: str) -> None:
+    queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, signal_id)
+    thread = await _queue_thread(bot, queue)
+    if thread is None:
+        return
+    asking = queue.is_open and len(queue.names) >= settings.pod_draft_min_ready_players
+    try:
+        async with VOTE_LOCKS[queue.message_id]:
+            cards = await pod_queue_vote.open_vote_cards(thread, bot.user.id)
+            if asking and not cards:
+                await thread.send(embed=_vote_embed(queue, QueueVotes()), view=QueueVoteView())
+            for card in cards:
+                if asking:
+                    votes = QueueVotes.read(card.embeds[0]).kept_for(queue.player_ids)
+                    await card.edit(embed=_vote_embed(queue, votes))
+                else:
+                    await card.delete()
+    except discord.HTTPException:
+        log.warning(f"could not update the start vote of queue {signal_id}", exc_info=True)
+
+
+def _vote_embed(queue: QueueSnapshot, votes: QueueVotes) -> discord.Embed:
+    return pod_queue_vote.build_vote_embed(votes, len(queue.names), settings.pod_queue_fire_threshold)
+
+
+async def _set_thread_member(
+    bot: commands.Bot, signal_id: str, user: discord.abc.User, *, present: bool,
+) -> None:
+    queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, signal_id)
+    thread = await _queue_thread(bot, queue)
+    if thread is None:
+        return
+    try:
+        if present:
+            await thread.add_user(user)
+        else:
+            await thread.remove_user(user)
+    except discord.HTTPException:
+        log.warning(f"could not set {user} present={present} in queue thread {thread.id}", exc_info=True)
+
+
+async def _ping_when_close(
+    bot: commands.Bot, guild: discord.Guild | None, state: pod_launch.SignalState,
+) -> None:
+    players_needed = settings.pod_queue_fire_threshold - state.count
+    if players_needed not in QUEUE_PING_PLAYERS_NEEDED:
         return
     claimed = await asyncio.to_thread(
-        pod_launch.claim_one_more_ping_sync, state.signal_id, QUEUE_NUDGE_QUIET_MINUTES,
+        pod_launch.claim_one_more_ping_sync, state.signal_id, QUEUE_PING_QUIET_MINUTES,
     )
     if not claimed:
         return
-    practice = _queue_practice_run(state.set_code or active_set_code(), state.notify_role)
-    role_name = practice.role_name if practice is not None else POD_QUEUE_ROLE_NAME
-    mention = role_mention_for(interaction.guild, role_name)
-    if mention is None:
-        return
-    try:
-        await interaction.channel.send(
-            QUEUE_NUDGE.format(count=state.count, mention=mention),
-            allowed_mentions=discord.AllowedMentions(roles=True),
-        )
-    except discord.HTTPException:
-        log.warning("queue nudge send failed", exc_info=True)
-
-
-async def _apply_queue_presets(event_id: str, presets) -> None:
-    """Apply the launcher choice the event row does not already carry. The set, the pairing and the
-    seating are written at creation, so a card never renders one value and then corrects itself; the pick
-    timer is what is left, and no card shows it."""
-    if presets.pick_timer is not None:
-        await set_event_pick_timer(event_id, presets.pick_timer)
+    queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, state.signal_id)
+    role_name = queue.practice.role_name if queue.practice is not None else POD_QUEUE_ROLE_NAME
+    await queue_chat_lines.sync(bot, state.signal_id, ping_role=find_role(guild, role_name))
 
 
 class DraftLauncherView(discord.ui.View):
@@ -448,18 +537,18 @@ class DraftLauncherView(discord.ui.View):
 
     def __init__(self, *, set_code: str | None = None,
                  pick_timer: int | None = None, scheduled_time: datetime | None = None,
-                 ping_on_creation: bool = False, description: str | None = None,
+                 ping_choice: bool | None = None, description: str | None = None,
                  practice: bool = False) -> None:
         super().__init__(timeout=300)
         self.set_code = set_code
         self.pick_timer = pick_timer
         self.scheduled_time = scheduled_time
-        self.ping_on_creation = ping_on_creation
+        self.ping_choice = ping_choice
         self.description = description
         self.practice = practice
         self.add_item(_LauncherSetSelect(set_code, row=0))
         self.add_item(_LauncherWhenSelect(scheduled_time, row=1))
-        self.add_item(_LauncherCreationPingButton(ping_on_creation, row=4))
+        self.add_item(_LauncherCreationPingButton(self.ping_on_creation, row=4))
         self.add_item(_LauncherTimerButton(pick_timer, row=4))
         self.add_item(_LauncherDescriptionButton(description, row=4))
         offered = self.offered_practice()
@@ -467,6 +556,12 @@ class DraftLauncherView(discord.ui.View):
             enabled = self.chosen_practice() is not None
             self.add_item(_LauncherPracticeButton(offered.label, enabled, locked=self._slot_runs_practice(), row=4))
         self.add_item(_LauncherStartButton(scheduled=scheduled_time is not None, row=4))
+
+    @property
+    def ping_on_creation(self) -> bool:
+        if self.ping_choice is None:
+            return self.scheduled_time is None
+        return self.ping_choice
 
     def set_format(self, code: str) -> None:
         """Choose the set and default the pick timer to match it, so both controls move together."""
@@ -490,7 +585,7 @@ class DraftLauncherView(discord.ui.View):
     async def rerender(self, interaction: discord.Interaction) -> None:
         await interaction.response.edit_message(view=DraftLauncherView(
             set_code=self.set_code, pick_timer=self.pick_timer, scheduled_time=self.scheduled_time,
-            ping_on_creation=self.ping_on_creation, description=self.description, practice=self.practice,
+            ping_choice=self.ping_choice, description=self.description, practice=self.practice,
         ))
 
 
@@ -546,7 +641,8 @@ def _when_options(scheduled_time: datetime | None, now: datetime) -> list[discor
     bonus = next_bonus_start(now)
     late = next_slot_start(SLOT_LATE, now)
     options = [discord.SelectOption(
-        label="When: Right now", value="now", emoji="⚡", description="Open a live queue now",
+        label="When: Right now", value="now", emoji="⚡",
+        description=f"Starts as soon as {settings.pod_queue_fire_threshold} players join",
         default=(scheduled_time is None))]
     for bucket, slot in ((bucket_for_slot(today, SLOT_EARLY), early),
                          (BONUS_BUCKET, bonus),
@@ -613,7 +709,7 @@ class _LauncherCreationPingButton(discord.ui.Button):
         super().__init__(label=label, emoji=emoji, style=discord.ButtonStyle.grey, row=row)
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        self.view.ping_on_creation = not self.view.ping_on_creation
+        self.view.ping_choice = not self.view.ping_on_creation
         await self.view.rerender(interaction)
 
 
@@ -705,118 +801,27 @@ async def _open_queue(
     interaction: discord.Interaction, set_code: str | None,
     pick_timer: int | None, ping_on_creation: bool, description: str | None, practice: PracticeRun | None,
 ) -> None:
-    """Post the public queue card from the launcher and wire its signal, carrying the chosen set and
-    presets. Dismisses the ephemeral launcher and runs the opener's own join through the normal path."""
+    channel = interaction.client.get_channel(settings.pod_draft_channel_id)
+    if not isinstance(channel, discord.TextChannel):
+        await interaction.edit_original_response(content=LAUNCHER_SCHEDULE_NO_CHANNEL, view=None)
+        return
     role = practice.role_name if practice is not None else creation_ping_role(None, ping_on_creation)
-    mention = role_mention_for(interaction.guild, role)
-    message = await interaction.channel.send(
-        view=PodQueueView(
-            names=[interaction.user.display_name], role_mention=mention, set_code=set_code,
-            opened_at=datetime.now(timezone.utc), opened_by=str(interaction.user.id), description=description,
-        ),
-        allowed_mentions=discord.AllowedMentions(roles=ping_on_creation, users=False),
+    queue = await post_queue(
+        interaction.client, channel, interaction.user, set_code=set_code, pick_timer=pick_timer,
+        notify_role=role, ping=ping_on_creation, description=description,
     )
-    signal_id = await asyncio.to_thread(
-        pod_launch.create_queue_signal_sync,
-        guild_id=str(interaction.guild_id or ""), channel_id=str(interaction.channel_id),
-        message_id=str(message.id), signal_date=datetime.now(SCHEDULE_TZ).date(),
-        opened_by=str(interaction.user.id),
-        set_code=set_code, pick_timer=pick_timer,
-        notify_role=role, description=description,
-    )
-    await _open_discussion_thread(message, set_code, description, interaction.user, signal_id)
-    resolved_set = set_code or active_set_code()
-    queue_name = LAUNCHER_QUEUE_NAME.format(set_code=format_display(resolved_set))
-    await _announce_pod(interaction, message.channel.id, CHAT_ANNOUNCE_QUEUE.format(
-        mention=interaction.user.mention, symbol=_announce_symbol(resolved_set), name=queue_name,
-        manat=emojis.get("manat"), url=message.jump_url,
-    ))
-    result = await asyncio.to_thread(
-        pod_launch.set_membership_sync,
-        str(message.id), QUEUE_BUCKET, str(interaction.user.id), interaction.user.display_name, "join",
-    )
-    teardown = teardown_at(datetime.now(timezone.utc), settings.pod_queue_inactivity_minutes)
-    pod_launch.arm_queue_teardown(interaction.client, signal_id, teardown)
-    log.info(f"opened pod queue as message {message.id} (signal {signal_id})")
+    if queue is None:
+        await interaction.edit_original_response(content=LAUNCHER_QUEUE_FAILED, view=None)
+        return
+    result, fired = await join_queue(interaction.client, queue.message_id, interaction.user)
+    if interaction.channel_id != channel.id:
+        await _announce_pod([interaction.channel], CHAT_ANNOUNCE_QUEUE.format(
+            mention=interaction.user.mention, symbol=_announce_symbol(queue.set_code), name=queue.name,
+            manat=emojis.get("manat"), url=queue.jump_url,
+        ))
     await interaction.delete_original_response()
     if result is not None:
-        fired = await _claim_fire_if_ready(result)
-        await _post_join_followups(interaction, result, fired)
-
-
-async def _open_discussion_thread(
-    message: discord.Message, set_code: str | None, description: str | None,
-    opener: discord.abc.User, signal_id: str,
-) -> None:
-    """Open a standalone discussion thread for the queue, tracked on the signal by its own id.
-
-    Deliberately not hung off the card message: a message-anchored thread mirrors the card as its
-    starter, so its role ping and Join instructions read as confusing noise inside the thread. A
-    standalone thread carries a clean intro linking back to the card instead. The opener joins it,
-    matching how the Join button pulls every other joiner in.
-    """
-    channel = message.channel
-    if not isinstance(channel, discord.TextChannel):
-        return
-    resolved_set = (set_code or active_set_code()).upper()
-    base_name = queue_display_name(resolved_set, datetime.now(timezone.utc))
-    thread_name = pod_launch.dedupe_thread_name(channel, base_name)
-    try:
-        thread = await channel.create_thread(name=thread_name[:100], type=discord.ChannelType.public_thread)
-    except discord.HTTPException:
-        log.warning(f"could not open discussion thread for queue {message.id}", exc_info=True)
-        return
-    await asyncio.to_thread(pod_launch.set_discussion_thread_sync, signal_id, str(thread.id))
-    intro = QUEUE_THREAD_INTRO.format(jump=message.jump_url, manat=emojis.get("manat"))
-    if description:
-        intro = f"{intro}\n> {description}"
-    try:
-        await thread.send(intro)
-        await thread.add_user(opener)
-    except discord.HTTPException:
-        log.warning(f"could not seed discussion thread {thread.id}", exc_info=True)
-
-
-async def _resolve_discussion_thread(
-    card_message_id: str, guild: discord.Guild | None, client: discord.Client,
-) -> discord.Thread | None:
-    thread_id = await asyncio.to_thread(pod_launch.discussion_thread_id_sync, card_message_id)
-    if thread_id is None:
-        return None
-    thread = guild.get_thread(int(thread_id)) if guild is not None else None
-    if thread is None:
-        try:
-            fetched = await client.fetch_channel(int(thread_id))
-            thread = fetched if isinstance(fetched, discord.Thread) else None
-        except discord.HTTPException:
-            thread = None
-    return thread
-
-
-async def _add_to_discussion_thread(interaction: discord.Interaction) -> None:
-    """Pull a joiner into the queue's discussion thread so they follow the "who's around" chatter."""
-    thread = await _resolve_discussion_thread(
-        str(interaction.message.id), interaction.guild, interaction.client,
-    )
-    if thread is None:
-        return
-    try:
-        await thread.add_user(interaction.user)
-    except discord.HTTPException:
-        log.warning(f"could not add {interaction.user} to queue thread {thread.id}", exc_info=True)
-
-
-async def _remove_from_discussion_thread(
-    card_message_id: str, guild: discord.Guild | None, client: discord.Client, user: discord.abc.User,
-) -> None:
-    """Drop a leaver from the discussion thread, so its member list tracks the live queue roster."""
-    thread = await _resolve_discussion_thread(card_message_id, guild, client)
-    if thread is None:
-        return
-    try:
-        await thread.remove_user(user)
-    except discord.HTTPException:
-        log.warning(f"could not remove {user} from queue thread {thread.id}", exc_info=True)
+        await _follow_up_join(interaction, result.state, fired)
 
 
 async def _schedule_pod(
@@ -847,7 +852,7 @@ async def _schedule_pod(
     card_url = f"https://discord.com/channels/{interaction.guild_id}/{ref[1]}/{ref[2]}" if ref else None
     log.info(f"scheduled pod {name} for {when.isoformat()} (event {event_id})")
     announced = card_url is not None and await _announce_pod(
-        interaction, channel.id, CHAT_ANNOUNCE_SCHEDULED.format(
+        _scheduled_announce_channels(interaction, channel.id), CHAT_ANNOUNCE_SCHEDULED.format(
             mention=interaction.user.mention, symbol=_announce_symbol(resolved_set), name=name,
             unix=int(when.timestamp()), manat=emojis.get("manat"), url=card_url))
     if announced:
@@ -858,33 +863,28 @@ async def _schedule_pod(
         content=LAUNCHER_SCHEDULED.format(when=when_tag, url=card_url or channel.mention), view=None)
 
 
-async def _announce_pod(
-    interaction: discord.Interaction, card_channel_id: int, content: str,
-) -> bool:
-    """Say publicly that someone started a pod, and whether any channel took it.
-
-    A scheduled pod's own confirmation, so it lands where the player ran /draft and the people around
-    them see both the pod and the command that made it. An ephemeral reply cannot be turned public, so
-    the caller deletes it once this succeeds.
-
-    pod-draft-chat is announced too whenever /draft ran somewhere else, since that is the channel
-    watching for pods. The card's own channel is left out: a line beside the card only repeats it, which
-    is why a queue opened in the channel it posts to announces only in pod-draft-chat.
-
-    Nothing is pinged. The announcement is a heads-up and the bell on the card owns the ping.
-    """
-    posted = False
+def _scheduled_announce_channels(
+    interaction: discord.Interaction, card_channel_id: int,
+) -> list[discord.abc.Messageable]:
+    destinations = []
     seen = {card_channel_id}
     for destination in (interaction.channel, resolve_pod_chat_channel(interaction.client)):
         channel_id = getattr(destination, "id", None)
         if destination is None or channel_id in seen:
             continue
         seen.add(channel_id)
+        destinations.append(destination)
+    return destinations
+
+
+async def _announce_pod(destinations: list[discord.abc.Messageable], content: str) -> bool:
+    posted = False
+    for destination in destinations:
         try:
             await destination.send(content, allowed_mentions=discord.AllowedMentions.none())
             posted = True
         except discord.HTTPException:
-            log.warning(f"could not announce the /draft pod in {channel_id}", exc_info=True)
+            log.warning(f"could not announce the /draft pod in {destination}", exc_info=True)
     return posted
 
 
@@ -931,11 +931,23 @@ class PodQueue(commands.Cog):
             pod_launch.joinable_signals_sync, str(interaction.guild_id or ""),
             now=datetime.now(timezone.utc), within=JOINABLE_WINDOW,
         )
+        today = datetime.now(SCHEDULE_TZ).date()
+        in_practice_thread = practice_run_for_thread(interaction.channel_id, today) is not None
         await interaction.followup.send(
-            content=_launcher_content(interaction.guild, joinable), view=DraftLauncherView(),
-            ephemeral=True,
+            content=_launcher_content(interaction.guild, joinable),
+            view=DraftLauncherView(practice=in_practice_thread), ephemeral=True,
         )
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        for signal_id in await asyncio.to_thread(pod_launch.open_queue_ids_sync):
+            queue_chat_lines.refresh(self.bot, signal_id)
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        queue_chat_lines.note_message(self.bot, message)
 
 
 async def setup(bot: commands.Bot) -> None:
+    pod_launch.set_queue_idle_hook(close_idle_queue)
     await bot.add_cog(PodQueue(bot))

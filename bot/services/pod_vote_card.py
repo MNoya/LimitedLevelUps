@@ -50,6 +50,20 @@ def voters_from_field(embed: discord.Embed, marker: str) -> list[str]:
 _MENTION_RE = re.compile(r"<@!?(\d+)>")
 
 
+def voter_ids_from_field(embed: discord.Embed, marker: str) -> list[str]:
+    return [_MENTION_RE.match(mention).group(1) for mention in voters_from_field(embed, marker)]
+
+
+def button_ids(message: discord.Message) -> set[str]:
+    ids = set()
+    for row in message.components:
+        for item in getattr(row, "children", []):
+            custom_id = getattr(item, "custom_id", None)
+            if custom_id:
+                ids.add(custom_id)
+    return ids
+
+
 def _column_name(base: str, count: int) -> str:
     return f"{base} ({count})" if count else base
 

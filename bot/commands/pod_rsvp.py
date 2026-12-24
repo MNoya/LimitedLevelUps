@@ -1078,9 +1078,7 @@ async def post_pod_card(
     channel: discord.abc.Messageable, *, name: str, event_time: datetime, set_code: str,
     roster: list[str] | None = None,
 ) -> discord.Message | None:
-    """The card for a pod no scheduled signal created: a fired queue, a table. No RSVP row, since the
-    roster settled on the surface that fired the pod. The caller anchors the pod thread on the returned
-    message and records it with `record_pod_card_sync`, which is what later re-renders it to standings."""
+    """The card for a second table, whose roster settled on the surface that made it, so it carries no RSVP row"""
     players = [DraftedPlayer(display_name=display) for display in roster or []]
     try:
         return await channel.send(embed=build_rsvp_embed(
@@ -1837,7 +1835,7 @@ async def _edit_scheduled_card(bot: commands.Bot, event_id: str, name: str, even
     if own_card and locked_roster is None and team_rosters is None:
         locked_roster = await asyncio.to_thread(_own_card_lobby_roster_sync, event_id)
     guild = getattr(channel, "guild", None)
-    opener_id = await asyncio.to_thread(pod_launch.scheduled_card_opener_sync, event_id)
+    opener_id = await asyncio.to_thread(pod_launch.event_opener_sync, event_id)
     flex_standings = await _flex_standings_for_event(event_id, set_code)
     try:
         message = await channel.fetch_message(int(message_id))

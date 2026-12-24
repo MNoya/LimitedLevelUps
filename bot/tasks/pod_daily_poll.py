@@ -359,7 +359,10 @@ async def _graduate_held_slots(bot: commands.Bot, message_id: str, signal_date: 
     all evening but holds, so the morning post is where a full slot finally graduates into a pod."""
     candidates = await asyncio.to_thread(pod_launch.slot_fire_candidates_sync, message_id, signal_date)
     for state in candidates:
-        if not await asyncio.to_thread(pod_launch.claim_slot_fire_sync, state.signal_id):
+        claimed = await asyncio.to_thread(
+            pod_launch.claim_fire_with_players_sync, state.signal_id, settings.pod_signal_fire_threshold,
+        )
+        if not claimed:
             continue
         log.info(f"graduating held slot {state.signal_id} at the daily post with {state.count} signups")
         await _launch_slot(bot, state, message_id)
@@ -1639,7 +1642,9 @@ async def _settle_slot_join(
         and should_fire(result.state.count, settings.pod_signal_fire_threshold)
         and result.state.slot_time is not None
         and slot_can_fire(result.state.slot_time, now)
-        and await asyncio.to_thread(pod_launch.claim_slot_fire_sync, result.state.signal_id)
+        and await asyncio.to_thread(
+            pod_launch.claim_fire_with_players_sync, result.state.signal_id, settings.pod_signal_fire_threshold,
+        )
     )
     guild = getattr(launcher_message.channel, "guild", None) or interaction.guild
     _signal_date, slots = await asyncio.to_thread(

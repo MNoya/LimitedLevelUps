@@ -38,7 +38,7 @@ import asyncio
 import contextlib
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -190,7 +190,7 @@ async def fire_underfill(bot: commands.Bot, event_id: str, hours_before: int, re
         await _safe_delete(nudge)
         nudge = None
     if nudge is not None:
-        await _safe_edit(nudge, body)
+        await edit_keeping_pings(nudge, body)
     elif show:
         signal_id = await asyncio.to_thread(_scheduled_signal_id, event_id)
         await _post_with_last_call(
@@ -232,7 +232,7 @@ async def fire_slot_underfill(
         await _safe_delete(nudge)
         nudge = None
     if nudge is not None:
-        await _safe_edit(nudge, body)
+        await edit_keeping_pings(nudge, body)
     elif show:
         await _post_with_last_call(
             channel, body, signal_id, slot.slot_time, slot.name, slot.set_code, slot.count, floor, aim, hours_before,
@@ -376,7 +376,7 @@ async def refresh_slot_nudge(bot: commands.Bot, signal_id: str) -> None:
     body = build_recruiting_message(
         slot.name, slot.count, settings.pod_draft_target_players, slot.slot_time, slot.jump_url,
     )
-    await _safe_edit(nudge, body)
+    await edit_keeping_pings(nudge, body)
 
 
 async def hand_slot_nudge_to_card(bot: commands.Bot, signal_id: str, event_id: str) -> None:
@@ -398,7 +398,7 @@ async def hand_slot_nudge_to_card(bot: commands.Bot, signal_id: str, event_id: s
     if body is None:
         return
     if nudge is not None:
-        await _safe_edit(nudge, body)
+        await edit_keeping_pings(nudge, body)
     else:
         await _safe_post(channel, body)
 
@@ -434,7 +434,7 @@ async def clear_slot_nudge(bot: commands.Bot, signal_id: str) -> None:
     if rally is not None:
         signups = await asyncio.to_thread(_slot_signups_sync, signal_id)
         mentions = _user_mentions([discord_id for discord_id, _name in signups])
-        await _safe_edit(rally, build_slot_short_closed(slot.name, mentions))
+        await edit_keeping_pings(rally, build_slot_short_closed(slot.name, mentions))
 
 
 async def _sync_nudge(
@@ -455,7 +455,7 @@ async def _sync_nudge(
     body = build_recruiting_message(
         loaded.name, yes_count, settings.pod_draft_target_players, loaded.event_time, jump_url, maybe_count,
     )
-    await _safe_edit(nudge, body)
+    await edit_keeping_pings(nudge, body)
 
 
 @dataclass(frozen=True)
@@ -505,6 +505,16 @@ def _load_event_by_id_for_nudge(event_id: str) -> _EventNudgeContext | None:
         return _EventNudgeContext(event.name, event.event_time, event.socket_status, event.set_code)
 
 
+async def chat_lines_linking(
+    bot: commands.Bot, channel: discord.abc.Messageable, card_url: str,
+) -> AsyncIterator[discord.Message]:
+    async for message in channel.history(limit=NUDGE_SEARCH_LIMIT):
+        if message.author.id != bot.user.id or card_url not in message.content:
+            continue
+        if CHAT_ANNOUNCE_MARKER not in message.content:
+            yield message
+
+
 async def _find_nudge(
     bot: commands.Bot, channel: discord.abc.Messageable, signup_url: str, marker: str | None = None,
 ) -> discord.Message | None:
@@ -512,10 +522,8 @@ async def _find_nudge(
     the match for launcher slots, whose nudges all link to the one launcher message. The `/draft`
     announcement carries the same link, so it is skipped and never edited into a nudge."""
     try:
-        async for message in channel.history(limit=NUDGE_SEARCH_LIMIT):
-            if message.author.id != bot.user.id or signup_url not in message.content:
-                continue
-            if CHAT_ANNOUNCE_MARKER in message.content or _is_short_slot_notice(message.content):
+        async for message in chat_lines_linking(bot, channel, signup_url):
+            if _is_short_slot_notice(message.content):
                 continue
             if marker is None or marker in message.content:
                 return message
@@ -621,7 +629,7 @@ async def _safe_post(
 _ROLE_MENTION = re.compile(r"<@&(\d+)>")
 
 
-async def _safe_edit(message: discord.Message, body: str) -> None:
+async def edit_keeping_pings(message: discord.Message, body: str) -> None:
     role_ids = _ROLE_MENTION.findall(message.content)
     if not role_ids:
         new_content = body

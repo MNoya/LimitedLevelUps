@@ -1,6 +1,6 @@
 """Owner-only `!test` triggers for the on-demand pod signup surfaces.
 
-`poll` posts a live daily launcher in this channel; `draft` posts a live /draft queue; `rsvp` posts a
+`poll` posts a live daily launcher in this channel; `draft` opens a live start-now queue; `rsvp` posts a
 live scheduled RSVP card. All reuse the production builders and persistent views and register real
 signals, so clicking the buttons drives the real add / remove / fire path (a fire creates the thread
 and Draftmancer lobby for real, and `rsvp` creates its thread, event, and timed jobs at post time).
@@ -17,16 +17,20 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
+from types import SimpleNamespace
 
 import discord
 from discord.ext import commands
 
 from bot.commands.pod_queue import (
     QUEUE_CLOSED_MANUAL,
-    PodQueueView,
+    build_queue_embed,
+    join_queue,
+    post_queue,
     queue_inactivity_close_reason,
-    queue_role_mention,
+    sync_vote_card,
 )
 from bot.commands.pod_rsvp import (
     CARD_STATUS_DRAFTING,
@@ -52,6 +56,7 @@ from bot.services import pod_format_schedule
 from bot.services import pod_gathering
 from bot.services import pod_launch
 from bot.services.pod_active import ACTIVE_TABLE_VIEWS
+from bot.services.pod_queue_vote import QueueVotes, build_vote_embed, open_vote_cards
 from bot.services.pod_deck_color import format_deck_color_emojis
 from bot.services import pod_team
 from bot.services.pod_team_board import TeamBoardMember
@@ -845,17 +850,24 @@ async def setup(bot: commands.Bot) -> None:
 
     @test_group.command(name="draft")
     @commands.is_owner()
-    async def test_draft(ctx: commands.Context) -> None:
-        """Owner-only. Post a live /draft queue in this channel; the Join / Leave buttons drive the real signal."""
-        today = datetime.now(SCHEDULE_TZ).date()
-        view = PodQueueView(role_mention=queue_role_mention(ctx.guild))
-        message = await ctx.send(view=view, allowed_mentions=discord.AllowedMentions(roles=True))
-        guild_id = str(ctx.guild.id) if ctx.guild else ""
-        await asyncio.to_thread(
-            pod_launch.create_queue_signal_sync,
-            guild_id=guild_id, channel_id=str(ctx.channel.id), message_id=str(message.id),
-            signal_date=today, opened_by=str(ctx.author.id),
-        )
+    async def test_draft(ctx: commands.Context, fill: int = 0, votes: int = 0) -> None:
+        """Owner-only. Open a live start-now queue in this channel with you in it, plus `fill` fake players.
+        Each fake player joins through the real path, so a full `fill` starts the pod. A `fill` of 5 puts six in
+        the queue, which asks the Start now or Wait vote in its thread; `votes` prefills that many Start votes,
+        so 3 leaves the start to your own press."""
+        if not isinstance(ctx.channel, discord.TextChannel):
+            await ctx.send("Run `!test draft` in a server text channel")
+            return
+        queue = await post_queue(ctx.bot, ctx.channel, ctx.author, notify_role=POD_QUEUE_ROLE_NAME, ping=True)
+        if queue is None:
+            await ctx.send("Could not post the queue. Check the logs")
+            return
+        await join_queue(ctx.bot, queue.message_id, ctx.author)
+        for seat in range(fill):
+            player_id = _FAKE_VOTER_ID + seat if seat < votes else _fill_seed_id(seat)
+            await join_queue(ctx.bot, queue.message_id, SimpleNamespace(id=player_id, display_name=_roster_name(seat)))
+        if votes > 0:
+            await _preseed_start_votes(ctx.bot, queue.signal_id, votes)
 
     @test_group.command(name="gather")
     @commands.is_owner()
@@ -890,23 +902,22 @@ async def setup(bot: commands.Bot) -> None:
     @commands.is_owner()
     async def test_queueclosed(ctx: commands.Context) -> None:
         """Owner-only. Post both closed-queue cards to eyeball the copy: the inactivity timeout keeps its
-        roster of idle players, the manual close shows none (only the last player can close it). Inert
+        roster of idle players, the manual close shows none since only the last player can close it. Inert
         previews through the real builder, no signal."""
-        mention = queue_role_mention(ctx.guild)
-        set_code = active_set_code()
         opened_at = datetime.now(timezone.utc) - timedelta(hours=1)
-        opened_by = str(ctx.author.id)
-        await ctx.send(view=PodQueueView(
-            names=list(_ROSTER_NAMES[:3]), role_mention=mention,
-            close_reason=queue_inactivity_close_reason(), set_code=set_code,
-            opened_at=opened_at, opened_by=opened_by,
-        ))
-        await ctx.send(view=PodQueueView(
-            role_mention=mention, close_reason=QUEUE_CLOSED_MANUAL,
-            set_code=set_code, opened_at=opened_at, opened_by=opened_by,
-        ))
+        idle = pod_launch.QueueSnapshot(
+            signal_id="", status=STATUS_EXPIRED, guild_id="", channel_id="", message_id="", thread_id=None,
+            thread_message_id=None, event_id=None, set_code=active_set_code(), pick_timer=None,
+            notify_role=POD_QUEUE_ROLE_NAME, description=None, opened_at=opened_at, opened_by=str(ctx.author.id),
+            player_ids=[], names=list(_ROSTER_NAMES[:3]),
+        )
+        closed_when = f"<t:{int(datetime.now(timezone.utc).timestamp())}:R>"
+        await ctx.send(embed=build_queue_embed(idle, ctx.guild, queue_inactivity_close_reason()))
+        await ctx.send(embed=build_queue_embed(
+            replace(idle, names=[]), ctx.guild, QUEUE_CLOSED_MANUAL.format(when=closed_when)))
 
 
+_FAKE_VOTER_ID = 900000000000000000
 _POLL_SEED_DEDICATED = 3
 _POLL_SEED_SHARED = 1
 _POLL_SPLIT_DEDICATED = 5
@@ -1550,6 +1561,16 @@ def _seed_shared_signup_sync(slot_time: datetime) -> None:
         session.commit()
 
 
+async def _preseed_start_votes(bot: commands.Bot, signal_id: str, count: int) -> None:
+    await sync_vote_card(bot, signal_id)
+    queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, signal_id)
+    thread = await pod_launch.fetch_pod_thread(bot, int(queue.thread_id))
+    voters = tuple(str(_FAKE_VOTER_ID + seat) for seat in range(count))
+    embed = build_vote_embed(QueueVotes(start=voters), len(queue.names), settings.pod_queue_fire_threshold)
+    for card in await open_vote_cards(thread, bot.user.id):
+        await card.edit(embed=embed)
+
+
 async def _preseed_team_votes(bot: commands.Bot, event_id: str, count: int) -> None:
     """Prefill `count` fake votes on the just-posted Team-Draft card so the previewer's own click reaches
     the majority and locks the pod solo. Fake voters render as broken mentions; they only fill the tally."""
@@ -1563,7 +1584,7 @@ async def _preseed_team_votes(bot: commands.Bot, event_id: str, count: int) -> N
     card = await find_team_vote_card(thread, event_id)
     if card is None or not card.embeds:
         return
-    fake = [f"<@{900000000000000000 + i}>" for i in range(count)]
+    fake = [f"<@{_FAKE_VOTER_ID + i}>" for i in range(count)]
     try:
         await card.edit(embed=rerender_gathering(card.embeds[0], fake, []))
     except discord.HTTPException:

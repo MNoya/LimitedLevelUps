@@ -37,7 +37,7 @@ from bot.commands.leaderboard import (
 from bot.commands.mock_draft import setup as setup_mock_draft
 from bot.commands.p0p1_poll import setup as setup_p0p1_poll
 from bot.commands.pod_draft import setup as setup_pod_draft
-from bot.commands.pod_queue import PodQueueView, setup as setup_pod_queue
+from bot.commands.pod_queue import PodQueueView, QueueVoteView, setup as setup_pod_queue
 from bot.commands.pod_guide import setup as setup_pod_guide
 from bot.commands.pod_confirm import setup as setup_pod_confirm
 from bot.commands.pod_rally import setup as setup_pod_rally
@@ -401,6 +401,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         bot.add_view(RolesView())
         bot.add_view(persistent_pod_card_view())
         bot.add_view(PodQueueView())
+        bot.add_view(QueueVoteView())
         bot.add_view(PodScheduleView(with_vote=True))
         bot.add_view(PodRsvpView())
 

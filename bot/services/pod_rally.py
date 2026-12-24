@@ -28,14 +28,13 @@ from bot.services.pod_active import ACTIVE_POD_MANAGERS, ACTIVE_TABLE_VIEWS
 from bot.services.pod_drafts import draftmancer_url_for
 from bot.services.pod_reminder_copy import RALLY_LOBBY, RALLY_LOBBY_WAITING, RALLY_QUEUE, RALLY_TABLE
 from bot.services.pod_schedule import (
-    SCHEDULE_TZ,
     build_recruiting_message,
     build_underfill_fired_message,
     players_to_next_table,
     render_pod_name,
 )
 from bot.services.pod_signals import KIND_QUEUE
-from bot.services.pod_slot import pod_display_name, queue_display_name
+from bot.services.pod_slot import pod_display_name
 from bot.sets import CUBE_CODE, active_set_code
 
 
@@ -66,6 +65,7 @@ class RallyTarget:
     event_time: datetime | None = None
     session_id: str | None = None
     event_id: str | None = None
+    signal_id: str | None = None
     set_code: str = ""
 
 
@@ -81,7 +81,11 @@ async def resolve_target(guild_id: str, set_codes: Sequence[str] = ()) -> RallyT
 
 
 def thread_pod_target_sync(guild_id: str, thread_id: int) -> RallyTarget | None:
-    """The gathering pod whose thread this is, so a bare `!pod` inside it rallies that pod, not the general pick"""
+    """The gathering pod or open queue whose thread this is, so a bare `!pod` inside it rallies that one, not the
+    general pick"""
+    queue = pod_launch.queue_snapshot_for_card_sync(str(thread_id))
+    if queue is not None and queue.is_open:
+        return queue_target(queue)
     now = datetime.now(timezone.utc)
     with SessionLocal() as session:
         row = session.execute(
@@ -162,8 +166,15 @@ def gathering_targets_sync(guild_id: str) -> list[RallyTarget]:
     targets = _pending_pod_targets_sync(guild_id, now)
     for signal in pod_launch.joinable_signals_sync(guild_id, now=now):
         targets.append(_signal_target(guild_id, signal))
-    targets.sort(key=_soonest_first)
+    targets.sort(key=_most_urgent_first)
     return targets
+
+
+def queue_target(queue: pod_launch.QueueSnapshot) -> RallyTarget:
+    return RallyTarget(
+        KIND_QUEUE_SIGNAL, queue.name, queue.jump_url, yes=len(queue.names), signal_id=queue.signal_id,
+        set_code=queue.set_code.upper(),
+    )
 
 
 def build_rally_line(target: RallyTarget) -> str:
@@ -275,15 +286,17 @@ def _table_set_code(view, source_event_id: str) -> str:
     return (source.set_code or "").upper()
 
 
-def _soonest_first(target: RallyTarget) -> tuple[int, float, int, int]:
-    """A dated slot before an open-ended queue, the earliest start first, then between two pods starting at
-    the same time a pod still short of a table before one that already has one, and among those the fuller.
-    One slot offering two formats is the common case: the pod holding signups is the one a reader can fill,
-    but past a full table it has nothing left to ask for and would hide the pod that does."""
+def _most_urgent_first(target: RallyTarget) -> tuple[int, int, float, int, int]:
+    """A queue with enough players to start leads, since they are waiting right now and its card sends them to
+    `!pod`. After it comes a dated slot before an open-ended queue, the earliest start first, then between two
+    pods starting at the same time a pod still short of a table before one that already has one, and among
+    those the fuller. One slot offering two formats is the common case: the pod holding signups is the one a
+    reader can fill, but past a full table it has nothing left to ask for and would hide the pod that does."""
+    can_start = target.kind == KIND_QUEUE_SIGNAL and target.yes >= settings.pod_draft_min_ready_players
     dated = 0 if target.event_time is not None else 1
     start = target.event_time.timestamp() if target.event_time is not None else 0.0
     short_of_a_table = 0 if target.yes < settings.pod_draft_target_players else 1
-    return (dated, start, short_of_a_table, -target.yes)
+    return (0 if can_start else 1, dated, start, short_of_a_table, -target.yes)
 
 
 def _pending_pod_targets_sync(guild_id: str, now: datetime) -> list[RallyTarget]:
@@ -324,11 +337,10 @@ def _gathering_pod_target(
 
 
 def _signal_target(guild_id: str, signal: pod_launch.JoinableSignal) -> RallyTarget:
+    if signal.kind == KIND_QUEUE:
+        return queue_target(pod_launch.queue_snapshot_for_card_sync(signal.message_id))
     set_code = (signal.set_code or active_set_code()).upper()
     url = message_url(guild_id, signal.channel_id, signal.message_id)
-    if signal.kind == KIND_QUEUE or signal.slot_time is None:
-        name = queue_display_name(set_code, datetime.now(SCHEDULE_TZ))
-        return RallyTarget(KIND_QUEUE_SIGNAL, name, url, yes=signal.count, set_code=set_code)
     return RallyTarget(
         KIND_GATHERING, pod_display_name(set_code, signal.slot_time), url,
         yes=signal.count, event_time=signal.slot_time, set_code=set_code,

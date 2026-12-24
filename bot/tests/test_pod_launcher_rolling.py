@@ -636,7 +636,7 @@ def test_a_claim_is_refused_once_a_pod_beside_it_took_the_shared_signups(session
     _fill(session, signal, THRESHOLD - 1)
     session.commit()
 
-    assert pod_launch.claim_slot_fire_sync(signal.id) is False
+    assert pod_launch.claim_fire_with_players_sync(signal.id, THRESHOLD) is False
 
 
 def test_a_pod_that_fires_leaves_the_roster_of_the_format_beside_it_alone(
@@ -651,7 +651,7 @@ def test_a_pod_that_fires_leaves_the_roster_of_the_format_beside_it_alone(
     _fill(session, beside, 2, prefix="both")
     session.commit()
 
-    pod_launch.claim_slot_fire_sync(firing.id)
+    pod_launch.claim_fire_with_players_sync(firing.id, THRESHOLD)
 
     assert len(pod_launch.poll_yes_members_sync(firing.id)) == THRESHOLD + 1
     assert len(beside.members) == THRESHOLD + 1
