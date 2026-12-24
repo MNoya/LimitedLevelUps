@@ -169,6 +169,7 @@ from bot.tasks.pod_organizer import init_table_organizer
 from bot.tasks.pod_orphan_reaper import init_orphan_reaper
 from bot.tasks.pod_underfill import init_underfill
 from bot.tasks.pod_thread_cleanup import init_thread_cleanup
+from bot.tasks.build_nudge import init_build_nudge
 from bot.tasks.gateway_watchdog import init_gateway_watchdog
 
 
@@ -289,6 +290,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         init_orphan_reaper(bot)
         init_thread_cleanup(bot)
         init_gateway_watchdog(bot)
+        init_build_nudge(bot)
 
         # Load cogs into memory and mirror to the guild tree so dispatch works.
         # Discord-side sync is handled by the owner-only `!sync` text command, not on startup.

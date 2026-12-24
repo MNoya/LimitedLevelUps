@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     cloudflare_account_id: str = ""
     cloudflare_kv_namespace_id: str = ""
     cloudflare_kv_token: SecretStr | None = None
+    workers_ai_account_id: str = ""
+    workers_ai_token: SecretStr | None = None
     todoist_api_token: SecretStr | None = None
     todoist_project_id: str = "6ggP9wcmmh5P4vVC"
     todoist_section_id: str = "6ggV2M5VQx4QFFJj"
@@ -70,6 +72,8 @@ class Settings(BaseSettings):
 
     format_schedule_enabled: bool = True
     watch_party_enabled: bool = True
+    build_nudge_enabled: bool = True
+    whats_the_build_channel_name: str = "whats-the-build"
     watch_party_channel_id: int = 1007375760484470984
     watch_party_redirect_channel_name: str = "magic-and-chill"
 

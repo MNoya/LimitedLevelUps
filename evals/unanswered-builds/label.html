@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label Build questions</title>
+<style>
+  body { margin: 0; background: #16181d; color: #f2f3f5; font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 190px; }
+  header { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+  h1 { font-size: 18px; margin: 0; }
+  a { color: #8ab4ff; }
+  .message { padding: 8px 12px; margin: 6px 0; border-radius: 8px; background: #22252c; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .message.asker { border-left: 3px solid #f0b232; }
+  .message.question { background: #3a3220; }
+  .meta { font-size: 13px; color: #c9ccd3; margin-bottom: 2px; }
+  .message img { display: block; width: 100%; margin-top: 8px; border-radius: 6px; }
+  #reveal { width: 100%; margin-top: 12px; border-style: dashed; }
+  .thread-title { font-size: 20px; font-weight: 600; padding: 12px; margin-top: 12px; border: 1px solid #59606d; border-radius: 8px; }
+  .divider { margin: 16px 0 6px; font-size: 13px; color: #c9ccd3; }
+  footer { position: fixed; inset: auto 0 0; background: #101216; border-top: 1px solid #3a3e47; padding: 12px 16px; }
+  .bar { max-width: 760px; margin: 0 auto; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+  button { font: inherit; color: #fff; background: #333842; border: 1px solid #59606d; border-radius: 8px; padding: 10px; cursor: pointer; }
+  button[aria-pressed="true"] { background: #2e6b3f; border-color: #7bd694; }
+  button.opus { border: 2px dashed #f0b232; }
+  button.opus::after { content: 'Opus picked this'; display: block; font-size: 13px; color: #ffd479; }
+  button:focus-visible { outline: 2px solid #8ab4ff; }
+</style>
+<main>
+  <header><h1 id="title"></h1><a id="link" target="_blank" rel="noopener">Open in Discord</a></header>
+  <button id="reveal"></button>
+  <div id="thread"></div>
+</main>
+<footer><div class="bar">
+  <strong id="ask"></strong>
+  <div class="choices" id="choices"></div>
+  <button id="back">← Back</button> <button id="next">Next →</button> <span id="status" role="status"></span>
+</div></footer>
+<script>
+let choices = []
+let cases = []
+let labels = {}
+let opusLabels = {}
+let reveal = {}
+let revealed = false
+let position = 0
+
+const element = (tag, className, text) => {
+  const node = document.createElement(tag)
+  node.className = className
+  node.textContent = text
+  return node
+}
+
+const messageNode = (message, hidden, isQuestion) => {
+  const node = element('div', 'message', '')
+  if (message.author === 'ASKER') { node.classList.add('asker') }
+  if (isQuestion) { node.classList.add('question') }
+  const reply = message.replies_to ? ` replying to ${message.replies_to}` : ''
+  node.append(element('div', 'meta', `${message.author}${revealed ? ` (${hidden.name})` : ''}${reply}   ${message.minutes} min`))
+  const images = message.images ? `[${message.images} image${message.images > 1 ? 's' : ''}] ` : ''
+  node.append(document.createTextNode(images + message.text))
+  for (const file of hidden.images) {
+    const image = document.createElement('img')
+    image.src = `/images/${file}`
+    image.alt = 'Image posted in Discord'
+    const link = document.createElement('a')
+    link.href = image.src
+    link.target = '_blank'
+    link.append(image)
+    node.append(link)
+  }
+  return node
+}
+
+const render = () => {
+  const current = cases[position]
+  const hidden = reveal[current.id]
+  document.getElementById('title').textContent = `Question ${position + 1} of ${cases.length}`
+  document.getElementById('link').href = current.link
+  document.getElementById('reveal').textContent = revealed ? 'Hide names' : 'Show names'
+  const thread = document.getElementById('thread')
+  thread.replaceChildren()
+  if (current.title) { thread.append(element('div', 'divider', 'Thread title'), element('div', 'thread-title', current.title)) }
+  if (current.before.length) { thread.append(element('div', 'divider', 'Before the question')) }
+  current.before.forEach((message, index) => thread.append(messageNode(message, hidden.before[index], false)))
+  thread.append(element('div', 'divider', 'The question'), messageNode(current.question, hidden.question, true))
+  const afterQuestion = current.after.length ? 'The next hour' : 'Nobody wrote in the next hour'
+  if (!current.title) { thread.append(element('div', 'divider', afterQuestion)) }
+  current.after.forEach((message, index) => thread.append(messageNode(message, hidden.after[index], false)))
+  for (const button of document.querySelectorAll('#choices button')) {
+    button.setAttribute('aria-pressed', String(labels[current.id] === button.dataset.label))
+    button.classList.toggle('opus', opusLabels[current.id] === button.dataset.label)
+  }
+  const byOpus = Object.keys(opusLabels).length ? `, ${Object.keys(opusLabels).length} by Opus` : ''
+  document.getElementById('status').textContent = `${Object.keys(labels).length} of ${cases.length} labeled by you${byOpus}`
+}
+
+const move = (step) => {
+  position = Math.max(0, Math.min(cases.length - 1, position + step))
+  revealed = false
+  render()
+  window.scrollTo(0, 0)
+}
+
+const choose = async (label) => {
+  const id = cases[position].id
+  const response = await fetch('/label', { method: 'POST', body: JSON.stringify({ id, label }) })
+  if (!response.ok) {
+    document.getElementById('status').textContent = 'Not saved, try again'
+    return
+  }
+  labels[id] = label
+  move(1)
+}
+
+const start = async () => {
+  const data = await (await fetch('/data')).json()
+  cases = data.cases
+  choices = data.choices
+  document.getElementById('ask').textContent = data.ask
+  labels = data.labels
+  opusLabels = data.opus_labels
+  reveal = data.reveal
+  document.getElementById('reveal').addEventListener('click', () => {
+    revealed = !revealed
+    render()
+  })
+  for (const [label, text] of choices) {
+    const button = element('button', '', text)
+    button.dataset.label = label
+    button.addEventListener('click', () => choose(label))
+    document.getElementById('choices').append(button)
+  }
+  document.getElementById('back').addEventListener('click', () => move(-1))
+  document.getElementById('next').addEventListener('click', () => move(1))
+  document.addEventListener('keydown', (event) => {
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) { return }
+    const choice = choices[Number(event.key) - 1]
+    if (choice) { choose(choice[0]) }
+    if (event.key === 'ArrowLeft') { move(-1) }
+    if (event.key === 'ArrowRight') { move(1) }
+  })
+  const firstOpen = cases.findIndex((item) => !labels[item.id])
+  position = firstOpen === -1 ? 0 : firstOpen
+  render()
+}
+
+start()
+</script>
+</html>
