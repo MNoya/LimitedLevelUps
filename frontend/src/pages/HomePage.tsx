@@ -1059,7 +1059,7 @@ function PodRow({ entry }: { entry: PodEntry }) {
   );
 
   if (upcoming) {
-    const href = SITE_LINKS.discord;
+    const href = SITE_LINKS.discordPods;
     return (
       <Tooltip label="View event on Discord" side="left">
         <a href={href} target="_blank" rel="noreferrer" className={rowClassName}>

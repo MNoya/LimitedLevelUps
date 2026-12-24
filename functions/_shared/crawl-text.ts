@@ -31,7 +31,8 @@ export const POD_FAQ: { question: string; answer: string }[] = [
   {
     question: "Are Pod Drafts free?",
     answer:
-      "All you need is 2~3 hours and having collected the set or some wildcards to craft what you don't already own. "
+      "Yes. There is no entry fee, in gems or gold. All you need is 2~3 hours and having collected the set or some "
+      + "wildcards to craft what you don't already own. "
       + "Once you draft a set 20 times, as many invested Limited players do, it takes 0 wildcards to play it anytime. "
       + "Peasant Cube is only commons and uncommons, very nice for players without a deep MTGA collection.",
   },

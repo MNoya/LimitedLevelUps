@@ -39,8 +39,10 @@ import { POD_SEASON_PARAM, podSeasons } from "../frontend/src/data/podSeasons";
 import { type PodPracticeBoard, practiceBoard } from "../frontend/src/data/podFormats";
 import {
   POD_DRAFTS_DESCRIPTION,
+  POD_DRAFTS_SEARCH_TITLE,
   POD_DRAFTS_TITLE,
   POD_GUIDE_DESCRIPTION,
+  POD_GUIDE_SEARCH_TITLE,
   POD_GUIDE_TITLE,
   POD_HEAD_TO_HEAD_DESCRIPTION,
   POD_HEAD_TO_HEAD_TITLE,
@@ -681,14 +683,14 @@ const podsRoute = async (
 ): Promise<RouteResolution> => {
   const [first, second, third] = rest;
   if (first === undefined) {
-    return resolved(podCrawlMeta(POD_DRAFTS_TITLE, POD_DRAFTS_DESCRIPTION), "/pods");
+    return resolved(podCrawlMeta(POD_DRAFTS_TITLE, POD_DRAFTS_DESCRIPTION, POD_DRAFTS_SEARCH_TITLE), "/pods");
   }
   if (second?.toLowerCase() === "data" && rest.length <= 3) {
     const requestedSeason = wantsCardMeta ? searchParams.get(POD_SEASON_PARAM) : null;
     return podCardDataRoute(first.toUpperCase(), third, requestedSeason, wantsCardMeta);
   }
   if (rest.length === 1 && first.toLowerCase() === "guide") {
-    return resolved(podCrawlMeta(POD_GUIDE_TITLE, POD_GUIDE_DESCRIPTION), "/pods/guide");
+    return resolved(podCrawlMeta(POD_GUIDE_TITLE, POD_GUIDE_DESCRIPTION, POD_GUIDE_SEARCH_TITLE), "/pods/guide");
   }
   if (first.toLowerCase() === "head-to-head" && rest.length <= 2) {
     const path = second ? podHeadToHeadPath(second.toLowerCase()) : POD_HEAD_TO_HEAD_PATH;
@@ -697,9 +699,10 @@ const podsRoute = async (
   return podSlugRoute(first, rest.slice(1), searchParams.get("deck"));
 };
 
-const podCrawlMeta = (title: string, description: string): RouteMeta => ({
-  ...page(title, description),
-  crawlHtml: podCrawlHtml(title),
+const podCrawlMeta = (title: string, description: string, searchTitle: string = title): RouteMeta => ({
+  ...page(searchTitle, description),
+  ogTitle: title,
+  crawlHtml: podCrawlHtml(searchTitle),
 });
 
 const podCardDataRoute = async (
