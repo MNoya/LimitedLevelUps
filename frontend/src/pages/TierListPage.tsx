@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AppHeader } from "../components/AppHeader";
+import { DiscordIcon } from "../components/BrandIcons";
+import { ChamferCta } from "../components/ChamferCta";
 import { ExternalLink } from "../components/Icons";
 import { setGlyphCode } from "../components/Brand";
 import { FilterGroup, TierFilterBar } from "../components/TierFilterBar";
@@ -20,6 +22,7 @@ import { useIsMobile } from "../lib/use-is-mobile";
 import { useStickyScrollPadding } from "../lib/use-sticky-scroll-padding";
 import { OPENED_IN_APP, useCloseModal } from "../lib/modal-history";
 import { ACTIVE_SET_CODE, TIER_LIST_PREVIEW_SETS } from "../data/constants";
+import { SITE_LINKS } from "../data/site";
 import {
   activeFilterCount,
   buildTierListSets,
@@ -128,7 +131,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
     <GradeGuideProvider>
       <div className="bg-bg text-text min-h-screen flex flex-col page-fade">
         <AppHeader subtitle="TIER LIST" />
-        <main className="flex flex-col w-full px-2 md:px-[15px] pb-10 overflow-x-clip">
+        <main className="flex flex-col w-full px-2 md:px-[15px] pb-10 md:pb-3 overflow-x-clip">
           <div ref={headerRef} className="sticky top-0 z-20 bg-bg py-2 md:py-3">
             {isMobile ? (
               <>
@@ -312,7 +315,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="grid grid-cols-[1fr_auto] items-center gap-3 pt-2 md:pt-3 xl:grid-cols-[1fr_auto_1fr]">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               {graders.length > 0 && (
                 <div className="flex items-center gap-x-2">
@@ -328,11 +331,15 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
                 <SourceLink uid={uid} label={graders.length > 0 ? "Live: LLU" : "Set Review List: LLU"} />
               )}
             </div>
+            {effectiveUid && setMeta && current === liveSet && <PodDraftsCta setName={setMeta.name} />}
             <a
               href="https://www.17lands.com/tier_lists"
               target="_blank"
               rel="noreferrer"
-              className="font-mono text-[10px] md:text-[12px] text-subtle hover:text-green transition-colors no-underline whitespace-nowrap"
+              className={cn(
+                "justify-self-end whitespace-nowrap font-mono text-[10px] text-subtle no-underline md:text-[12px]",
+                "transition-colors hover:text-green xl:col-start-3",
+              )}
             >
               Powered by 17Lands
             </a>
@@ -429,6 +436,25 @@ function SkeletonsButton({ href }: { href: string }) {
     >
       <span className="-translate-y-px">ARCHETYPES</span>
     </Link>
+  );
+}
+
+function PodDraftsCta({ setName }: { setName: string }) {
+  return (
+    <div className="order-first col-span-2 flex justify-center py-4 xl:order-none xl:col-span-1 xl:py-0">
+      <ChamferCta
+        label={`Play ${setName} Pod Drafts on Discord`}
+        href={SITE_LINKS.discordPods}
+        target="_blank"
+        grow
+        className="uppercase max-md:text-[12px] max-md:tracking-normal md:text-[14px]"
+        icon={
+          <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full bg-bg text-white">
+            <DiscordIcon size={14} />
+          </span>
+        }
+      />
+    </div>
   );
 }
 

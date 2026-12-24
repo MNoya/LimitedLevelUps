@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useParams, useLocation } from "react-router-do
 import { PLAYER_BASE, lifetimePlayerPath } from "./data/utils";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { ScoringModalHost } from "./components/ScoringModal";
+import { DiscordClickCounter } from "./components/DiscordClickCounter";
 import { DocumentTitle } from "./components/DocumentTitle";
 import { HomePage } from "./pages/HomePage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
@@ -177,6 +178,7 @@ export function App() {
   return (
     <TooltipProvider delayDuration={150} skipDelayDuration={0} disableHoverableContent>
       <DocumentTitle />
+      <DiscordClickCounter />
       <Suspense fallback={<RouteFallback />}>
         <Routes>{appRoutes()}</Routes>
       </Suspense>

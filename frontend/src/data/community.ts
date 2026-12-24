@@ -12,10 +12,9 @@ import {
 } from "lucide-react";
 import type { IconType } from "react-icons";
 import { FaYoutube } from "react-icons/fa";
-import { POD_DRAFT_CHANNEL_NAME, POD_DRAFT_CHANNEL_URL } from "./site";
 import { categorySlug, type EpisodeCategory } from "./episodes";
 import { useDiscordStats } from "./hooks";
-import { DISCORD_BLURB } from "./site";
+import { DISCORD_BLURB, POD_DRAFT_CHANNEL_NAME, SITE_LINKS } from "./site";
 
 export const COMMUNITY_DISCORD_PITCH = DISCORD_BLURB.replace("The Limited Level-Ups Discord is a ", "A ");
 
@@ -79,7 +78,7 @@ export const COMMUNITY_EVENTS: CommunityLink[] = [
   {
     title: "Daily pod drafts",
     steps: [
-      `Sign up for the next draft in [${POD_DRAFT_CHANNEL_NAME}](${POD_DRAFT_CHANNEL_URL})`,
+      `Sign up for the next draft in [${POD_DRAFT_CHANNEL_NAME}](${SITE_LINKS.discordPods})`,
       "Draft together using [Draftmancer](draftmancer.com) and play the matches live on MTGA",
       "All seats, logs and replays are saved on the site to revisit anytime",
     ],
