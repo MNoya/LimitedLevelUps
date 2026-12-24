@@ -31,7 +31,7 @@ Leave the card in 🔧 ToDo while you investigate. Read its comments and attachm
 Treat the player's words as a symptom: the real cause is usually one step removed. The cause of the first report was a cube season declared from WotC's announced date while Arena opened the queues a week earlier.
 
 - Read the code path that produces what the player sees, on the bot and on the site.
-- Check prod read-only. `set -a; . ./.env.supabase; set +a` then `psql "$SUPABASE_DB_URL"` for SELECTs, or the site's public views over the REST API with the publishable key from `frontend/src/data/public-supabase-config.ts`. Never INSERT, UPDATE, DELETE or run DDL against prod.
+- Check prod read-only. `set -a; . ./.env.supabase; set +a` then `psql "$SUPABASE_READONLY_DB_URL"` for SELECTs, never `SUPABASE_DB_URL` and never a session-level `SET`, or the site's public views over the REST API with the publishable key from `frontend/src/data/public-supabase-config.ts`. Never INSERT, UPDATE, DELETE or run DDL against prod.
 - When a player says their drafts are missing, use the `fetch-player` skill.
 - Check the hand-maintained registries a report often points at: `bot/sets.py`, `cube_variants.json`, `event_calendar.json`, `scoring_buckets.json` and `frontend/src/data/constants.ts`.
 - The Discord link's channel tells where it was said. The message itself is the title. Read it together with `messages_before` and `owner_followups`, and ask for context in the comment only when those still leave it ambiguous.

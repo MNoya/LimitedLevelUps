@@ -23,6 +23,7 @@ These sit on other platforms. Rotate them only when their own platform is breach
 | Discord OAuth client secret | Website sign-in with Discord through Supabase Auth | Supabase Auth → Providers → Discord | Discord app → OAuth2 → Reset Secret, then paste it into Supabase Auth |
 | Cloudflare Pages deploy token | GitHub Actions deploys the site on push to master | GitHub secret `CLOUDFLARE_API_TOKEN` on the repo, local `.env.cloudflare` | Cloudflare token page of the account that owns the token, then https://github.com/MNoya/LimitedLevelUps/settings/secrets/actions |
 | Cloudflare user and DNS tokens | Local scripts and DNS work, Pages project API calls | Local `.env.cloudflare` only | https://dash.cloudflare.com/profile/api-tokens and the account token page above |
+| Supabase `claude_readonly` database password | Read-only prod queries from Claude sessions, kept off the bot's connection pool | Local `.env.supabase` `SUPABASE_READONLY_DB_URL` | Run `ALTER ROLE claude_readonly PASSWORD` through `SUPABASE_DB_URL`, then update the URL |
 | Supabase personal access token | Supabase CLI and management API | Local `.env.supabase` | https://supabase.com/dashboard/account/tokens |
 
 Not secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY` and the site's publishable key in `frontend/src/data/public-supabase-config.ts` are public by design. Channel, guild and account IDs are identifiers.
