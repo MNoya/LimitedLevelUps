@@ -3570,8 +3570,13 @@ def escape_italics(text: str) -> str:
 
 
 def italicize_lines(text: str) -> str:
-    lines = [line.strip() for line in text.splitlines()]
+    lines = [_escape_list_marker(line.strip()) for line in text.splitlines()]
     return "\n".join(f"_{escape_italics(line)}_" for line in lines if line)
+
+
+def _escape_list_marker(line: str) -> str:
+    without_bullet = re.sub(r"^[-*+]\s+", "• ", line)
+    return re.sub(r"^(\d+)\.(?=\s)", r"\1\.", without_bullet)
 
 
 _LEADING_RECORD_RE = re.compile(r"^\s*\d{1,2}\s*[-:\s]\s*\d{1,2}(?:\s*[-:]\s*\d{1,2})?\s*[,;:.\-]?\s*")

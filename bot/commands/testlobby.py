@@ -1142,8 +1142,9 @@ _FOUR_POD_PREVIEW_RECORDS = ((3, 0), (2, 1), (1, 2), (0, 3))
 _CHAMPIONSHIP_PREVIEW_RECORDS = ((3, 0), (2, 1), (2, 1), (2, 1), (1, 2), (1, 2), (1, 2), (0, 3))
 _CHAMPION_PREVIEW_COLORS = ("URg", "WB", "RG", "UB", "WU", "BRw", "GW", "WUBRG", "Wb", "BG")
 _CHAMPION_PREVIEW_CAPTIONS = (
-    "three bombs and a prayer\nthe prayer worked", "fliers win games", None, "rakdos did rakdos things",
-    None, "never drew the bomb", None, "five colors, zero wins", None, "the deck was fine",
+    "three bombs and a prayer\nthe prayer worked", "fliers win games\n1. Draft fliers\n2. Attack", None,
+    "rakdos did rakdos things\n- Removal was great\n- Lost to a board wipe", None,
+    "never drew the bomb", None, "five colors, zero wins", None, "the deck was fine",
 )
 
 

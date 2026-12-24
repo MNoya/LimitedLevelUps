@@ -4,6 +4,7 @@ from bot.services.pod_swiss import Standing
 from bot.services.pod_tournament import (
     build_champion_embed,
     clean_caption,
+    italicize_lines,
     normalize_player_name,
 )
 
@@ -19,6 +20,17 @@ def test_clean_caption_strips_only_the_leading_match_record(raw, expected):
     cleaned = clean_caption(raw)
 
     assert cleaned == expected
+
+
+@pytest.mark.parametrize("caption, expected", [
+    ("UR Spells\n- Very fun deck\n* Lost to soup", "_UR Spells_\n_• Very fun deck_\n_• Lost to soup_"),
+    ("UR Spells\n1. Very fun deck\n2. Lost to soup", "_UR Spells_\n_1\\. Very fun deck_\n_2\\. Lost to soup_"),
+    ("-1 land\n2.5 stars", "_-1 land_\n_2.5 stars_"),
+])
+def test_italicized_lines_never_start_a_discord_list(caption, expected):
+    italicized = italicize_lines(caption)
+
+    assert italicized == expected
 
 
 def test_medals_hidden_while_champion_undecided():
