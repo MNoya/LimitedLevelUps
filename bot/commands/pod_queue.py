@@ -12,7 +12,9 @@ from discord.ext import commands
 from bot import emojis
 from bot.commands import descriptions as desc
 from bot.commands.messages import MSG_SET_CODE_PLACEHOLDER
-from bot.commands.pod_rsvp import CARD_PRACTICE_NOTE, fetch_channel, parse_new_time, post_scheduled_card
+from bot.commands.pod_rsvp import (
+    CARD_PRACTICE_NOTE, fetch_channel, opener_display_name, parse_new_time, post_scheduled_card,
+)
 from bot.config import settings
 from bot.discord_helpers import NBSP, RenderQueue, resolve_pod_chat_channel, run_detached
 from bot.services import pod_format_interest as fi
@@ -74,7 +76,7 @@ QUEUE_INSTRUCTIONS = (
 )
 QUEUE_VOTE_NOT_IN_QUEUE = "Join the queue first to vote"
 QUEUE_CLOSES = "Closes after {window} of inactivity"
-QUEUE_OPENED = "Queue opened by {opener} {when}"
+QUEUE_OPENED = "Queue opened by **{opener}** {when}"
 QUEUE_OPENED_ANON = "Queue opened {when}"
 QUEUE_PLAYERS = "Players ({count}/{threshold})"
 QUEUE_THREAD_INTRO = "💬 Chat while it fills"
@@ -202,7 +204,7 @@ def build_queue_embed(
             role = role_mention(guild, queue.practice.role_name)
             lines.append(f"🏆 {CARD_PRACTICE_NOTE.format(role=role)}")
         lines.append(QUEUE_INSTRUCTIONS.format(threshold=emojis.mana_number(threshold)))
-    lines.append(_opened_line(queue))
+    lines.append(_opened_line(queue, guild))
     embed = discord.Embed(description="\n".join(lines), color=discord.Color.green())
     if queue.names or status_line is None:
         embed.add_field(
@@ -215,11 +217,13 @@ def build_queue_embed(
     return embed
 
 
-def _opened_line(queue: QueueSnapshot) -> str:
+def _opened_line(queue: QueueSnapshot, guild: discord.Guild | None) -> str:
     when = f"<t:{int(queue.opened_at.timestamp())}:R>"
-    if queue.opened_by is not None:
-        return QUEUE_OPENED.format(opener=f"<@{queue.opened_by}>", when=when)
-    return QUEUE_OPENED_ANON.format(when=when)
+    roster_names = dict(zip(queue.player_ids, queue.names))
+    opener = opener_display_name(guild, queue.opened_by) or roster_names.get(queue.opened_by)
+    if opener is None:
+        return QUEUE_OPENED_ANON.format(when=when)
+    return QUEUE_OPENED.format(opener=discord.utils.escape_markdown(opener), when=when)
 
 
 def queue_inactivity_close_reason() -> str:

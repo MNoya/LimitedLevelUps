@@ -1846,7 +1846,7 @@ async def _edit_scheduled_card(bot: commands.Bot, event_id: str, name: str, even
             roster_interests=roster_interests, team_rosters=team_rosters,
             locked_roster=locked_roster, draft_complete=draft_complete,
             championship_roster=await resolve_championship_card_roster(event_id, rosters),
-            created_by=_opener_display_name(guild, opener_id), starts_now=starts_now,
+            created_by=opener_display_name(guild, opener_id), starts_now=starts_now,
             flex_standings=flex_standings))
     except discord.HTTPException:
         log.warning(f"could not edit scheduled card {message_id}", exc_info=True)
@@ -2161,10 +2161,10 @@ def _reschedule_mentions(
 
 
 def _actor_display_name(guild: discord.Guild | None, actor_id: str) -> str:
-    return _opener_display_name(guild, actor_id) or "an Organizer"
+    return opener_display_name(guild, actor_id) or "an Organizer"
 
 
-def _opener_display_name(guild: discord.Guild | None, user_id: str | None) -> str | None:
+def opener_display_name(guild: discord.Guild | None, user_id: str | None) -> str | None:
     """The member's current display name, so a re-rendered card follows a nickname change. None when
     there is nobody to credit, which is what keeps the footer off a launcher-created card."""
     if guild is None or user_id is None:
