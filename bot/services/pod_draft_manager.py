@@ -11,6 +11,7 @@ import asyncio
 import gzip
 import json
 import logging
+import math
 import random
 import re
 import time
@@ -40,6 +41,8 @@ from bot.commands.messages import (
     MSG_OPEN_DECKLISTS,
     MSG_POD_CLOSED_IDLE,
     MSG_POD_ODD_ROSTER,
+    MSG_POD_FORCE_START_TOO_EARLY,
+    MSG_POD_FORCE_STARTED,
     MSG_POD_RESTARTED,
     MSG_POD_RESTARTING,
     MSG_POD_TOO_FEW_PLAYERS,
@@ -2461,23 +2464,40 @@ class PodDraftManager:
         self.ready_check_left_ids = set()
         self.ready_check_overdue = False
 
-    async def force_start(self, *, post: CardPoster | None = None) -> str | None:
-        """Bypass the ready-check and emit startDraft directly. Returns an error string on failure, None on success."""
+    def force_start_blocker(self) -> str | None:
         if not self.sio.connected:
             return "Draftmancer session is not connected"
         if self.draft_complete:
             return "Draft is already complete"
         if self.drafting:
             return "Draft is already in progress"
-        short_roster = self.short_roster_refusal()
-        if short_roster is not None:
-            return short_roster
+        return self.short_roster_refusal() or self._unanswered_check_refusal()
+
+    def _unanswered_check_refusal(self) -> str | None:
+        pending = self.pending_seat_names()
+        if not self.ready_check_active or not pending:
+            return None
+        elapsed = asyncio.get_running_loop().time() - self._ready_check_started_at
+        remaining = _READY_TIMEOUT_S - elapsed
+        if remaining <= 0:
+            return None
+        available_at = math.ceil(time.time() + remaining)
+        return MSG_POD_FORCE_START_TOO_EARLY.format(names=", ".join(pending), available_at=available_at)
+
+    def pending_seat_names(self) -> list[str]:
+        return [u.get("userName") for u in self.player_session_users() if u.get("userID") not in self.ready_users]
+
+    async def force_start(self, *, actor: str, post: CardPoster | None = None) -> str | None:
+        """Bypass the ready-check and emit startDraft directly. Returns an error string on failure, None on success."""
+        blocker = self.force_start_blocker()
+        if blocker is not None:
+            return blocker
         self._cancel_ready_timeout()
         self.ready_check_active = False
         self._clear_ready_answers()
         self.last_cancel_reason = None
-        log.info(f"[READY] force_start event={self.event_id} ready_check_bypassed=True")
-        await self._start_draft(post=post)
+        log.info(f"[READY] force_start event={self.event_id} by={actor} ready_check_bypassed=True")
+        await self._start_draft(post=post, forced_by=actor)
         return None
 
     async def pause_draft(self) -> str | None:
@@ -2750,7 +2770,7 @@ class PodDraftManager:
             await self.bump_lobby_card()
         return None
 
-    async def _start_draft(self, *, post: CardPoster | None = None) -> None:
+    async def _start_draft(self, *, post: CardPoster | None = None, forced_by: str | None = None) -> None:
         """Send the table into the draft. `_draft_start_in_flight` covers the second the seating re-push and
         the startDraft ack take, where the check is closed and `drafting` is not yet set: a lobby broadcast
         landing there rendered a pod with no check and no draft, which the cards read as a stopped check."""
@@ -2760,11 +2780,11 @@ class PodDraftManager:
             return
         self._draft_start_in_flight = True
         try:
-            await self._start_draft_inner(post=post)
+            await self._start_draft_inner(post=post, forced_by=forced_by)
         finally:
             self._draft_start_in_flight = False
 
-    async def _start_draft_inner(self, *, post: CardPoster | None = None) -> None:
+    async def _start_draft_inner(self, *, post: CardPoster | None = None, forced_by: str | None = None) -> None:
         if pod_format.is_flex(self.set_code):
             await self._settle_flex_set()
         await self._apply_bot_fill()
@@ -2809,8 +2829,9 @@ class PodDraftManager:
         await self.refresh_lobby_now()
         thread = await self._fetch_thread()
         if thread is not None:
+            notice = MSG_POD_FORCE_STARTED.format(actor=forced_by) if forced_by else "**🎉 Draft started!**"
             try:
-                await (post or thread.send)(content="**🎉 Draft started!**")
+                await (post or thread.send)(content=notice)
             except Exception:
                 log.warning("[DRAFT] started.thread_post_error", exc_info=True)
             if self.kind != "mock":

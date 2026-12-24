@@ -195,6 +195,8 @@ MSG_POD_RALLY_HINT = "Type `!pod` in another channel to call for more players"
 
 MSG_RESTART_NOT_ORGANIZER = "Only Organizers can restart a draft"
 MSG_POD_RESTARTED = "♻️ {actor} restarted the draft"
+MSG_POD_FORCE_STARTED = "⏭️ {actor} force started the draft"
+MSG_POD_FORCE_START_TOO_EARLY = "Still waiting on {names}\nForce Start is available <t:{available_at}:R>"
 MSG_POD_RESTARTING = "♻️ **Restarting the draft...**\nSame Draftmancer lobby - no need to rejoin"
 MSG_POD_TOO_FEW_PLAYERS = "A pod needs at least {minimum} players in the Draftmancer lobby to start"
 MSG_POD_ODD_ROSTER = (

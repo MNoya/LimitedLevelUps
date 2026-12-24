@@ -431,7 +431,13 @@ def test_a_community_pod_below_four_players_cannot_start(monkeypatch):
 
         assert (blocker is not None) is refused
         if refused:
-            assert asyncio.run(mgr.force_start()) is not None
+            assert asyncio.run(mgr.force_start(actor="Finkel")) is not None
+
+
+def test_force_start_waits_for_the_check_timer_while_a_seat_has_not_answered():
+    assert _force_start_blocked(ready={"0", "1", "2"}, elapsed_s=66)
+    assert not _force_start_blocked(ready={"0", "1", "2"}, elapsed_s=pod_draft_manager._READY_TIMEOUT_S)
+    assert not _force_start_blocked(ready={"0", "1", "2", "3"}, elapsed_s=66)
 
 
 def test_roster_hold_detail_pluralizes_and_covers_both_directions():
@@ -466,6 +472,18 @@ def test_confirm_text_omits_warnings_that_do_not_apply():
 
     assert "Stranger" not in text
     assert len(text.splitlines()) == 1
+
+
+def _force_start_blocked(*, ready: set[str], elapsed_s: float) -> bool:
+    mgr, _ = _ready_manager([str(i) for i in range(4)])
+    mgr.sio = type("Sio", (), {"connected": True})()
+    mgr.ready_socket_ids = ready
+
+    async def _check() -> bool:
+        mgr._ready_check_started_at = asyncio.get_running_loop().time() - elapsed_s
+        return mgr.force_start_blocker() is not None
+
+    return asyncio.run(_check())
 
 
 async def _async_noop(*args, **kwargs):

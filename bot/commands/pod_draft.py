@@ -185,7 +185,7 @@ class PodDraft(commands.Cog):
         log.info(f"pod-start: {interaction.user} force-starting in thread {interaction.channel_id}")
         await interaction.response.defer(thinking=False)
         poster = ReplyPoster(interaction)
-        err = await manager.force_start(post=poster)
+        err = await manager.force_start(actor=actor_label(interaction), post=poster)
         if err is not None:
             log.warning(f"pod-start: failed — {err}")
             await interaction.followup.send(f"⚠️ {err}")

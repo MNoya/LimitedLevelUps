@@ -436,10 +436,13 @@ class ForceStartButton(discord.ui.Button):
             log.info(f"{actor} clicked Force Start in channel={interaction.channel_id} (no active pod)")
             await interaction.response.send_message(_NO_ACTIVE_POD_MSG, ephemeral=True)
             return
-        non_bot = manager.player_session_users()
-        total = len(non_bot)
-        pending = [u.get("userName") for u in non_bot
-                   if u.get("userID") not in manager.ready_users and u.get("userName")]
+        blocker = manager.force_start_blocker()
+        if blocker is not None:
+            log.info(f"[{manager.event_name}] {actor} was refused Force Start: {blocker!r}")
+            await interaction.response.send_message(f"⚠️ {blocker}", ephemeral=True)
+            return
+        total = len(manager.player_session_users())
+        pending = manager.pending_seat_names()
         ready = total - len(pending)
         log.info(f"[{manager.event_name}] {actor} opened Force Start confirm ({ready}/{total} ready)")
         await interaction.response.send_message(
@@ -473,7 +476,7 @@ class ForceStartConfirmView(discord.ui.View):
         actor = actor_label(interaction)
         log.info(f"[{self.manager.event_name}] {actor} confirmed Force Start")
         await interaction.response.defer()
-        err = await self.manager.force_start()
+        err = await self.manager.force_start(actor=actor)
         if err:
             await interaction.edit_original_response(content=f"⚠️ {err}", view=None)
             return
