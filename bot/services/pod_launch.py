@@ -1872,20 +1872,22 @@ def poll_yes_members_sync(signal_id: str) -> list[tuple[str, str]]:
 def seed_members_sync(
     signal_id: str, members: list[tuple[str, str]], rsvp: str, confirmed: bool = False,
 ) -> None:
-    """Insert a batch of members onto a fresh signal at one answer. Skips anyone already present so a retry
-    is idempotent. `confirmed` stamps them confirmed, for a roster handed over having already confirmed"""
-    confirmed_at = datetime.now(timezone.utc) if confirmed else None
+    """Insert a batch of members onto a fresh signal at one answer, keeping the batch's order as their signup
+    order. Skips anyone already present so a retry is idempotent. `confirmed` stamps them confirmed, for a
+    roster handed over having already confirmed"""
+    seeded_at = datetime.now(timezone.utc)
+    confirmed_at = seeded_at if confirmed else None
     with SessionLocal() as session:
         present = set(session.execute(
             select(PodSignalMember.discord_user_id).where(PodSignalMember.signal_id == signal_id)
         ).scalars())
-        for user_id, display_name in members:
+        for position, (user_id, display_name) in enumerate(members):
             if user_id in present:
                 continue
             session.add(PodSignalMember(
                 signal_id=signal_id, discord_user_id=user_id, display_name=display_name,
                 rsvp=rsvp, format_interest=get_format_interests(session, user_id),
-                confirmed_at=confirmed_at,
+                created_at=seeded_at + timedelta(microseconds=position), confirmed_at=confirmed_at,
             ))
         session.commit()
 

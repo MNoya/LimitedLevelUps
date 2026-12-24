@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import discord
 import pytest
+from sqlalchemy import select
 
 from bot.discord_helpers import BuriedCardCounter
 from bot.models import PodDraftEvent, PodSignal, PodSignalMember
@@ -533,6 +534,20 @@ def test_the_card_and_the_release_both_seat_in_shuffled_order(session, monkeypat
     assert list(pod_confirm.attendance_for_event_sync(event.id).confirmed) == ["Reid", "Finkel", "LSV"]
     released = pod_staging.confirmed_first_roster_sync(event.id)
     assert [signup.discord_id for signup in released] == ["u3", "u1", "u2"]
+
+
+def test_players_carried_over_together_keep_their_own_place_in_signup_order(session, scheduled_signal, monkeypatch):
+    monkeypatch.setattr(pod_launch, "SessionLocal", _session_factory(session))
+    players = [(f"u{index}", name) for index, name in enumerate(HALL_OF_FAME)]
+
+    pod_launch.seed_members_sync(scheduled_signal.id, players, pod_signals.RSVP_YES)
+
+    stamps = dict(session.execute(
+        select(PodSignalMember.discord_user_id, PodSignalMember.created_at)
+        .where(PodSignalMember.signal_id == scheduled_signal.id)
+    ).all())
+    ordered = [stamps[discord_id] for discord_id, _name in players]
+    assert ordered == sorted(set(ordered))
 
 
 def test_practice_role_holders_take_table_one_on_the_card_and_the_release(session, monkeypatch):
