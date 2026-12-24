@@ -74,7 +74,7 @@ export const VoteCard = ({
         </button>
         <SetDetailCard entry={entry} images={images} className="w-[288px]">
           <span className="grid grid-cols-6 gap-1.5">
-            {TIERS.map((tier) => (
+            {[...TIERS].reverse().map((tier) => (
               <button
                 key={tier.label}
                 type="button"
