@@ -1,25 +1,27 @@
-"""Nightly archive of finished pod threads at 02:00 ET.
+"""Nightly pod cleanup at 02:00 ET: archive finished pod threads, delete canceled drafts and closed queues.
 
-Discord threads have no auto-archive below 24h, so old draft rooms and never-fired queue threads
-linger in the sidebar. Archiving is reversible, so a stray reply just reopens the thread. A short
-lookback keeps each run to a handful; already-archived threads and any with activity inside the
-grace window are left for a later run so a live conversation is never cut off.
+Discord threads have no auto-archive below 24h, so old draft rooms linger in the sidebar. Archiving is
+reversible, so a stray reply just reopens the thread. A canceled draft or a closed queue has nothing to
+come back to, so its thread and channel card are deleted. A short lookback keeps each run to a handful;
+any thread with activity inside the grace window is left for a later run so a live conversation is never
+cut off.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import discord
 from discord.ext import commands
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from bot.database import SessionLocal
 from bot.models import PodDraftEvent, PodSignal
 from bot.services.pod_schedule import SCHEDULE_TZ
-from bot.services.pod_signals import QUEUE_BUCKET, STATUS_OPEN
+from bot.services.pod_signals import KIND_QUEUE, KIND_SCHEDULED, STATUS_EXPIRED, STATUS_FIRED
 
 
 CLEANUP_HOUR_ET = 2
@@ -30,25 +32,16 @@ log = logging.getLogger(__name__)
 
 def init_thread_cleanup(bot: commands.Bot) -> None:
     bot.pod_scheduler.add_job(
-        archive_past_threads, "cron", args=[bot], hour=CLEANUP_HOUR_ET, minute=0,
+        clean_up_pod_threads, "cron", args=[bot], hour=CLEANUP_HOUR_ET, minute=0,
         timezone=SCHEDULE_TZ, id="pod-thread-cleanup", replace_existing=True,
     )
     log.info(f"scheduled nightly pod thread cleanup at {CLEANUP_HOUR_ET:02d}:00 ET")
 
 
-async def archive_past_threads(bot: commands.Bot) -> None:
+async def clean_up_pod_threads(bot: commands.Bot) -> None:
     now = datetime.now(timezone.utc)
-    event_thread_ids = _past_event_thread_ids(now)
-    queue_thread_ids = _stale_queue_thread_ids(now)
-    archived = 0
-    for thread_id in event_thread_ids:
-        if await _archive_thread(bot, thread_id, now):
-            archived += 1
-    for thread_id in queue_thread_ids:
-        if await _archive_thread(bot, thread_id, now):
-            archived += 1
-    total = len(event_thread_ids) + len(queue_thread_ids)
-    log.info(f"pod thread cleanup: archived {archived} of {total} past threads")
+    await _archive_past_threads(bot, now)
+    await _delete_canceled_pods(bot, now)
 
 
 async def delete_bot_threads_in(channel: discord.TextChannel, bot_user_id: int) -> int:
@@ -100,6 +93,24 @@ async def _delete_all(threads: list[discord.Thread]) -> int:
     return sum(results)
 
 
+async def _archive_past_threads(bot: commands.Bot, now: datetime) -> None:
+    thread_ids = await asyncio.to_thread(_past_event_thread_ids, now)
+    archived = 0
+    for thread_id in thread_ids:
+        if await _archive_thread(bot, thread_id, now):
+            archived += 1
+    log.info(f"pod thread cleanup: archived {archived} of {len(thread_ids)} past threads")
+
+
+async def _delete_canceled_pods(bot: commands.Bot, now: datetime) -> None:
+    canceled_pods = await asyncio.to_thread(canceled_pod_refs_sync, now)
+    deleted = 0
+    for canceled_pod in canceled_pods:
+        if await _delete_canceled_pod(bot, canceled_pod, now):
+            deleted += 1
+    log.info(f"pod thread cleanup: deleted {deleted} of {len(canceled_pods)} canceled pods")
+
+
 def _past_event_thread_ids(now: datetime) -> list[int]:
     window_start = now - timedelta(days=LOOKBACK_DAYS)
     with SessionLocal() as session:
@@ -123,25 +134,61 @@ def _past_event_thread_ids(now: datetime) -> list[int]:
     return ids
 
 
-def _stale_queue_thread_ids(now: datetime) -> list[int]:
+@dataclass(frozen=True)
+class CanceledPodRef:
+    channel_id: int
+    message_id: int
+    thread_id: int
+
+
+def canceled_pod_refs_sync(now: datetime) -> list[CanceledPodRef]:
+    """Canceling a pod deletes its event row, so a fired signal left with no event is a canceled draft.
+
+    Launcher slots are excluded: they share one message, and a fired slot never links its pod."""
     window_start = now - timedelta(days=LOOKBACK_DAYS)
+    closed_queue = and_(PodSignal.kind == KIND_QUEUE, PodSignal.status == STATUS_EXPIRED)
+    canceled_draft = and_(
+        PodSignal.kind.in_((KIND_QUEUE, KIND_SCHEDULED)),
+        PodSignal.status == STATUS_FIRED,
+        PodSignal.event_id.is_(None),
+    )
     with SessionLocal() as session:
         rows = session.execute(
-            select(PodSignal.discussion_thread_id).where(
-                PodSignal.bucket == QUEUE_BUCKET,
-                PodSignal.discussion_thread_id.is_not(None),
-                PodSignal.status != STATUS_OPEN,
-                PodSignal.last_activity_at >= window_start,
+            select(PodSignal.channel_id, PodSignal.message_id, PodSignal.discussion_thread_id)
+            .where(
+                or_(closed_queue, canceled_draft),
+                or_(PodSignal.last_activity_at >= window_start, PodSignal.slot_time >= window_start),
             )
         ).all()
-    ids: list[int] = []
-    seen: set[int] = set()
-    for (raw,) in rows:
-        thread_id = int(raw)
-        if thread_id not in seen:
-            seen.add(thread_id)
-            ids.append(thread_id)
-    return ids
+    refs = []
+    for channel_id, message_id, discussion_thread_id in rows:
+        card_thread_id = message_id
+        refs.append(CanceledPodRef(int(channel_id), int(message_id), int(discussion_thread_id or card_thread_id)))
+    return refs
+
+
+async def _delete_canceled_pod(bot: commands.Bot, canceled_pod: CanceledPodRef, now: datetime) -> bool:
+    """The thread goes first, so a failure leaves the card in place and the next run finds both again"""
+    try:
+        thread = await bot.fetch_channel(canceled_pod.thread_id)
+    except discord.NotFound:
+        thread = None
+    except discord.HTTPException as e:
+        log.warning(f"pod thread cleanup: fetch_channel({canceled_pod.thread_id}) failed: {e}")
+        return False
+    try:
+        if isinstance(thread, discord.Thread):
+            if _last_activity(thread) > now - ACTIVITY_GRACE:
+                return False
+            await thread.delete(reason="Nightly canceled pod cleanup")
+        channel = bot.get_channel(canceled_pod.channel_id) or await bot.fetch_channel(canceled_pod.channel_id)
+        await channel.get_partial_message(canceled_pod.message_id).delete()
+    except discord.NotFound:
+        return False
+    except discord.HTTPException as e:
+        log.warning(f"pod thread cleanup: delete({canceled_pod.message_id}) failed: {e}")
+        return False
+    return True
 
 
 async def _archive_thread(bot: commands.Bot, thread_id: int, now: datetime) -> bool:
