@@ -60,6 +60,7 @@ export const SideBySide = ({
         fittedBoardCardWidth(width, sharedRows, false),
         Math.floor((width - PILE_GAP * builds.length) / Math.max(1, builds.length)),
       );
+  const stackClass = cn("flex flex-col", phone ? "gap-2" : "gap-4");
   const [previewed, setPreviewed] = useState<PoolEntry | null>(null);
   const facts = useMemo(() => new VoteCardFacts(pool, view.results.builds), [pool, view.results.builds]);
   const hintFor = (entry: PoolEntry) => {
@@ -85,7 +86,7 @@ export const SideBySide = ({
     const landTail = [...view.basicCardsOf(build.basics), ...entriesOf(view, notableLands)];
     const singleWidth = phone ? PHONE_PILE_WIDTH : fittedBoardCardWidth(width, rows, false);
     return (
-      <div ref={ref} className="flex flex-col gap-4">
+      <div ref={ref} className={stackClass}>
         <div className={cn("flex min-h-9 items-center gap-5", phone && "pl-3")}>
           <Pips colors={build.colors} size={17} />
           <TypeTally entries={[...entriesOf(view, played), ...view.basicCardsOf(build.basics)]} />
@@ -117,7 +118,7 @@ export const SideBySide = ({
   }
 
   return (
-    <div ref={ref} className="flex flex-col gap-4">
+    <div ref={ref} className={stackClass}>
       <div className={cn("flex min-h-9 items-center gap-5", phone && "pl-3")}>
         <Pips colors={groupColorNotation(builds)} size={17} />
         <TypeTally entries={[...entriesOf(view, shared), ...view.basicCardsOf(sharedBasics)]} />
@@ -126,8 +127,8 @@ export const SideBySide = ({
           <HeaderLabel>SHARED</HeaderLabel>
         </span>
       </div>
-      <CardsScroll phone={phone} className="flex flex-col gap-4">
-        <div className="mb-4 w-max">
+      <CardsScroll phone={phone} className="flex flex-col gap-5">
+        <div className="w-max">
           <PileBoard
             zone="side"
             setCode={pool.setCode}
@@ -141,7 +142,10 @@ export const SideBySide = ({
             readOnly
           />
         </div>
-        <div className="flex items-start" style={{ gap: PILE_GAP }}>
+        <div
+          className="grid grid-flow-col grid-rows-[auto_auto] justify-start"
+          style={{ columnGap: PILE_GAP, gridAutoColumns: cardWidth }}
+        >
           {builds.map((build) => (
             <BuildPile
               key={build.buildKey}
@@ -183,14 +187,27 @@ const BuildPile = ({
   actions: CardActions;
 }) => {
   const key = `own-${build.buildKey}`;
+  const isYours = !!view.yourBuild && sameBuild(view.yourBuild, build);
   return (
-    <div className="flex flex-col items-center gap-2" style={{ width }}>
-      {view.yourBuild && sameBuild(view.yourBuild, build) ? (
-        <HeaderLabel className="flex h-9 items-center text-gold">YOURS</HeaderLabel>
-      ) : (
-        <VoteButton view={view} buildKey={build.buildKey} voted={view.votes.ownVote === build.buildKey} />
-      )}
-      <OversizeTag build={build} />
+    <>
+      <div className="flex flex-col items-center justify-end">
+        {isYours && (
+          <HeaderLabel
+            className={cn(
+              "flex items-center text-gold",
+              view.votes.phase === "building" ? "-mt-5 h-5" : "mb-1.5 h-9",
+            )}
+          >
+            YOURS
+          </HeaderLabel>
+        )}
+        <div className="flex flex-col items-center gap-1.5 pb-1.5 empty:hidden">
+          {!isYours && (
+            <VoteButton view={view} buildKey={build.buildKey} voted={view.votes.ownVote === build.buildKey} />
+          )}
+          <OversizeTag build={build} />
+        </div>
+      </div>
       <PileBoard
         zone="side"
         setCode={view.pool.setCode}
@@ -204,7 +221,7 @@ const BuildPile = ({
         headers={false}
         readOnly
       />
-    </div>
+    </>
   );
 };
 
