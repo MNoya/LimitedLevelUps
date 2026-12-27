@@ -26,12 +26,14 @@ from bot.services.pod_confirm import (
     TablePlan,
     attendance_for_event_sync,
     plan_tables,
+    practice_pod_counts,
+    rows_in_seat_order,
     seat_priority_first,
     table_capacity_for,
 )
 from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
 from bot.services.pod_slot import regular_pod_display_name
-from bot.services.pod_signals import RSVP_MAYBE, RSVP_YES
+from bot.services.pod_signals import KIND_QUEUE, RSVP_MAYBE, RSVP_YES
 
 
 log = logging.getLogger(__name__)
@@ -146,11 +148,13 @@ def pod_is_numbered(name: str) -> bool:
     return POD_INDEX_RE.search(name or "") is not None
 
 
-def confirmed_first_roster_sync(event_id: str) -> list[Signup]:
+def confirmed_first_roster_sync(event_id: str, in_lobby: dict[str, str] | None = None) -> list[Signup]:
     """The pod's signups in the order the plan seats them: everyone an organizer pinned to Table 1, then
     everyone who confirmed, then everyone who said Yes and has not. Maybes are left out, since the plan
     never seats them. A pinned player always seats confirmed, since pinning is the organizer answering the
-    seat for them."""
+    seat for them. `in_lobby` names the players in the Draftmancer lobby by Discord id, who seat confirmed too,
+    signed up or not. A practice queue starts as soon as it is full, so joining one is already the confirmation."""
+    in_lobby = in_lobby or {}
     pins = pod_active.pins(event_id)
     with SessionLocal() as session:
         signal = session.execute(
@@ -167,10 +171,22 @@ def confirmed_first_roster_sync(event_id: str) -> list[Signup]:
             .where(PodSignalMember.signal_id == signal.id, PodSignalMember.rsvp == RSVP_YES)
             .order_by(PodSignalMember.created_at)
         ).all()
-    rows = pod_active.in_seat_order(event_id, rows, lambda row: row[0])
+        signed_up = {row[0] for row in rows}
+        walk_ins = [(discord_id, name, None) for discord_id, name in in_lobby.items() if discord_id not in signed_up]
+        rows = [*rows, *walk_ins]
+        pod_counts = practice_pod_counts(session, event_id, event, [row[0] for row in rows])
+        queued_to_play = signal.kind == KIND_QUEUE and pod_counts is not None
+    rows = rows_in_seat_order(event_id, rows, pod_counts, lambda row: row[0])
     pinned = [Signup(row[0], row[1], True, True) for row in rows if row[0] in pins]
-    confirmed = [Signup(row[0], row[1], True) for row in rows if row[0] not in pins and row[2] is not None]
-    unconfirmed = [Signup(row[0], row[1], False) for row in rows if row[0] not in pins and row[2] is None]
+    confirmed: list[Signup] = []
+    unconfirmed: list[Signup] = []
+    for discord_id, name, confirmed_at in rows:
+        if discord_id in pins:
+            continue
+        if queued_to_play or confirmed_at is not None or discord_id in in_lobby:
+            confirmed.append(Signup(discord_id, name, True))
+        else:
+            unconfirmed.append(Signup(discord_id, name, False))
     seated = seat_priority_first(pinned + confirmed, pins, qualified, key=lambda signup: signup.discord_id)
     return seated + unconfirmed
 

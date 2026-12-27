@@ -105,6 +105,7 @@ from bot.services.lobby_embed import FlexOtherSetButton, FlexVoteButton, LobbyRe
 from bot.services.pod_draft_manager import rehydrate_active_lobbies
 from bot.services.pod_team_board import TeamReportButton, TeamRevealReportButton
 from bot.services.pod_hold_view import AttendeesButton, OpenTablesButton, ShuffleTablesButton
+from bot.services.pod_leave import LobbyLeaveButton, QueueLeaveButton
 from bot.services.pod_join_button import JoinDraftButton, MockJoinDraftButton
 from bot.services.pod_link_dm import DmLinkArenaButton
 from bot.services.pod_disconnect import DisconnectVoteButton
@@ -378,6 +379,7 @@ def build_bot(guild_id: int) -> commands.Bot:
         bot.add_dynamic_items(ViewScheduleButton)
         bot.add_dynamic_items(JoinDraftButton)
         bot.add_dynamic_items(HoldLeaveButton)
+        bot.add_dynamic_items(QueueLeaveButton, LobbyLeaveButton)
         bot.add_dynamic_items(AttendeesButton)
         bot.add_dynamic_items(OpenTablesButton)
         bot.add_dynamic_items(ShuffleTablesButton)

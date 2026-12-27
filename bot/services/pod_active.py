@@ -53,6 +53,10 @@ def set_seat_shuffle(event_id: str, discord_ids) -> None:
     SEAT_SHUFFLES[event_id] = list(discord_ids)
 
 
+def is_seat_shuffled(event_id: str) -> bool:
+    return bool(SEAT_SHUFFLES.get(event_id))
+
+
 def in_seat_order(event_id: str, rows: list, discord_id_of) -> list:
     """Rows in the organizer's shuffled order, with anyone who signed up after the shuffle last in signup order"""
     shuffle = SEAT_SHUFFLES.get(event_id)

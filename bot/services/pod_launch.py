@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from bot.commands.messages import MSG_TABLES_OPEN_NOW, MSG_TABLES_OPEN_SOON
 from bot.config import PRODUCTION_GUILD_ID, settings
-from bot.discord_helpers import snowflake_or_none
+from bot.discord_helpers import seat_mention, snowflake_or_none
 from bot.database import SessionLocal
 from bot.models import Player, PodDraftEvent, PodDraftMatch, PodDraftParticipant, PodSignal, PodSignalMember
 from bot.services import pod_event_settings
@@ -44,7 +44,6 @@ from bot.services.pod_confirm import (
     attendance_for_event_sync,
     ready_to_open_early,
 )
-from bot.services.pod_contested_seats import contested_seats_body, contested_seats_sync
 from bot.services.pod_practice import PracticeRun, practice_for_event, practice_run_offered
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
@@ -2175,6 +2174,7 @@ async def open_ondemand_lobby(
         )
         draftmancer_url = draftmancer_url_for(session_id)
 
+    from_queue = await asyncio.to_thread(queue_id_for_event_sync, event_id) is not None
     mentions = _mentions(roster)
     if single_table:
         body = championship_copy.lobby_open_body(
@@ -2186,7 +2186,7 @@ async def open_ondemand_lobby(
         body = build_lobby_open_body(draftmancer_url, " ".join(mentions))
     try:
         link_message = await thread.send(
-            body, view=build_join_view(session_id),
+            body, view=build_join_view(session_id, event_id if from_queue else None),
             allowed_mentions=discord.AllowedMentions(users=True),
         )
     except discord.HTTPException:
@@ -2194,8 +2194,7 @@ async def open_ondemand_lobby(
     else:
         if manager is not None:
             manager.lobby_link_message = link_message
-    if practice and not split:
-        await _post_contested_seats(thread, event_id, POD_AIM)
+            manager.seat_list.request()
 
     await asyncio.to_thread(_mark_lobby_reminded_sync, event_id)
 
@@ -2210,17 +2209,6 @@ async def open_ondemand_lobby(
         manager.open_rider_window(len(seated), _mentions(riders))
         await _apply_scheduled_pick_timer(event_id, manager)
         await _offer_pick_2_at_lobby_open(manager, len(roster), single_table, split, set_code)
-
-
-
-async def _post_contested_seats(thread: discord.Thread, event_id: str, capacity: int) -> None:
-    contested = await asyncio.to_thread(contested_seats_sync, event_id, capacity)
-    if contested is None:
-        return
-    try:
-        await thread.send(contested_seats_body(contested), allowed_mentions=discord.AllowedMentions.none())
-    except discord.HTTPException:
-        log.warning(f"open_ondemand_lobby: could not post contested seats in thread {thread.id}", exc_info=True)
 
 
 def _load_event_for_lobby_sync(event_id: str) -> tuple[str, int, str, str, str, datetime] | None:
@@ -2321,10 +2309,7 @@ async def lobby_rosters_for_event(event_id: str) -> LobbyRosters | None:
 def _mentions(roster: list[tuple[str, str]]) -> list[str]:
     """Mentions for real players, bold names for the fixture ids a `!test` pod seats, so a preview reads
     as the roster it built instead of dropping it or rendering a dead mention"""
-    return [
-        f"<@{discord_id}>" if discord_id.isdigit() else f"**{name}**"
-        for discord_id, name in roster
-    ]
+    return [seat_mention(name, discord_id) for discord_id, name in roster]
 
 
 async def _hold_for_attendance(

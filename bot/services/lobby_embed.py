@@ -490,6 +490,9 @@ class ForceStartConfirmView(discord.ui.View):
 READY_CHECK_CONFIRM_PROMPT = "Start the ready check anyway?"
 MSG_PRACTICE_TABLE_HELD = "🛑 {label} Pod waiting for {names} until <t:{unix}:t>"
 MSG_PRACTICE_TABLE_FREE = "✅ Every qualified player is accounted for"
+MSG_PRACTICE_WAIT_OVER = "⏰ {missing} did not join in time"
+MSG_PRACTICE_LOBBY_FULL = "⏰ The Draftmancer lobby is full, you can start the Ready Check"
+MSG_PRACTICE_NEXT_UP = "➡️ {next_up} please join the Draftmancer lobby"
 MSG_HOLD_LEAVE_BUTTON = "Can't make it"
 HOLD_LEAVE_CUSTOM_ID_PREFIX = "podholdleave"
 MSG_CONFIRMED_NOT_IN_LOBBY = "⏳ {names} confirmed for this Pod and {verb} not in the Draftmancer lobby yet"
@@ -696,7 +699,12 @@ async def post_hold_notice(interaction: discord.Interaction, manager, missing: l
     else:
         await interaction.response.send_message(**kwargs)
         notice = await interaction.original_response()
-    previous, manager.hold_notice = manager.hold_notice, notice
+    retire_hold_notice(manager)
+    manager.hold_notice = notice
+
+
+def retire_hold_notice(manager) -> None:
+    previous, manager.hold_notice = manager.hold_notice, None
     if previous is not None:
         run_detached(_delete_quietly(previous), f"the old hold notice of {manager.event_name}")
 

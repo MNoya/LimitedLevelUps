@@ -128,6 +128,7 @@ from bot.services.championship_roster_card import (
     championship_roster_for_event_sync,
 )
 from bot.services.pod_pairing_select import pairing_label
+from bot.services.pod_leave import leave_queue_pod, remove_from_lobby
 from bot.services.pod_roster_fields import add_roster_fields
 from bot.services.pod_settings_view import description_notice
 from bot.services import pod_team
@@ -408,10 +409,11 @@ class HoldLeaveButton(
                 return
         card = await asyncio.to_thread(pod_launch.scheduled_card_ref_sync, self.event_id)
         if card is None:
-            await interaction.followup.send(MSG_CARD_INACTIVE, ephemeral=True)
-            return
-        _, _, card_message_id, _ = card
-        await apply_card_rsvp(interaction, card_message_id, RSVP_NO)
+            answer = await leave_queue_pod(interaction.client, self.event_id, interaction.user)
+            await interaction.followup.send(answer or MSG_CARD_INACTIVE, ephemeral=True)
+        else:
+            _, _, card_message_id, _ = card
+            await apply_card_rsvp(interaction, card_message_id, RSVP_NO)
         if manager is not None:
             run_detached(announce_table_free(manager), f"the hold notice of {manager.event_name}")
 
@@ -1223,6 +1225,8 @@ async def _settle_card_rsvp(
         return
     if result.rsvp in (RSVP_YES, RSVP_MAYBE):
         await _add_member_to_thread(interaction.client, result.state.event_id, interaction.user)
+    elif ACTIVE_POD_MANAGERS.get(result.state.event_id) is not None:
+        await remove_from_lobby(ACTIVE_POD_MANAGERS[result.state.event_id], interaction.user)
     await settle_roster_change(
         interaction.client, result, clicked_message_id=str(interaction.message.id),
         refresh_launcher=refresh_launcher,
@@ -1269,6 +1273,9 @@ async def settle_roster_change(
     if event_id is None:
         return None
     _roster_renders.request(event_id, lambda: refresh_or_repost_roster_reminder(event_id))
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    if manager is not None:
+        manager.seat_list.request()
     return run_detached(
         _settle_beyond_the_thread(
             bot, result, event_id, clicked_message_id=clicked_message_id,

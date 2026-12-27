@@ -20,11 +20,12 @@ from bot.commands.messages import (
     MSG_TABLE_WAITING_COLUMN,
 )
 from bot import emojis
-from bot.discord_helpers import ZWSP
+from bot.discord_helpers import ZWSP, display_width
 from bot.services import pod_format_interest as fi
 from bot.services.pod_confirm import (
     CONFIRMED,
     MIN_TABLE,
+    POD_AIM,
     Attendance,
     Table,
     TablePlan,
@@ -44,6 +45,11 @@ _ATTENDANCE_WITH_NO = _ATTENDANCE + (_NO_COLUMN,)
 _ANSWER_COLUMNS = (_MAYBE_COLUMN, _NO_COLUMN)
 ROSTER_DIVIDER = "⎯⎯⎯⎯⎯⎯"
 MSG_TABLE_QUALIFIED_GROUP = "🏆 **ALC-Qualified** ({count})"
+MSG_POD_COUNT_HEADER = "👤 {header}"
+POD_COUNT_HEADER = ""
+POD_COUNT_COLUMN = "Pods"
+POD_COUNT_NAME_LIMIT = 18
+MSG_SEAT_RULE = "Seat order: ALC-Qualified → fewest pods in 7 days → signup order"
 
 
 def add_roster_fields(
@@ -87,20 +93,23 @@ def add_roster_fields(
         _add_plain_rsvp_fields(embed, rosters, new_drafters=new_drafters)
 
 
-def marked_new(name: str, new_drafters: frozenset[str]) -> str:
+def marked_new(name: str, new_drafters: frozenset[str], cell: str | None = None) -> str:
     """`name` carrying the new-drafter marker when they have never finished a pod, plain otherwise.
 
     Applied at render only. The same display names key seating, pairing and Draftmancer matching, so a
-    marker baked into the stored string would follow a player into every one of them."""
+    marker baked into the stored string would follow a player into every one of them. `cell` is the name as it
+    is drawn, for a list that lines its names up in columns."""
     if name in new_drafters:
-        return MSG_NEW_DRAFTER_SEAT.format(name=name)
-    return name
+        return MSG_NEW_DRAFTER_SEAT.format(name=cell or name)
+    return cell or name
 
 
-def marked_seat(name: str, new_drafters: frozenset[str], pinned: frozenset[str]) -> str:
+def marked_seat(
+    name: str, new_drafters: frozenset[str], pinned: frozenset[str], cell: str | None = None,
+) -> str:
     """`name` with both render-only markers a gathering pod's seat can carry: the new-drafter badge and the
     Table 1 pin. Both test the plain name, so the pin never becomes part of the name a split table carries."""
-    label = marked_new(name, new_drafters)
+    label = marked_new(name, new_drafters, cell)
     return MSG_PINNED_SEAT.format(name=label) if name in pinned else label
 
 
@@ -154,6 +163,9 @@ def add_table_plan_fields(
         seats += [(name, False) for name in attendance.yes]
     new_drafters = attendance.new_drafters
     pinned = attendance.pinned
+    pod_counts = attendance.pod_counts if attendance.expected > POD_AIM else None
+    if pod_counts is not None:
+        embed.set_footer(text=MSG_SEAT_RULE)
     cursor = 0
     alone = len(plan.tables) == 1
     columns = 0
@@ -161,18 +173,19 @@ def add_table_plan_fields(
         _add_seat_field(embed, _table_header(index, table, alone=alone, set_code=set_code),
                         seats[cursor:cursor + table.seated], open_seats=table.empty_seats,
                         marks_odd_one_out=True, new_drafters=new_drafters, pinned=pinned,
-                        qualified=attendance.qualified)
+                        qualified=attendance.qualified, pod_counts=pod_counts)
         cursor += table.seated
         columns += 1
     if columns > 1:
         _end_row(embed, columns)
         columns = 0
     if attendance.yes and not seat_pending:
-        _add_answer_field(embed, _PENDING_COLUMN, list(attendance.yes), new_drafters)
+        _add_answer_field(embed, _PENDING_COLUMN, list(attendance.yes), new_drafters, pod_counts)
         columns += 1
     if plan.waiting:
         _add_seat_field(embed, MSG_TABLE_WAITING_COLUMN, seats[cursor:cursor + plan.waiting],
-                        new_drafters=new_drafters, pinned=pinned)
+                        new_drafters=new_drafters, pinned=pinned, qualified=attendance.qualified,
+                        pod_counts=pod_counts)
         columns += 1
     answered = {RSVP_MAYBE: list(attendance.maybe), RSVP_NO: list(attendance.declined)}
     answers = [(column, answered[column[0]]) for column in _ANSWER_COLUMNS if answered[column[0]]]
@@ -180,6 +193,36 @@ def add_table_plan_fields(
         _end_row(embed, columns)
         for column, names in answers:
             _add_answer_field(embed, column, names, new_drafters)
+
+
+def pod_count_cells(names: list[str], pod_counts: dict[str, int] | None) -> dict[str, str]:
+    """Each name beside its pod count in columns that line up, with the header row under its own key. Empty
+    when there are no counts to show. A player whose count decides nothing keeps the column blank."""
+    if pod_counts is None or not names:
+        return {}
+    name_title = "Player"
+    shown = {name: _fit_name(name) for name in names}
+    name_width = max(display_width(text) for text in [name_title, *shown.values()])
+    rows = [(POD_COUNT_HEADER, name_title, POD_COUNT_COLUMN)]
+    for name in names:
+        rows.append((name, shown[name], str(pod_counts.get(name, ""))))
+    cells = {}
+    for key, text, count in rows:
+        padding = " " * (name_width - display_width(text))
+        cells[key] = f"`{text}{padding} {count:>{len(POD_COUNT_COLUMN)}}`"
+    return cells
+
+
+def _fit_name(name: str) -> str:
+    plain = name.replace("`", "'")
+    if display_width(plain) <= POD_COUNT_NAME_LIMIT:
+        return plain
+    kept = ""
+    for character in plain:
+        if display_width(kept + character) >= POD_COUNT_NAME_LIMIT:
+            break
+        kept += character
+    return f"{kept.rstrip()}…"
 
 
 TABLE_NUMERALS = ("1\ufe0f\u20e3", "2\ufe0f\u20e3", "3\ufe0f\u20e3", "4\ufe0f\u20e3", "5\ufe0f\u20e3")
@@ -204,6 +247,7 @@ def _add_seat_field(
     embed: discord.Embed, header: str, seats: list[tuple[str, bool]], open_seats: int = 0,
     marks_odd_one_out: bool = False, new_drafters: frozenset[str] = frozenset(),
     pinned: frozenset[str] = frozenset(), qualified: frozenset[str] = frozenset(),
+    pod_counts: dict[str, int] | None = None,
 ) -> None:
     """One row per seat: who holds it and how firmly, then a row for each seat still to fill. An empty row
     is the ask made concrete, so a reader counts gaps instead of subtracting numbers in a header.
@@ -211,21 +255,25 @@ def _add_seat_field(
     An odd table marks who drops if it stays odd, last by signup order, as a default rather than a
     verdict. Odd is counted off the confirmed alone, so a pending player cannot clear the mark, and only
     once the table could actually fire: five confirmed is a pod nobody drops from, it is one short."""
+    cells = pod_count_cells([name for name, _ in seats], pod_counts)
     lines = [
         (MSG_TABLE_SEAT_CONFIRMED if confirmed else MSG_TABLE_SEAT)
-        .format(name=marked_seat(name, new_drafters, pinned))
+        .format(name=marked_seat(name, new_drafters, pinned, cells.get(name)))
         for name, confirmed in seats
     ]
     held = [index for index, (_, confirmed) in enumerate(seats) if confirmed]
     if marks_odd_one_out and len(held) % 2 != 0 and len(held) >= MIN_TABLE:
         odd = held[-1]
         lines[odd] = MSG_TABLE_SEAT_ODD_ONE_OUT.format(seat=lines[odd])
-    lines = _grouped_qualified(lines, [name in qualified for name, _ in seats])
+    divider = _divider_under(cells[POD_COUNT_HEADER]) if cells else ROSTER_DIVIDER
+    lines = _grouped_qualified(lines, [name in qualified for name, _ in seats], divider)
+    if cells:
+        lines.insert(0, MSG_POD_COUNT_HEADER.format(header=cells[POD_COUNT_HEADER]))
     lines += [MSG_TABLE_EMPTY_SEAT] * open_seats
     _add_lines_field(embed, header, lines)
 
 
-def _grouped_qualified(lines: list[str], is_qualified: list[bool]) -> list[str]:
+def _grouped_qualified(lines: list[str], is_qualified: list[bool], divider: str) -> list[str]:
     group_size = 0
     for qualified in is_qualified:
         if not qualified:
@@ -234,8 +282,15 @@ def _grouped_qualified(lines: list[str], is_qualified: list[bool]) -> list[str]:
     if group_size == 0:
         return lines
     rest = lines[group_size:]
-    divider = [ROSTER_DIVIDER] if rest else []
-    return [MSG_TABLE_QUALIFIED_GROUP.format(count=group_size), *lines[:group_size], *divider, *rest]
+    rule = [divider] if rest else []
+    return [MSG_TABLE_QUALIFIED_GROUP.format(count=group_size), *lines[:group_size], *rule, *rest]
+
+
+def _divider_under(cell: str) -> str:
+    """A divider as wide as an emoji and a monospace cell. Discord draws the bar character about twice as wide
+    as a monospace one"""
+    emoji_and_padding = 5
+    return ROSTER_DIVIDER[0] * ((display_width(cell.strip("`")) + emoji_and_padding) // 2)
 
 
 FIELD_VALUE_LIMIT = 1024
@@ -243,12 +298,13 @@ FIELD_VALUE_LIMIT = 1024
 
 def _add_answer_field(
     embed: discord.Embed, column: tuple[str, str, str], names: list[str],
-    new_drafters: frozenset[str] = frozenset(),
+    new_drafters: frozenset[str] = frozenset(), pod_counts: dict[str, int] | None = None,
 ) -> None:
-    _add_lines_field(
-        embed, f"{column[1]} {column[2]} ({len(names)})",
-        [marked_new(name, new_drafters) for name in names],
-    )
+    cells = pod_count_cells(names, pod_counts)
+    lines = [marked_new(name, new_drafters, cells.get(name)) for name in names]
+    if cells:
+        lines.insert(0, cells[POD_COUNT_HEADER])
+    _add_lines_field(embed, f"{column[1]} {column[2]} ({len(names)})", lines)
 
 
 def _add_lines_field(embed: discord.Embed, header: str, lines: list[str]) -> None:

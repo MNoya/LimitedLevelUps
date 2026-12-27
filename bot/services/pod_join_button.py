@@ -42,6 +42,8 @@ from bot.services.pod_staging import (
 
 JOIN_BUTTON_PREFIX = "podjoin"
 MOCK_JOIN_BUTTON_PREFIX = "mockjoin"
+QUEUE_LEAVE_PREFIX = "podqueueleave"
+LOBBY_LEAVE_PREFIX = "podlobbyleave"
 
 
 log = logging.getLogger(__name__)
@@ -136,10 +138,25 @@ class MockJoinDraftButton(
         await interaction.followup.send(join_line, ephemeral=True)
 
 
-def build_join_view(session_id: str) -> ui.View:
+def build_join_view(session_id: str, queue_event_id: str | None = None) -> ui.View:
+    """`queue_event_id` adds Leave, for a pod from a queue whose own buttons went away when it filled"""
     view = ui.View(timeout=None)
     view.add_item(JoinDraftButton(session_id))
+    if queue_event_id is not None:
+        view.add_item(queue_leave_button(queue_event_id))
     return view
+
+
+def queue_leave_button(event_id: str) -> ui.Button:
+    return ui.Button(
+        style=discord.ButtonStyle.secondary, label="Leave", emoji="❌", custom_id=f"{QUEUE_LEAVE_PREFIX}:{event_id}",
+    )
+
+
+def lobby_leave_button(event_id: str) -> ui.Button:
+    return ui.Button(
+        style=discord.ButtonStyle.primary, label="Leave Draftmancer", custom_id=f"{LOBBY_LEAVE_PREFIX}:{event_id}",
+    )
 
 
 def build_mock_join_view(session_id: str) -> ui.View:
@@ -207,6 +224,9 @@ async def _seat_and_admit(
         await asyncio.to_thread(
             confirm_seat_sync, event_id, str(interaction.user.id), interaction.user.display_name,
         )
+        manager = ACTIVE_POD_MANAGERS.get(event_id)
+        if manager is not None:
+            manager.seat_list.request()
     await _admit_clicker_to_thread(interaction, session_id)
 
 

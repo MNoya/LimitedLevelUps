@@ -34,6 +34,12 @@ EM_SPACE = " "  # wide gap between items sharing one line, where a run of spac
 _detached: set["asyncio.Task"] = set()
 
 
+def seat_mention(name: str, discord_id: str | None) -> str:
+    if discord_id and discord_id.isdigit():
+        return f"<@{discord_id}>"
+    return f"**{name}**"
+
+
 class RenderQueue:
     """Collapse a burst of re-render requests for one key into a single pass.
 

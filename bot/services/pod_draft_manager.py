@@ -50,7 +50,7 @@ from bot.commands.messages import (
 )
 from bot.config import settings
 from bot.database import SessionLocal
-from bot.discord_helpers import NBSP, RenderQueue, extract_avatar_hash, run_detached
+from bot.discord_helpers import NBSP, RenderQueue, extract_avatar_hash, run_detached, seat_mention
 from bot.models import PodDraftEvent, PodDraftParticipant
 from bot.scripts.draftmancer_log import build_compact
 from bot.services.pod_card_extract import tracks_card_data, rebuild_pod_card_facts
@@ -84,6 +84,7 @@ from bot.services.mock_lobby_card import (
     build_mock_complete_view,
 )
 from bot.services.pod_confirm import POD_AIM, plan_tables
+from bot.services.pod_seat_list import PracticeSeatList
 from bot.services.pod_staging import claim_seated_players_sync, confirmed_first_roster_sync, pod_is_numbered
 from bot.services.pod_table_trim import Seat, seats_to_remove
 from bot.services import pod_disconnect
@@ -372,6 +373,7 @@ class PodDraftManager:
         self.rsvps_maybe: list[str] = list(rsvps_maybe or [])
         self.rsvp_seat_ids: dict[str, str] = {}
         self.hold_notice: discord.Message | None = None
+        self.seat_list = PracticeSeatList(self)
         self.claimed_discord_ids: set[str] = set()
         self.table_event_ids: set[str] = set()
         self.new_drafters: frozenset[str] = frozenset()
@@ -693,6 +695,7 @@ class PodDraftManager:
 
         if self.hold_notice is not None and not self.ready_check_active:
             _HOLD_NOTICE_RENDERS.request(self.event_id, lambda: announce_table_free(self))
+        self.seat_list.request()
 
         self._sync_leaderboard_seeding()
 
@@ -731,6 +734,7 @@ class PodDraftManager:
             if not self.draft_complete:
                 self._schedule_lobby_refresh()
                 self._admit_lobby_arrivals()
+                self.seat_list.request()
                 if renamed_roster:
                     self._sync_leaderboard_seeding()
                     if user_id not in self.spectator_user_ids:
@@ -3371,7 +3375,7 @@ class PodDraftManager:
         missing = table_seats_missing(
             self.rsvps_yes, self.max_players, qualified, classified, mention_map, now, hold.ends_at,
         )
-        return [_seat_mention(name, self.rsvp_seat_ids.get(name)) for name in missing]
+        return [seat_mention(name, self.rsvp_seat_ids.get(name)) for name in missing]
 
     async def confirmed_left_behind(
         self, classified: list[tuple[str, str | None]], guild: discord.Guild | None,
@@ -3963,12 +3967,6 @@ def table_seats_missing(
         return []
     held_seats = [name for name in seated[:table_size] if name in qualified]
     return waiting_roster(held_seats, in_session, display_name_by_mention_id)
-
-
-def _seat_mention(name: str, discord_id: str | None) -> str:
-    if discord_id and discord_id.isdigit():
-        return f"<@{discord_id}>"
-    return f"**{name}**"
 
 
 def ready_check_holds_for_absent(

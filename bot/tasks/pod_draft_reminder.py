@@ -59,7 +59,10 @@ from bot.services.pod_confirm import (
     TablePlan,
     seating_plan,
     plan_tables,
+    practice_pod_counts,
+    rows_in_seat_order,
     seat_priority_first,
+    shown_pod_counts,
 )
 from bot.services import pod_active, pod_event_settings, pod_format
 from bot.services.pod_flex import FlexRace, flex_race_for_event_sync, standings_block
@@ -295,6 +298,35 @@ async def _flex_race(event_id: str, set_code: str | None) -> FlexRace | None:
     return await asyncio.to_thread(flex_race_for_event_sync, event_id)
 
 
+async def show_lobby_roster(
+    event_id: str, embed: discord.Embed, *, repost: bool, from_queue: bool,
+) -> None:
+    """Keep the roster card live once the lobby is open: edited in place, or moved to the bottom of the thread"""
+    loaded = await asyncio.to_thread(_load_event_for_roster_by_id, event_id)
+    if loaded is None:
+        return
+    thread_id, event_time, _name, _status, _set_code, opens_by_hand = loaded
+    thread = await _fetch_thread(thread_id)
+    if thread is None:
+        return
+    view = None if from_queue else _build_reminder_view(event_id, event_time, opens_by_hand)
+    existing = await _find_roster_reminder(thread, event_id)
+    if not repost:
+        if existing is None:
+            return
+        try:
+            await existing.edit(embed=embed, view=view)
+            return
+        except discord.NotFound:
+            existing = None
+    posted = await thread.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+    roster_card_counter.posted(thread.id)
+    await asyncio.to_thread(_remember_confirm_card_sync, event_id, str(posted.id))
+    if existing is not None:
+        with contextlib.suppress(discord.HTTPException):
+            await existing.delete()
+
+
 async def _edit_roster_reminder(
     event_id: str, thread_id: int, event_name: str, event_time: datetime, roster: SignalRosters,
     set_code: str = "", opens_by_hand: bool = False,
@@ -406,9 +438,10 @@ class SignalRosters:
     new_drafters: frozenset[str] = frozenset()
     pinned: frozenset[str] = frozenset()
     qualified: frozenset[str] = frozenset()
+    pod_counts: dict[str, int] | None = None
 
     def attendance(self, practice: bool = False) -> Attendance:
-        return attendance_of(self.names, self.new_drafters, self.pinned, self.qualified, practice)
+        return attendance_of(self.names, self.new_drafters, self.pinned, self.qualified, practice, self.pod_counts)
 
 
 async def event_rsvp_rosters(event_id: str) -> SignalRosters:
@@ -459,8 +492,9 @@ def signal_rsvp_rosters_sync(event_id: str) -> SignalRosters | None:
             .where(PodSignalMember.signal_id == signal.id)
             .order_by(PodSignalMember.created_at)
         ).all()
+        pod_counts = practice_pod_counts(session, event_id, event, [row.discord_user_id for row in rows])
         format_locked = signal.format_locked
-    rows = pod_active.in_seat_order(event_id, rows, lambda row: row.discord_user_id)
+    rows = rows_in_seat_order(event_id, rows, pod_counts, lambda row: row.discord_user_id)
     interests: dict[str, list[tuple[str, tuple[str, ...]]]] = {
         RSVP_YES: [], RSVP_MAYBE: [], RSVP_NO: [], CONFIRMED: [],
     }
@@ -486,6 +520,7 @@ def signal_rsvp_rosters_sync(event_id: str) -> SignalRosters | None:
     rosters = {state: [name for name, _ in members] for state, members in interests.items()}
     return SignalRosters(
         rosters, None if format_locked else interests, frozenset(new_drafters), frozenset(pinned), frozenset(qualified),
+        shown_pod_counts(pod_counts, qualified_ids, {row.discord_user_id: row.display_name for row in rows}),
     )
 
 

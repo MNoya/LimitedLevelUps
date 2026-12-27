@@ -28,14 +28,15 @@ HALL_OF_FAME = (
 )
 
 PRODUCTION_SAFE_TESTS = frozenset({
-    "ads", "archiveplan", "awards", "cardformat", "ceremony", "champcard", "component", "contested", "craft",
+    "ads", "archiveplan", "awards", "cardformat", "ceremony", "champcard", "component", "craft",
     "dailysealed",
     "deckping", "dms",
     "craftrelease",
     "firenudge", "formatschedule", "peasanttrophy",
     "lifecycle", "lockroster", "mockcard", "myset", "named", "overflow", "p0p1midway", "p0p1podium",
     "pollnudge", "practicehold", "punt", "queueclosed",
-    "p2vote", "proplay", "rally", "reminder", "reminders", "replayprompt", "rolegrant", "rolling", "scribe", "sendoff",
+    "p2vote", "proplay", "rally", "reminder", "reminders", "replayprompt", "rolegrant", "rolling", "scribe", "seatlist",
+    "sendoff",
     "setawards", "tables", "teamcard",
     "thread-intro", "tiebreakers", "underfill", "watchparty", "welcome", "welcomes",
 })

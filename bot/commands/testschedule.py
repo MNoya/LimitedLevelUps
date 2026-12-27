@@ -31,8 +31,7 @@ from bot.services.lobby_embed import (
     table_free_view,
 )
 from bot.services.pod_confirm import Attendance, card_tables
-from bot.services.pod_contested_seats import ContestedPlayer, ContestedSeats, contested_seats_body
-from bot.services.pod_join_button import build_join_view
+from bot.services.pod_join_button import build_join_view, lobby_leave_button
 from bot.services.pod_flex import FlexStanding
 from bot.services.pod_launch import ondemand_event_name_sync
 from bot.services.pod_reminder_copy import SLOT_FIRE_PING
@@ -47,6 +46,8 @@ from bot.services.pod_schedule import (
     build_underfill_fired_message,
     slots_for_week,
 )
+from bot.services.pod_seat_list import SeatedLobby, SeatPlan, lobby_ask_text, seat_list_embed, wait_over_text
+from bot.services.pod_staging import Signup
 from bot.services import pod_format
 from bot.services import pod_format_interest as fi
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_YES, slot_role_name_for_event_time
@@ -211,18 +212,31 @@ async def setup(bot: commands.Bot) -> None:
         )
         await ctx.send(MSG_PRACTICE_TABLE_FREE, view=table_free_view())
 
-    @test_group.command(name="contested")
+    @test_group.command(name="seatlist")
     @commands.is_owner()
-    async def test_contested(ctx: commands.Context) -> None:
-        """Owner-only. Post the contested seats list an ALC Practice shows under its lobby link"""
-        contested = ContestedSeats(seats=3, players=tuple(
-            ContestedPlayer(name, pods) for name, pods in zip(HALL_OF_FAME[5:9], (2, 0, 5, 1))
-        ))
-        full_table = ContestedSeats(seats=8, first_position=5, players=tuple(
-            ContestedPlayer(name, pods) for name, pods in zip(HALL_OF_FAME[4:10], (4, 2, 6, 1, 3, 8))
-        ))
-        for state in (contested, full_table):
-            await ctx.send(contested_seats_body(state), allowed_mentions=discord.AllowedMentions.none())
+    async def test_seatlist(ctx: commands.Context) -> None:
+        """Owner-only. Post every state of the ALC Practice seat list, then the message that ends its wait"""
+        seated = tuple(Signup(name, name, True) for name in HALL_OF_FAME[:8])
+        waitlist = tuple(Signup(name, name, True) for name in HALL_OF_FAME[8:10])
+        plan = SeatPlan(
+            seated, waitlist, qualified_ids=frozenset(HALL_OF_FAME[:6]),
+            pending=tuple(Signup(name, name, False) for name in HALL_OF_FAME[10:13]),
+            pod_counts=dict(zip(HALL_OF_FAME[6:13], (0, 1, 4, 6, 0, 2, 5))),
+        )
+        lobby_opens = SeatedLobby(plan, frozenset(), 8, seats_taken=0)
+        waitlist_took_a_seat = SeatedLobby(plan, frozenset(HALL_OF_FAME[:7] + HALL_OF_FAME[8:9]), 8, seats_taken=8)
+        seat_holder_never_came = SeatedLobby(plan, frozenset(HALL_OF_FAME[:7]), 8, seats_taken=7)
+        ask_view = discord.ui.View(timeout=None)
+        ask_view.add_item(lobby_leave_button("preview"))
+        await ctx.send(embed=seat_list_embed("ALC Practice Pod", "TRK", lobby_opens))
+        await ctx.send(
+            lobby_ask_text(waitlist_took_a_seat.leaving, waitlist_took_a_seat.missing, called=[]), view=ask_view,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        await ctx.send(
+            wait_over_text(seat_holder_never_came), view=table_free_view(),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
     @test_group.command(name="rolegrant")
     @commands.is_owner()
@@ -273,10 +287,16 @@ def _table_plan_shapes() -> tuple[tuple[str, Attendance], ...]:
         ("ALC Practice Pod", Attendance(
             confirmed=HALL_OF_FAME[0:11], maybe=HALL_OF_FAME[11:13], declined=HALL_OF_FAME[13:15],
             new_drafters=PREVIEW_NEW_DRAFTERS, qualified=frozenset(HALL_OF_FAME[0:5]), practice=True,
+            pod_counts=dict(zip(HALL_OF_FAME[5:11], (0, 0, 1, 3, 4, 6))),
+        )),
+        ("ALC Practice Pod with 10 qualified players", Attendance(
+            confirmed=HALL_OF_FAME[0:11], qualified=frozenset(HALL_OF_FAME[0:10]), practice=True,
+            pod_counts=dict(zip(HALL_OF_FAME[0:11], (0, 0, 1, 1, 2, 2, 3, 4, 5, 7, 2))),
         )),
         ("ALC Practice Pod with a normal pod", Attendance(
             confirmed=HALL_OF_FAME[0:16], new_drafters=PREVIEW_NEW_DRAFTERS,
             qualified=frozenset(HALL_OF_FAME[0:6]), practice=True,
+            pod_counts=dict(zip(HALL_OF_FAME[6:16], (0, 0, 1, 1, 2, 3, 4, 5, 6, 8))),
         )),
     )
 

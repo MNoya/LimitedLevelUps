@@ -10,7 +10,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from bot.commands.messages import (
     MSG_SHAPE_JOIN,
@@ -19,7 +20,7 @@ from bot.commands.messages import (
     MSG_SHAPE_TEAM_DRAFT,
 )
 from bot.database import SessionLocal
-from bot.models import Player, PodDraftEvent, PodSignal, PodSignalMember
+from bot.models import Player, PodDraftEvent, PodDraftParticipant, PodSignal, PodSignalMember
 from bot.services import pod_active
 from bot.services.pod_drafts import PRE_LAUNCH_STATUSES, new_drafter_column
 from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
@@ -49,6 +50,7 @@ class Attendance:
     pinned: frozenset[str] = frozenset()
     qualified: frozenset[str] = frozenset()
     practice: bool = False
+    pod_counts: dict[str, int] | None = None
 
     @property
     def expected(self) -> int:
@@ -70,7 +72,7 @@ class Attendance:
         return Attendance(
             confirmed=self.confirmed + self.yes, maybe=self.maybe, declined=self.declined,
             new_drafters=self.new_drafters, pinned=self.pinned, qualified=self.qualified,
-            practice=self.practice,
+            practice=self.practice, pod_counts=self.pod_counts,
         )
 
 
@@ -196,6 +198,7 @@ def table_capacity_for(seatable: int) -> int:
 def attendance_of(
     rosters: dict[str, list[str]], new_drafters: frozenset[str] = frozenset(),
     pinned: frozenset[str] = frozenset(), qualified: frozenset[str] = frozenset(), practice: bool = False,
+    pod_counts: dict[str, int] | None = None,
 ) -> Attendance:
     """A rendered roster read as the four answers the confirmation window cares about."""
     return Attendance(
@@ -207,6 +210,7 @@ def attendance_of(
         pinned=pinned,
         qualified=qualified,
         practice=practice,
+        pod_counts=pod_counts,
     )
 
 
@@ -244,7 +248,8 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
             .where(PodSignalMember.signal_id == signal.id)
             .order_by(PodSignalMember.created_at)
         ).all()
-    rows = pod_active.in_seat_order(event_id, rows, lambda row: row.discord_user_id)
+        pod_counts = practice_pod_counts(session, event_id, event, [row.discord_user_id for row in rows])
+    rows = rows_in_seat_order(event_id, rows, pod_counts, lambda row: row.discord_user_id)
     pins = pod_active.pins(event_id)
     buckets: dict[str, list[str]] = {CONFIRMED: [], RSVP_YES: [], RSVP_MAYBE: [], RSVP_NO: []}
     new_drafters: set[str] = set()
@@ -269,8 +274,62 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
         confirmed=tuple(seat_priority_first(buckets[CONFIRMED], pinned, qualified)), yes=tuple(buckets[RSVP_YES]),
         maybe=tuple(buckets[RSVP_MAYBE]), declined=tuple(buckets[RSVP_NO]),
         new_drafters=frozenset(new_drafters), pinned=frozenset(pinned), qualified=frozenset(qualified),
-        practice=practice,
+        practice=practice, pod_counts=shown_pod_counts(
+            pod_counts, qualified_ids, {row.discord_user_id: row.display_name for row in rows},
+        ),
     )
+
+
+def practice_pod_counts(
+    session: Session, event_id: str, event: PodDraftEvent | None, discord_ids: Iterable[str],
+) -> dict[str, int] | None:
+    """Recent pods of each player, which order a practice pod's seats after the ALC-Qualified role.
+
+    None when that rule does not order this pod: it is no practice pod, or an organizer shuffled the seats."""
+    if event is None or pod_active.is_seat_shuffled(event_id):
+        return None
+    if practice_for_event(event.name, event.set_code, event.event_time) is None:
+        return None
+    wanted = set(discord_ids)
+    pods = pods_last_week(session, wanted, event)
+    return {discord_id: pods.get(discord_id, 0) for discord_id in wanted}
+
+
+def rows_in_seat_order(event_id: str, rows: list, pod_counts: dict[str, int] | None, discord_id_of) -> list:
+    if pod_counts is None:
+        return pod_active.in_seat_order(event_id, rows, discord_id_of)
+    return sorted(rows, key=lambda row: pod_counts.get(discord_id_of(row), 0))
+
+
+def shown_pod_counts(
+    pod_counts: dict[str, int] | None, qualified: Iterable[str], names: dict[str, str],
+) -> dict[str, int] | None:
+    """Pod counts by display name, leaving out the qualified players while they all fit one table"""
+    if pod_counts is None:
+        return None
+    qualified_signups = set(names) & set(qualified)
+    hidden = qualified_signups if len(qualified_signups) <= POD_AIM else set()
+    return {
+        name: pod_counts[discord_id]
+        for discord_id, name in names.items() if discord_id in pod_counts and discord_id not in hidden
+    }
+
+
+def pods_last_week(session: Session, discord_ids: set[str], event: PodDraftEvent) -> dict[str, int]:
+    """Counted back from the pod's start and not from now, so the order holds still while its lobby is open"""
+    rows = session.execute(
+        select(Player.discord_id, func.count(func.distinct(PodDraftParticipant.event_id)))
+        .join(PodDraftParticipant, PodDraftParticipant.player_id == Player.id)
+        .join(PodDraftEvent, PodDraftEvent.id == PodDraftParticipant.event_id)
+        .where(
+            Player.discord_id.in_(discord_ids),
+            PodDraftEvent.id != event.id,
+            PodDraftEvent.event_time >= event.event_time - timedelta(days=7),
+            PodDraftEvent.event_time < event.event_time,
+        )
+        .group_by(Player.discord_id)
+    ).all()
+    return {discord_id: count for discord_id, count in rows}
 
 
 def seat_priority_first(confirmed: list, pinned: set, qualified: set, key=lambda seat: seat) -> list:
