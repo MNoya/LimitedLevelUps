@@ -30,7 +30,7 @@ from bot.services.lobby_embed import (
     practice_table_held_text,
     table_free_view,
 )
-from bot.services.pod_confirm import Attendance, card_tables
+from bot.services.pod_confirm import Attendance, PracticeSeatOrder, card_tables
 from bot.services.pod_join_button import build_join_view, lobby_leave_button
 from bot.services.pod_flex import FlexStanding
 from bot.services.pod_launch import ondemand_event_name_sync
@@ -221,7 +221,7 @@ async def setup(bot: commands.Bot) -> None:
         plan = SeatPlan(
             seated, waitlist, qualified_ids=frozenset(HALL_OF_FAME[:6]),
             pending=tuple(Signup(name, name, False) for name in HALL_OF_FAME[10:13]),
-            pod_counts=dict(zip(HALL_OF_FAME[6:13], (0, 1, 4, 6, 0, 2, 5))),
+            seat_order=PracticeSeatOrder(dict(zip(HALL_OF_FAME[6:13], (0, 1, 4, 6, 0, 2, 5)))),
         )
         lobby_opens = SeatedLobby(plan, frozenset(), 8, seats_taken=0)
         waitlist_took_a_seat = SeatedLobby(plan, frozenset(HALL_OF_FAME[:7] + HALL_OF_FAME[8:9]), 8, seats_taken=8)
@@ -291,7 +291,7 @@ def _table_plan_shapes() -> tuple[tuple[str, Attendance], ...]:
         )),
         ("ALC Practice Pod with 10 qualified players", Attendance(
             confirmed=HALL_OF_FAME[0:11], qualified=frozenset(HALL_OF_FAME[0:10]), practice=True,
-            pod_counts=dict(zip(HALL_OF_FAME[0:11], (0, 0, 1, 1, 2, 2, 3, 4, 5, 7, 2))),
+            pod_counts=dict(zip(HALL_OF_FAME[6:11], (3, 4, 5, 7, 2))),
         )),
         ("ALC Practice Pod with a normal pod", Attendance(
             confirmed=HALL_OF_FAME[0:16], new_drafters=PREVIEW_NEW_DRAFTERS,

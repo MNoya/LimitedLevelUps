@@ -5,7 +5,7 @@ import pytest
 from bot.commands.test_group import HALL_OF_FAME
 from bot.models import Player, PodDraftEvent, PodDraftParticipant, PodSignal, PodSignalMember
 from bot.services import pod_confirm, pod_seat_list, pod_signals, pod_staging
-from bot.services.pod_confirm import shown_pod_counts
+from bot.services.pod_confirm import PracticeSeatOrder, shown_pod_counts
 from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.pod_seat_list import SeatedLobby, SeatPlan, players_in_lobby, seat_plan_sync
 from bot.services.pod_staging import Signup
@@ -27,15 +27,29 @@ def test_the_seats_after_the_qualified_players_go_to_the_fewest_pods_in_the_last
     assert _ids(plan.waitlist) == ["4", "2"]
 
 
-def test_qualified_players_show_pod_counts_only_when_they_outnumber_the_seats():
-    names = {str(number): HALL_OF_FAME[number] for number in range(10)}
-    counts = dict.fromkeys(names, 3)
+def test_the_first_six_qualified_signups_keep_their_seats_from_later_ones_with_fewer_pods(session, pod, monkeypatch):
+    everyone = frozenset(str(number) for number in range(1, 10))
+    for module in (pod_seat_list, pod_staging, pod_confirm):
+        monkeypatch.setattr(module, "qualified_ids_for_event", lambda *_: everyone)
+    _sign_up(session, "7", "8", "9")
+    for discord_id in ("1", "6", "7"):
+        _played(session, discord_id, days_ago=2)
 
-    eight_qualified = shown_pod_counts(counts, [str(number) for number in range(8)], names)
-    nine_qualified = shown_pod_counts(counts, [str(number) for number in range(9)], names)
+    plan = seat_plan_sync(EVENT_ID, capacity=8)
+
+    assert _ids(plan.seated) == ["1", "2", "3", "4", "5", "6", "8", "9"]
+    assert _ids(plan.waitlist) == ["7"]
+
+
+def test_pod_counts_show_only_for_players_whose_seat_they_decide():
+    names = {str(number): HALL_OF_FAME[number] for number in range(10)}
+    seat_order = PracticeSeatOrder(dict.fromkeys(names, 3), locked_ids=frozenset("012345"))
+
+    eight_qualified = shown_pod_counts(seat_order, [str(number) for number in range(8)], names)
+    nine_qualified = shown_pod_counts(seat_order, [str(number) for number in range(9)], names)
 
     assert set(eight_qualified) == {HALL_OF_FAME[8], HALL_OF_FAME[9]}
-    assert set(nine_qualified) == set(names.values())
+    assert set(nine_qualified) == set(HALL_OF_FAME[6:10])
 
 
 def test_everyone_in_a_practice_queue_holds_their_place_without_confirming(session, pod):
@@ -147,6 +161,19 @@ def _signups(discord_ids: str) -> tuple[Signup, ...]:
 
 def _ids(signups) -> list[str]:
     return [signup.discord_id for signup in signups]
+
+
+def _sign_up(session, *discord_ids: str) -> None:
+    signal = session.query(PodSignal).one()
+    now = datetime.now(timezone.utc)
+    for index, discord_id in enumerate(discord_ids):
+        name = HALL_OF_FAME[int(discord_id) - 1]
+        session.add(Player(slug=f"p{discord_id}", discord_id=discord_id, display_name=name))
+        session.add(PodSignalMember(
+            signal_id=signal.id, discord_user_id=discord_id, display_name=name, rsvp=pod_signals.RSVP_YES,
+            created_at=now + timedelta(minutes=index), confirmed_at=now,
+        ))
+    session.commit()
 
 
 def _played(session, discord_id: str, days_ago: int) -> None:

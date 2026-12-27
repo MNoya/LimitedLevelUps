@@ -49,7 +49,7 @@ MSG_POD_COUNT_HEADER = "👤 {header}"
 POD_COUNT_HEADER = ""
 POD_COUNT_COLUMN = "Pods"
 POD_COUNT_NAME_LIMIT = 18
-MSG_SEAT_RULE = "Seat order: ALC-Qualified → fewest pods in 7 days → signup order"
+MSG_SEAT_RULE = "Seat order: first 6 ALC-Qualified signups → fewest pods, qualified first"
 
 
 def add_roster_fields(

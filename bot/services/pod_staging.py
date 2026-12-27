@@ -26,7 +26,7 @@ from bot.services.pod_confirm import (
     TablePlan,
     attendance_for_event_sync,
     plan_tables,
-    practice_pod_counts,
+    practice_seat_order,
     rows_in_seat_order,
     seat_priority_first,
     table_capacity_for,
@@ -174,9 +174,9 @@ def confirmed_first_roster_sync(event_id: str, in_lobby: dict[str, str] | None =
         signed_up = {row[0] for row in rows}
         walk_ins = [(discord_id, name, None) for discord_id, name in in_lobby.items() if discord_id not in signed_up]
         rows = [*rows, *walk_ins]
-        pod_counts = practice_pod_counts(session, event_id, event, [row[0] for row in rows])
-        queued_to_play = signal.kind == KIND_QUEUE and pod_counts is not None
-    rows = rows_in_seat_order(event_id, rows, pod_counts, lambda row: row[0])
+        seat_order = practice_seat_order(session, event_id, event, [row[0] for row in rows])
+        queued_to_play = signal.kind == KIND_QUEUE and seat_order is not None
+    rows = rows_in_seat_order(event_id, rows, seat_order, lambda row: row[0])
     pinned = [Signup(row[0], row[1], True, True) for row in rows if row[0] in pins]
     confirmed: list[Signup] = []
     unconfirmed: list[Signup] = []

@@ -59,7 +59,7 @@ from bot.services.pod_confirm import (
     TablePlan,
     seating_plan,
     plan_tables,
-    practice_pod_counts,
+    practice_seat_order,
     rows_in_seat_order,
     seat_priority_first,
     shown_pod_counts,
@@ -492,9 +492,9 @@ def signal_rsvp_rosters_sync(event_id: str) -> SignalRosters | None:
             .where(PodSignalMember.signal_id == signal.id)
             .order_by(PodSignalMember.created_at)
         ).all()
-        pod_counts = practice_pod_counts(session, event_id, event, [row.discord_user_id for row in rows])
+        seat_order = practice_seat_order(session, event_id, event, [row.discord_user_id for row in rows])
         format_locked = signal.format_locked
-    rows = rows_in_seat_order(event_id, rows, pod_counts, lambda row: row.discord_user_id)
+    rows = rows_in_seat_order(event_id, rows, seat_order, lambda row: row.discord_user_id)
     interests: dict[str, list[tuple[str, tuple[str, ...]]]] = {
         RSVP_YES: [], RSVP_MAYBE: [], RSVP_NO: [], CONFIRMED: [],
     }
@@ -520,7 +520,7 @@ def signal_rsvp_rosters_sync(event_id: str) -> SignalRosters | None:
     rosters = {state: [name for name, _ in members] for state, members in interests.items()}
     return SignalRosters(
         rosters, None if format_locked else interests, frozenset(new_drafters), frozenset(pinned), frozenset(qualified),
-        shown_pod_counts(pod_counts, qualified_ids, {row.discord_user_id: row.display_name for row in rows}),
+        shown_pod_counts(seat_order, qualified_ids, {row.discord_user_id: row.display_name for row in rows}),
     )
 
 

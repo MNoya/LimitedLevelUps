@@ -248,8 +248,8 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
             .where(PodSignalMember.signal_id == signal.id)
             .order_by(PodSignalMember.created_at)
         ).all()
-        pod_counts = practice_pod_counts(session, event_id, event, [row.discord_user_id for row in rows])
-    rows = rows_in_seat_order(event_id, rows, pod_counts, lambda row: row.discord_user_id)
+        seat_order = practice_seat_order(session, event_id, event, [row.discord_user_id for row in rows])
+    rows = rows_in_seat_order(event_id, rows, seat_order, lambda row: row.discord_user_id)
     pins = pod_active.pins(event_id)
     buckets: dict[str, list[str]] = {CONFIRMED: [], RSVP_YES: [], RSVP_MAYBE: [], RSVP_NO: []}
     new_drafters: set[str] = set()
@@ -275,44 +275,68 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
         maybe=tuple(buckets[RSVP_MAYBE]), declined=tuple(buckets[RSVP_NO]),
         new_drafters=frozenset(new_drafters), pinned=frozenset(pinned), qualified=frozenset(qualified),
         practice=practice, pod_counts=shown_pod_counts(
-            pod_counts, qualified_ids, {row.discord_user_id: row.display_name for row in rows},
+            seat_order, qualified_ids, {row.discord_user_id: row.display_name for row in rows},
         ),
     )
 
 
-def practice_pod_counts(
-    session: Session, event_id: str, event: PodDraftEvent | None, discord_ids: Iterable[str],
-) -> dict[str, int] | None:
-    """Recent pods of each player, which order a practice pod's seats after the ALC-Qualified role.
+@dataclass(frozen=True)
+class PracticeSeatOrder:
+    pod_counts: dict[str, int]
+    locked_ids: frozenset[str] = frozenset()
 
-    None when that rule does not order this pod: it is no practice pod, or an organizer shuffled the seats."""
+    def rank(self, discord_id: str) -> tuple[bool, int]:
+        if discord_id in self.locked_ids:
+            return False, 0
+        return True, self.pod_counts.get(discord_id, 0)
+
+    def counts_that_decide_a_seat(self, qualified: Iterable[str], names: dict[str, str]) -> dict[str, int]:
+        qualified_signups = set(names) & set(qualified)
+        hidden = qualified_signups if len(qualified_signups) <= POD_AIM else self.locked_ids
+        return {
+            name: self.pod_counts[discord_id]
+            for discord_id, name in names.items() if discord_id in self.pod_counts and discord_id not in hidden
+        }
+
+
+def practice_seat_order(
+    session: Session, event_id: str, event: PodDraftEvent | None, discord_ids: Iterable[str],
+) -> PracticeSeatOrder | None:
     if event is None or pod_active.is_seat_shuffled(event_id):
         return None
     if practice_for_event(event.name, event.set_code, event.event_time) is None:
         return None
     wanted = set(discord_ids)
     pods = pods_last_week(session, wanted, event)
-    return {discord_id: pods.get(discord_id, 0) for discord_id in wanted}
+    pod_counts = {discord_id: pods.get(discord_id, 0) for discord_id in wanted}
+    return PracticeSeatOrder(pod_counts, first_qualified_signups(session, event))
 
 
-def rows_in_seat_order(event_id: str, rows: list, pod_counts: dict[str, int] | None, discord_id_of) -> list:
-    if pod_counts is None:
+def rows_in_seat_order(event_id: str, rows: list, seat_order: PracticeSeatOrder | None, discord_id_of) -> list:
+    if seat_order is None:
         return pod_active.in_seat_order(event_id, rows, discord_id_of)
-    return sorted(rows, key=lambda row: pod_counts.get(discord_id_of(row), 0))
+    return sorted(rows, key=lambda row: seat_order.rank(discord_id_of(row)))
 
 
 def shown_pod_counts(
-    pod_counts: dict[str, int] | None, qualified: Iterable[str], names: dict[str, str],
+    seat_order: PracticeSeatOrder | None, qualified: Iterable[str], names: dict[str, str],
 ) -> dict[str, int] | None:
-    """Pod counts by display name, leaving out the qualified players while they all fit one table"""
-    if pod_counts is None:
+    if seat_order is None:
         return None
-    qualified_signups = set(names) & set(qualified)
-    hidden = qualified_signups if len(qualified_signups) <= POD_AIM else set()
-    return {
-        name: pod_counts[discord_id]
-        for discord_id, name in names.items() if discord_id in pod_counts and discord_id not in hidden
-    }
+    return seat_order.counts_that_decide_a_seat(qualified, names)
+
+
+def first_qualified_signups(session: Session, event: PodDraftEvent) -> frozenset[str]:
+    locked_seats = 6
+    qualified = qualified_ids_for_event(event.name, event.set_code, event.event_time)
+    signup_order = session.execute(
+        select(PodSignalMember.discord_user_id)
+        .join(PodSignal, PodSignal.id == PodSignalMember.signal_id)
+        .where(PodSignal.event_id == event.id, PodSignalMember.rsvp == RSVP_YES)
+        .order_by(PodSignalMember.created_at)
+    ).scalars().all()
+    qualified_signups = [discord_id for discord_id in signup_order if discord_id in qualified]
+    return frozenset(qualified_signups[:locked_seats])
 
 
 def pods_last_week(session: Session, discord_ids: set[str], event: PodDraftEvent) -> dict[str, int]:

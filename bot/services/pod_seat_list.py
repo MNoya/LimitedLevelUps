@@ -23,10 +23,11 @@ from bot.services.lobby_embed import (
 from bot.services.pod_confirm import (
     MIN_TABLE,
     Attendance,
+    PracticeSeatOrder,
     Table,
     TablePlan,
     attendance_for_event_sync,
-    practice_pod_counts,
+    practice_seat_order,
     shown_pod_counts,
 )
 from bot.services.pod_join_button import JoinDraftButton, lobby_leave_button
@@ -53,7 +54,7 @@ class SeatPlan:
     new_drafters: frozenset[str] = frozenset()
     pinned: frozenset[str] = frozenset()
     pending: tuple[Signup, ...] = ()
-    pod_counts: dict[str, int] | None = None
+    seat_order: PracticeSeatOrder | None = None
     from_queue: bool = False
 
 
@@ -69,12 +70,12 @@ def seat_plan_sync(
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
         qualified = qualified_ids_for_event(event.name, event.set_code, event.event_time) if event else frozenset()
-        pod_counts = practice_pod_counts(session, event_id, event, [signup.discord_id for signup in roster])
+        seat_order = practice_seat_order(session, event_id, event, [signup.discord_id for signup in roster])
         kind = session.execute(select(PodSignal.kind).where(PodSignal.event_id == event_id)).scalar_one_or_none()
     attendance = attendance_for_event_sync(event_id)
     return SeatPlan(
         tuple(players[:capacity]), tuple(players[capacity:]), qualified, attendance.new_drafters, attendance.pinned,
-        tuple(signup for signup in roster if not signup.confirmed), pod_counts, kind == KIND_QUEUE,
+        tuple(signup for signup in roster if not signup.confirmed), seat_order, kind == KIND_QUEUE,
     )
 
 
@@ -285,7 +286,7 @@ def seat_list_embed(event_name: str, set_code: str, lobby: SeatedLobby) -> disco
     plan = lobby.plan
     everyone = [*plan.seated, *plan.waitlist, *plan.pending]
     names = {player.discord_id: player.display_name for player in everyone}
-    pod_counts = shown_pod_counts(plan.pod_counts, plan.qualified_ids, names)
+    pod_counts = shown_pod_counts(plan.seat_order, plan.qualified_ids, names)
     embed = discord.Embed(description=f"{ROSTER_REMINDER_MARK} **{event_name}**", color=discord.Color.green())
     attendance = Attendance(
         confirmed=tuple(player.display_name for player in [*plan.seated, *plan.waitlist]),
