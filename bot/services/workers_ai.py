@@ -32,4 +32,7 @@ def ask_workers_ai(
 
 def failure_reason(error: Exception) -> str:
     response = getattr(error, "response", None)
-    return type(error).__name__ if response is None else f"{type(error).__name__} {response.status_code}"
+    if response is None:
+        return type(error).__name__
+    details = " ".join(response.text.split())[:200]
+    return f"{type(error).__name__} {response.status_code} {details}"

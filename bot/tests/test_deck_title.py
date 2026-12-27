@@ -45,7 +45,10 @@ def test_the_player_is_named_when_no_colors_or_card_open_the_title(title, named)
 
 
 @pytest.mark.parametrize("error", [
-    requests.HTTPError(response=SimpleNamespace(status_code=429)), requests.Timeout(), IndexError(), TypeError(),
+    requests.HTTPError(response=SimpleNamespace(status_code=429, text="limit reached")),
+    requests.Timeout(),
+    IndexError(),
+    TypeError(),
 ])
 def test_a_failed_title_is_logged_without_an_alert_in_discord(monkeypatch, error):
     def refuse(*args, **kwargs):
