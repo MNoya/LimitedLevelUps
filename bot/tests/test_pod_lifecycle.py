@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from bot.config import settings
-from bot.services import pod_draft_manager
+from bot.services import pod_draft_manager, pod_event_settings
 from bot.services.mock_lobby_card import (
     STATE_CANCELED,
     STATE_COMPLETE,
@@ -443,6 +443,7 @@ def test_switching_to_a_set_drops_a_cards_per_pack_carried_from_a_cube(monkeypat
     mgr.set_code = "PEASANT"
     asyncio.run(mgr.apply_cards_per_pack(12))
     monkeypatch.setattr(pod_draft_manager, "_persist_format", lambda event_id, code: mgr.event_name)
+    monkeypatch.setattr(pod_event_settings, "clear_sync", lambda event_id, setting: None)
     monkeypatch.setattr(PodDraftManager, "refresh_lobby_now", _noop)
 
     asyncio.run(mgr.apply_format("SOS"))

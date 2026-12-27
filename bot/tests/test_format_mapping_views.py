@@ -7,8 +7,8 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from bot import database
 from bot.models import DraftEvent, MagicSet, Player, PlayerStats
 from bot.scoring import group_label_for_format, supported_formats
 
@@ -37,7 +37,7 @@ def views(engine):
     with engine.begin() as conn:
         create_views(conn)
         conn.execute(text("TRUNCATE draft_events, player_stats, players, sets RESTART IDENTITY CASCADE"))
-    with database.SessionLocal() as session:
+    with Session(engine, autoflush=False) as session:
         breakdown_labels = probe_breakdown_view(session)
         cube_labels, cube_opt_in = probe_cube_view(session)
     return {"breakdown_labels": breakdown_labels, "cube_labels": cube_labels, "cube_opt_in": cube_opt_in}

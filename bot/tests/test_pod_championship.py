@@ -86,6 +86,7 @@ def test_post_trophy_hype_forwards_format_title_to_view(monkeypatch):
     monkeypatch.setattr(pod_tournament, "build_trophy_hype_view", fake_build)
     monkeypatch.setattr(pod_tournament, "_find_trophy_hype_channel", lambda guild: _Channel())
     monkeypatch.setattr(pod_tournament, "load_event_started_at_sync", lambda event_id: None)
+    monkeypatch.setattr(pod_tournament, "load_event_set_code_sync", lambda event_id: "SOS")
     monkeypatch.setattr(pod_tournament, "_scan_trophy_hype_channel", fake_scan)
 
     def fmt(name, colors, short_event):

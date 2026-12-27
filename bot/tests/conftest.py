@@ -14,6 +14,14 @@ from bot.models import Base
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.fixture(autouse=True)
+def database_only_for_tests_that_ask(request):
+    if "engine" in request.fixturenames:
+        database.SessionLocal.configure(bind=request.getfixturevalue("engine"))
+    else:
+        database.SessionLocal.configure(bind=create_engine("postgresql://", creator=refuse_connection))
+
+
 @pytest.fixture(scope="session")
 def postgres_url():
     """TEST_DATABASE_URL reuses a running Postgres; .env is read by value so the rest of it stays out of os.environ"""
@@ -36,7 +44,6 @@ def engine(postgres_url):
     rebuilding the schema for every test."""
     engine = create_engine(postgres_url)
     Base.metadata.create_all(engine)
-    database.SessionLocal.configure(bind=engine)
     try:
         yield engine
     finally:
@@ -59,6 +66,10 @@ def session(clean_db, engine):
         yield s
     finally:
         s.close()
+
+
+def refuse_connection():
+    raise AssertionError("This test reached the database without the session or clean_db fixture")
 
 
 def verified_test_database(url):

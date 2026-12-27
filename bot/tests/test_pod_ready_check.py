@@ -30,7 +30,11 @@ def _stub_lobby_io(mgr: PodDraftManager) -> None:
     async def _async_noop(*args, **kwargs):
         return None
 
+    async def _classify_as_unlinked(names):
+        return [(name, None) for name in names]
+
     mgr.bot_user_id = "bot"
+    mgr._classify_users = _classify_as_unlinked
     mgr._refresh_lobby_status = _async_noop
     mgr.refresh_lobby_now = _async_noop
     mgr._admit_lobby_arrivals = lambda *args, **kwargs: None

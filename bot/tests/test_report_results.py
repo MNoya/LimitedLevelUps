@@ -235,6 +235,7 @@ def _stub_builder(
     monkeypatch.setattr(pod_tournament, "render_round_states", _states)
     monkeypatch.setattr(pod_tournament, "load_dm_info_sync", lambda event_id: dm_info)
     monkeypatch.setattr(pod_tournament, "load_event_name_sync", lambda event_id: "Test Pod")
+    monkeypatch.setattr(pod_tournament, "load_event_thread_id_sync", lambda event_id: None)
 
 
 def _event(session, event_time, *, thread_id="thread-1") -> PodDraftEvent:
