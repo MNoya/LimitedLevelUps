@@ -339,10 +339,17 @@ def take_seat_sync(session_id: str, discord_id: str, display_name: str) -> SeatO
 
 
 def take_open_normal_seat_sync(event_id: str, discord_id: str) -> SeatOffer | None:
+    pod = normal_table_with_a_seat_sync(event_id)
+    if pod is None:
+        return None
+    claim_seated_players_sync(pod.event_id, [discord_id])
+    return SeatOffer(pod, switched=True)
+
+
+def normal_table_with_a_seat_sync(event_id: str) -> FamilyPod | None:
     for pod in signup_tables_sync(event_id):
         if not pod.practice and pod.seated < pod.capacity:
-            claim_seated_players_sync(pod.event_id, [discord_id])
-            return SeatOffer(pod, switched=True)
+            return pod
     return None
 
 

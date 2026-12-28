@@ -4,6 +4,8 @@ Pod drafts are community Magic Arena drafts we run together every day. You draft
 
 This document is a reference for agents working on the pod system: it walks the pod-draft workflow end to end. It is not authoritative. Where it and the code disagree the code is right, and it may lag behind recent changes.
 
+ALC Practice pods follow their own seat rules until 2027-01-15. See `spec/alc-practice.md`.
+
 ## When pods happen
 
 The bot posts a Daily Pod Launcher every day in the pod channel. It lists the day's time slots and, under each one, every format that slot is playing:

@@ -18,7 +18,7 @@ from bot.services.pod_join_button import (
 )
 from bot.services.pod_seat_list import players_in_lobby
 from bot.services.pod_signals import QUEUE_BUCKET
-from bot.services.pod_staging import Signup
+from bot.services.pod_staging import Signup, normal_table_with_a_seat_sync
 
 
 log = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ MSG_LEFT_POD = "You left the pod. Press Join Draft to come back"
 MSG_NOT_IN_POD = "You are not in this pod"
 MSG_DRAFT_STARTED = "The draft already started"
 MSG_LEFT_LOBBY = "You left the Draftmancer lobby"
+MSG_LEFT_LOBBY_SEAT_ELSEWHERE = "You left the Draftmancer lobby. Press **Join Draft** for a seat at Table {index}"
 MSG_NO_NEED_TO_LEAVE = "You don't need to leave"
 MSG_REMOVAL_FAILED = "Could not remove you, please leave the Draftmancer lobby yourself"
 
@@ -81,8 +82,15 @@ class LobbyLeaveButton(ui.DynamicItem[ui.Button], template=rf"{LOBBY_LEAVE_PREFI
         answer = MSG_NO_NEED_TO_LEAVE
         if manager is not None and str(interaction.user.id) in await manager.seat_list.asked_to_leave_ids():
             removed = await remove_from_lobby(manager, interaction.user)
-            answer = MSG_LEFT_LOBBY if removed else MSG_REMOVAL_FAILED
+            answer = await left_lobby_answer(self.event_id) if removed else MSG_REMOVAL_FAILED
         await interaction.followup.send(answer, ephemeral=True)
+
+
+async def left_lobby_answer(event_id: str) -> str:
+    open_table = await asyncio.to_thread(normal_table_with_a_seat_sync, event_id)
+    if open_table is None:
+        return MSG_LEFT_LOBBY
+    return MSG_LEFT_LOBBY_SEAT_ELSEWHERE.format(index=open_table.index)
 
 
 async def leave_queue_pod(bot, event_id: str, user: discord.abc.User) -> str | None:

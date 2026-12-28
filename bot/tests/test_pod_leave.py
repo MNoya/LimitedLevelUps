@@ -1,7 +1,10 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from bot.commands.test_group import HALL_OF_FAME
+from bot.services import pod_leave
 from bot.services.pod_draft_manager import PodDraftManager
 from bot.services.pod_leave import remove_from_lobby
 
@@ -24,6 +27,16 @@ def test_leaving_from_outside_the_lobby_removes_nobody():
 
     assert not removed
     assert kicked == []
+
+
+@pytest.mark.parametrize("open_table, answer", [
+    (None, pod_leave.MSG_LEFT_LOBBY),
+    (SimpleNamespace(index=2), pod_leave.MSG_LEFT_LOBBY_SEAT_ELSEWHERE.format(index=2)),
+])
+def test_a_player_who_made_room_hears_about_a_seat_at_another_table(monkeypatch, open_table, answer):
+    monkeypatch.setattr(pod_leave, "normal_table_with_a_seat_sync", lambda _event_id: open_table)
+
+    assert asyncio.run(pod_leave.left_lobby_answer("evt")) == answer
 
 
 def _lobby_of(names: tuple[str, ...]) -> tuple[PodDraftManager, list[str]]:
