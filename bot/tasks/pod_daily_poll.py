@@ -62,9 +62,9 @@ from bot.services.lobby_embed import flex_vote_items
 from bot.services.pod_format_vote import VoteFormatsButton
 from bot.services.pod_hold_view import build_hold_items
 from bot.services.pod_active import (
+    add_pod_drafting_hook,
     set_decks_changed_hook,
     set_pod_complete_hook,
-    set_pod_drafting_hook,
     set_podium_posted_hook,
 )
 from bot.services.ping_roles import (
@@ -193,7 +193,7 @@ FIELD_VALUE_LIMIT = 1024
 
 def init_daily_poll(bot: commands.Bot) -> None:
     register_launcher_refresh(refresh_launcher_for_date)
-    set_pod_drafting_hook(roll_slot_after_draft_start)
+    add_pod_drafting_hook(roll_slot_after_draft_start)
     set_pod_complete_hook(roll_slot_after_pod)
     set_podium_posted_hook(follow_up_podium)
     set_decks_changed_hook(refresh_practice_review)

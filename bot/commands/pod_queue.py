@@ -20,7 +20,11 @@ from bot.discord_helpers import NBSP, RenderQueue, resolve_pod_chat_channel, run
 from bot.services import pod_format_interest as fi
 from bot.services import pod_launch
 from bot.services import pod_queue_vote
+from bot.services.pod_active import add_pod_drafting_hook
 from bot.services.pod_draft_manager import set_event_pick_timer
+from bot.services.pod_drafts import (
+    load_event_name_sync, load_event_thread_id_sync, seated_discord_ids_sync,
+)
 from bot.services.pod_format import (
     default_pick_timer_for, format_display, is_custom, is_write_in_cube, resolve_write_in,
 )
@@ -58,6 +62,7 @@ from bot.services.pod_signals import (
     should_fire,
     teardown_at,
 )
+from bot.services.pod_table_organizer import name_list
 from bot.sets import active_set_code
 
 
@@ -80,6 +85,7 @@ QUEUE_OPENED = "Queue opened by **{opener}** {when}"
 QUEUE_OPENED_ANON = "Queue opened {when}"
 QUEUE_PLAYERS = "Players ({count}/{threshold})"
 QUEUE_THREAD_INTRO = "💬 Chat while it fills"
+QUEUE_REMOVED_TO_DRAFT = "➡️ {names} removed from the queue, drafting in [**{pod}**]({url})"
 QUEUE_PING_QUIET_MINUTES = 30
 QUEUE_PING_PLAYERS_NEEDED = (3, 1)
 
@@ -180,7 +186,7 @@ class _QueueCancelConfirm(discord.ui.View):
                 label="queue_cancel_thread",
             )
             return
-        reason = QUEUE_CLOSED_MANUAL.format(when=f"<t:{int(datetime.now(timezone.utc).timestamp())}:R>")
+        reason = queue_closed_now_reason()
         await interaction.edit_original_response(content=reason, view=None)
         run_detached(_close_queue(interaction.client, resolution.signal_id, reason), label="queue_closed")
 
@@ -229,6 +235,10 @@ def _opened_line(queue: QueueSnapshot, guild: discord.Guild | None) -> str:
 def queue_inactivity_close_reason() -> str:
     window = inactivity_window_text(settings.pod_queue_inactivity_minutes)
     return QUEUE_CLOSED_INACTIVE.format(window=window)
+
+
+def queue_closed_now_reason() -> str:
+    return QUEUE_CLOSED_MANUAL.format(when=f"<t:{int(datetime.now(timezone.utc).timestamp())}:R>")
 
 
 async def close_idle_queue(bot: commands.Bot, signal_id: str) -> None:
@@ -295,6 +305,39 @@ async def join_queue(
     else:
         _request_renders(bot, signal_id)
     return result, fired
+
+
+async def take_drafting_players_off_queues(bot: commands.Bot, event_id: str) -> None:
+    drafting_ids = await asyncio.to_thread(seated_discord_ids_sync, event_id)
+    departures = await asyncio.to_thread(pod_launch.leave_open_queues_sync, drafting_ids)
+    if not departures:
+        return
+    pod_name = await asyncio.to_thread(load_event_name_sync, event_id)
+    pod_thread_id = await asyncio.to_thread(load_event_thread_id_sync, event_id)
+    for departure in departures:
+        log.info(f"took {departure.names} off queue {departure.signal_id}: drafting in {event_id}")
+        queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, departure.signal_id)
+        thread = await _queue_thread(bot, queue)
+        if thread is not None:
+            try:
+                await thread.send(removed_to_draft_text(departure.names, pod_name, pod_thread_id, queue.guild_id))
+            except discord.HTTPException:
+                log.warning(f"could not tell queue {departure.signal_id} who left to draft", exc_info=True)
+        for discord_id in departure.discord_ids:
+            await _set_thread_member(
+                bot, departure.signal_id, discord.Object(id=int(discord_id)), present=False,
+            )
+        if departure.emptied:
+            await _close_queue(bot, departure.signal_id, queue_closed_now_reason())
+        else:
+            _request_renders(bot, departure.signal_id)
+
+
+def removed_to_draft_text(names: tuple[str, ...], pod_name: str, thread_id: str, guild_id: str) -> str:
+    return QUEUE_REMOVED_TO_DRAFT.format(
+        names=name_list([f"**{discord.utils.escape_markdown(name)}**" for name in names]), pod=pod_name,
+        url=f"https://discord.com/channels/{guild_id}/{thread_id}",
+    )
 
 
 def queue_role_mention(guild: discord.Guild | None) -> str | None:
@@ -954,4 +997,5 @@ class PodQueue(commands.Cog):
 
 async def setup(bot: commands.Bot) -> None:
     pod_launch.set_queue_idle_hook(close_idle_queue)
+    add_pod_drafting_hook(take_drafting_players_off_queues)
     await bot.add_cog(PodQueue(bot))

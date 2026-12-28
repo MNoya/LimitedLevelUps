@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import asyncio
 
+from bot.discord_helpers import run_detached
+
 ACTIVE_POD_MANAGERS = {}
 ACTIVE_TABLE_VIEWS = {}
 TABLE_ONE_PINS: dict[str, set[str]] = {}
@@ -70,7 +72,7 @@ def clear_seat_shuffle(event_id: str) -> None:
     SEAT_SHUFFLES.pop(event_id, None)
 
 _CARD_PHASE_HOOK = None
-_POD_DRAFTING_HOOK = None
+_POD_DRAFTING_HOOKS = []
 _POD_COMPLETE_HOOK = None
 _PODIUM_POSTED_HOOK = None
 _DECKS_CHANGED_HOOK = None
@@ -87,11 +89,10 @@ def set_card_phase_hook(callback) -> None:
     _CARD_PHASE_HOOK = callback
 
 
-def set_pod_drafting_hook(callback) -> None:
-    """The daily launcher registers the draft-start column roll here, next to the completion one and for the
-    same reason: the modules that start a draft may not import the launcher task."""
-    global _POD_DRAFTING_HOOK
-    _POD_DRAFTING_HOOK = callback
+def add_pod_drafting_hook(callback) -> None:
+    """The daily launcher registers the draft-start column roll here and the draft queues take the drafting
+    players off, since the modules that start a draft may not import either."""
+    _POD_DRAFTING_HOOKS.append(callback)
 
 
 def set_pod_complete_hook(callback) -> None:
@@ -166,10 +167,10 @@ def notify_card_phase(bot, event_id: str) -> None:
 
 
 def notify_pod_drafting(bot, event_id: str) -> None:
-    """Roll the launcher column this pod plays in to the next day (no-op if unset). Fired once the first pack
-    is passed, the point the board stops offering the pod, so the column never sits empty while it drafts."""
-    if _POD_DRAFTING_HOOK is not None:
-        asyncio.create_task(_POD_DRAFTING_HOOK(bot, event_id))
+    """Run everything that follows a draft start. Fired once the first pack is passed, the point the board stops
+    offering the pod, so its launcher column never sits empty while it drafts."""
+    for hook in _POD_DRAFTING_HOOKS:
+        run_detached(hook(bot, event_id), f"{hook.__name__} for pod {event_id}")
 
 
 def notify_pod_complete(bot, event_id: str) -> None:

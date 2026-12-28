@@ -698,6 +698,47 @@ def open_queue_ids_sync() -> list[str]:
         ).scalars())
 
 
+@dataclass(frozen=True)
+class QueueDeparture:
+    """The players a starting draft took off one open queue"""
+
+    signal_id: str
+    discord_ids: tuple[str, ...]
+    names: tuple[str, ...]
+    emptied: bool
+
+
+def leave_open_queues_sync(discord_ids: list[str]) -> list[QueueDeparture]:
+    """Take these players off every queue they still wait in, and close a queue that leaves empty"""
+    with SessionLocal() as session:
+        waiting = session.execute(
+            select(PodSignalMember)
+            .join(PodSignal, PodSignal.id == PodSignalMember.signal_id)
+            .where(
+                PodSignal.kind == pod_signals.KIND_QUEUE, PodSignal.status == pod_signals.STATUS_OPEN,
+                PodSignalMember.discord_user_id.in_(discord_ids),
+            )
+            .order_by(PodSignalMember.created_at)
+        ).scalars().all()
+        by_queue: dict[str, list[PodSignalMember]] = {}
+        for member in waiting:
+            by_queue.setdefault(member.signal_id, []).append(member)
+        departures = []
+        for signal_id, members in by_queue.items():
+            signal = session.get(PodSignal, signal_id)
+            emptied = len(members) == len(_member_names(session, signal_id))
+            if emptied:
+                signal.status = pod_signals.STATUS_EXPIRED
+            departures.append(QueueDeparture(
+                signal_id, tuple(member.discord_user_id for member in members),
+                tuple(member.display_name for member in members), emptied,
+            ))
+        for member in waiting:
+            session.delete(member)
+        session.commit()
+        return departures
+
+
 def queue_id_for_event_sync(event_id: str) -> str | None:
     with SessionLocal() as session:
         return session.execute(

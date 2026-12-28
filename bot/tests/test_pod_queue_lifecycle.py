@@ -46,6 +46,29 @@ def test_started_pod_keeps_the_card_and_thread_of_its_queue(session, queue_id):
     assert started.thread_id is None
 
 
+def test_a_starting_draft_takes_its_players_off_open_queues(session, queue_id):
+    for discord_id, name in zip(("11", "12", "13"), HALL_OF_FAME):
+        pod_launch.set_membership_sync(CARD_ID, pod_signals.QUEUE_BUCKET, discord_id, name)
+
+    departures = pod_launch.leave_open_queues_sync(["11", "13", "99"])
+
+    assert [(departure.signal_id, departure.names) for departure in departures] == [
+        (queue_id, (HALL_OF_FAME[0], HALL_OF_FAME[2])),
+    ]
+    queue = pod_launch.queue_snapshot_sync(queue_id)
+    assert queue.is_open
+    assert queue.player_ids == ["12"]
+
+
+def test_a_queue_closes_when_its_last_player_starts_drafting(queue_id):
+    pod_launch.set_membership_sync(CARD_ID, pod_signals.QUEUE_BUCKET, "11", HALL_OF_FAME[0])
+
+    departures = pod_launch.leave_open_queues_sync(["11"])
+
+    assert departures[0].emptied
+    assert not pod_launch.queue_snapshot_sync(queue_id).is_open
+
+
 def test_a_queue_pings_for_more_players_only_once(queue_id):
     at_five = pod_launch.claim_one_more_ping_sync(queue_id, 30)
     at_seven = pod_launch.claim_one_more_ping_sync(queue_id, 30)

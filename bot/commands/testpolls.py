@@ -29,6 +29,7 @@ from bot.commands.pod_queue import (
     build_queue_embed,
     join_queue,
     post_queue,
+    removed_to_draft_text,
     queue_inactivity_close_reason,
     sync_vote_card,
 )
@@ -915,6 +916,15 @@ async def setup(bot: commands.Bot) -> None:
         await ctx.send(embed=build_queue_embed(idle, ctx.guild, queue_inactivity_close_reason()))
         await ctx.send(embed=build_queue_embed(
             replace(idle, names=[]), ctx.guild, QUEUE_CLOSED_MANUAL.format(when=closed_when)))
+
+    @test_group.command(name="queueleft")
+    @commands.is_owner()
+    async def test_queueleft(ctx: commands.Context) -> None:
+        """Owner-only. Post the line a queue's thread gets when its players start drafting in another pod"""
+        for count in (1, 3):
+            await ctx.send(removed_to_draft_text(
+                _ROSTER_NAMES[:count], "TRK Dec 28 Early ALC Practice 2", str(ctx.channel.id), str(ctx.guild.id),
+            ))
 
 
 _FAKE_VOTER_ID = 900000000000000000
