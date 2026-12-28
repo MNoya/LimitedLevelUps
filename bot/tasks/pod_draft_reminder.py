@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
@@ -28,10 +29,11 @@ from bot.services.pod_reminder_copy import (
     ATTENDANCE_HOLD,
     ATTENDANCE_HOLD_MAYBE,
     LOBBY_OPEN,
-    LOBBY_OPEN_CONFIRMED_GROUP,
+    LOBBY_OPEN_CONFIRMED,
     LOBBY_OPEN_HEADLINE,
     LOBBY_OPEN_SEATED,
     LOBBY_OPEN_TABLE,
+    LOBBY_OPEN_WAITLIST,
     ROSTER_REMINDER_HEADLINE,
     ROSTER_REMINDER_HEADLINE_COUNT,
     ROSTER_REMINDER_MARK,
@@ -59,10 +61,7 @@ from bot.services.pod_confirm import (
     TablePlan,
     seating_plan,
     plan_tables,
-    practice_seat_order,
-    rows_in_seat_order,
     seat_priority_first,
-    shown_pod_counts,
 )
 from bot.services import pod_active, pod_event_settings, pod_format
 from bot.services.pod_flex import FlexRace, flex_race_for_event_sync, standings_block
@@ -70,6 +69,7 @@ from bot.services.pod_drafts import new_drafter_column
 from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
 from bot.services.pod_roster_fields import add_roster_fields, add_table_plan_fields
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_NO, RSVP_YES
+from bot.services.pod_table_organizer import name_list
 from bot.tasks.pod_flex_card import flex_card_counter, leading_codes, sync_flex_card
 
 
@@ -438,10 +438,9 @@ class SignalRosters:
     new_drafters: frozenset[str] = frozenset()
     pinned: frozenset[str] = frozenset()
     qualified: frozenset[str] = frozenset()
-    pod_counts: dict[str, int] | None = None
 
     def attendance(self, practice: bool = False) -> Attendance:
-        return attendance_of(self.names, self.new_drafters, self.pinned, self.qualified, practice, self.pod_counts)
+        return attendance_of(self.names, self.new_drafters, self.pinned, self.qualified, practice)
 
 
 async def event_rsvp_rosters(event_id: str) -> SignalRosters:
@@ -492,9 +491,8 @@ def signal_rsvp_rosters_sync(event_id: str) -> SignalRosters | None:
             .where(PodSignalMember.signal_id == signal.id)
             .order_by(PodSignalMember.created_at)
         ).all()
-        seat_order = practice_seat_order(session, event_id, event, [row.discord_user_id for row in rows])
         format_locked = signal.format_locked
-    rows = rows_in_seat_order(event_id, rows, seat_order, lambda row: row.discord_user_id)
+    rows = pod_active.in_seat_order(event_id, rows, lambda row: row.discord_user_id)
     interests: dict[str, list[tuple[str, tuple[str, ...]]]] = {
         RSVP_YES: [], RSVP_MAYBE: [], RSVP_NO: [], CONFIRMED: [],
     }
@@ -520,11 +518,12 @@ def signal_rsvp_rosters_sync(event_id: str) -> SignalRosters | None:
     rosters = {state: [name for name, _ in members] for state, members in interests.items()}
     return SignalRosters(
         rosters, None if format_locked else interests, frozenset(new_drafters), frozenset(pinned), frozenset(qualified),
-        shown_pod_counts(seat_order, qualified_ids, {row.discord_user_id: row.display_name for row in rows}),
     )
 
 
-def build_lobby_open_body(draftmancer_url: str, mention_block: str, numbered: bool = False) -> str:
+def build_lobby_open_body(
+    draftmancer_url: str, mention_block: str, numbered: bool = False, waitlist: Sequence[str] = (),
+) -> str:
     """The lobby-open post from open_ondemand_lobby.
 
     Every table drafts in a thread holding only its own players, so the link is safe to post: nobody
@@ -535,6 +534,8 @@ def build_lobby_open_body(draftmancer_url: str, mention_block: str, numbered: bo
     Nothing here explains Arena names. That is caught downstream by the lobby card and the ready check,
     so saying it here would spend two lines on every pod for something one player does occasionally."""
     mentions = f"\n\n{mention_block}" if mention_block else ""
+    if waitlist:
+        mentions += f"\n{_waitlist_line(waitlist)}"
     if numbered:
         body = LOBBY_OPEN_TABLE.format(
             headline=LOBBY_OPEN_HEADLINE, url=draftmancer_url,
@@ -550,7 +551,9 @@ def build_lobby_open_body(draftmancer_url: str, mention_block: str, numbered: bo
 MENTIONS_PER_ROW = 8
 
 
-def build_lobby_open_split_body(draftmancer_url: str, index: int, confirmed: list[str]) -> str:
+def build_lobby_open_split_body(
+    draftmancer_url: str, index: int, confirmed: list[str], waitlist: Sequence[str] = (),
+) -> str:
     """The lobby-open post for a table a split made, which also has to say whose table it is.
 
     A split stages its tables and opens their lobbies in the same pass, so a seating notice of its own
@@ -559,9 +562,13 @@ def build_lobby_open_split_body(draftmancer_url: str, index: int, confirmed: lis
 
     Only the confirmed players are named. The table's Maybe and unconfirmed players are held back by the
     rider window and pinged by it if the table comes up short, so naming them here would be the invitation
-    the window exists to delay. The card under this post lists them either way."""
+    the window exists to delay. The card under this post lists them either way. The waitlist is named without
+    a mention, so the room knows who is next and nobody without a seat is invited."""
     lines = [LOBBY_OPEN_SEATED.format(seated=MSG_TABLE_SEATED.format(index=index))]
-    lines += [LOBBY_OPEN_CONFIRMED_GROUP.format(mentions=row) for row in _mention_rows(confirmed)]
+    if confirmed:
+        lines.append(LOBBY_OPEN_CONFIRMED.format(count=len(confirmed), mentions=" ".join(confirmed)))
+    if waitlist:
+        lines.append(_waitlist_line(waitlist))
     lines += ["", LOBBY_OPEN_TABLE.format(
         headline=LOBBY_OPEN_HEADLINE, url=draftmancer_url, button=MSG_JOIN_DRAFT_BUTTON, mentions="",
     )]
@@ -581,6 +588,11 @@ def build_attendance_hold_body(count: int, yes: list[str], maybe: list[str]) -> 
         count=count, button=MSG_CONFIRM_BUTTON, gap=NBSP * 3,
         mentions=f"\n\n{block}" if block else "",
     )
+
+
+def _waitlist_line(names: Sequence[str]) -> str:
+    bold_names = [f"**{discord.utils.escape_markdown(name)}**" for name in names]
+    return LOBBY_OPEN_WAITLIST.format(count=len(names), names=name_list(bold_names))
 
 
 def _mention_rows(mentions: list[str]) -> list[str]:

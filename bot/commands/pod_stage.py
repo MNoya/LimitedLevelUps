@@ -68,7 +68,9 @@ async def stage_pods(bot: commands.Bot, event_id: str) -> None:
     order they are numbered.
 
     The maybes go with the last table, and so does anyone who signed up Yes and never confirmed. That is
-    where a player dropping out costs a draft, and where a body walking in late is worth having.
+    where a player dropping out costs a draft, and where a body walking in late is worth having. The waitlist
+    goes there too, so nobody without a seat stays on table 1's roster: confirmed on a practice table, which
+    calls them in order, and as the first of the maybes on a normal one.
 
     Creating is one-way. A pod that empties out afterwards is cancelled by hand, like any other."""
     source = await asyncio.to_thread(_load_source, event_id)
@@ -83,9 +85,15 @@ async def stage_pods(bot: commands.Bot, event_id: str) -> None:
         if len(plan.tables) <= staged:
             return
         roster = await asyncio.to_thread(confirmed_first_roster_sync, event_id)
-        groups = deal_into_plan([signup for signup in roster if signup.confirmed], plan)
+        confirmed = [signup for signup in roster if signup.confirmed]
+        groups = deal_into_plan(confirmed, plan)
         unconfirmed = [signup for signup in roster if not signup.confirmed] if len(groups) > 1 else []
+        waitlist = confirmed[plan.seated:plan.seated + plan.waiting] if len(groups) > 1 else []
         maybes = await _maybes_for_the_last_table(event_id, groups)
+        if waitlist and plan.tables[-1].practice:
+            groups[-1] = groups[-1] + waitlist
+        else:
+            maybes = waitlist + maybes
         if groups:
             await asyncio.to_thread(_size_the_room, event_id, table_capacity_for(len(groups[0])))
         await asyncio.to_thread(_renumber_source, source)
@@ -93,7 +101,7 @@ async def stage_pods(bot: commands.Bot, event_id: str) -> None:
             await asyncio.to_thread(hand_over_members_sync, event_id, members)
             for members in groups[1:]
         ]
-        await asyncio.to_thread(hand_over_members_sync, event_id, unconfirmed)
+        await asyncio.to_thread(hand_over_members_sync, event_id, unconfirmed + waitlist)
         await asyncio.to_thread(hand_over_maybes_sync, event_id, maybes)
         await _give_table_one_its_own_card(bot, source)
         for offset, members in enumerate(groups[1:], start=1):
@@ -103,7 +111,7 @@ async def stage_pods(bot: commands.Bot, event_id: str) -> None:
                 bot, event_id, source, members, index, plan.tables[offset].practice == source.practice,
                 moved[offset - 1], maybes if last else [], unconfirmed if last else [],
             )
-        await _reclaim_source_roster(event_id, groups, unconfirmed, maybes)
+        await _reclaim_source_roster(event_id, groups, unconfirmed + waitlist, maybes)
         pod_active.clear_pins(event_id)
         pod_active.clear_seat_shuffle(event_id)
     if signup_card is not None:

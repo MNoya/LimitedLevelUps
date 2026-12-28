@@ -10,6 +10,7 @@ from bot.services.pod_draft_manager import (
     ready_check_strands_nobody,
     table_seats_missing,
 )
+from bot.tasks import pod_organizer
 
 
 class _Thread:
@@ -118,3 +119,56 @@ def test_practice_table_waits_for_its_qualified_seat_holders_only(in_lobby, now,
     waiting = table_seats_missing(confirmed, 8, qualified, in_session, {}, now, _START + timedelta(minutes=5))
 
     assert waiting == missing
+
+
+def test_a_lobby_full_of_qualified_players_waits_for_nobody():
+    confirmed = list(HALL_OF_FAME[:9])
+    in_session = [(name, name) for name in HALL_OF_FAME[1:9]]
+
+    waiting = table_seats_missing(confirmed, 8, set(confirmed), in_session, {}, _START, _START + timedelta(minutes=5))
+
+    assert waiting == []
+
+
+@pytest.mark.parametrize("confirmed, called", [(8, []), (7, [HALL_OF_FAME[8]])])
+def test_an_unconfirmed_player_is_called_only_while_a_seat_is_open(monkeypatch, confirmed, called):
+    manager = PodDraftManager(
+        object(), "evt", "sid", 123, "SOS", 8, rsvps_yes=list(HALL_OF_FAME[:confirmed]),
+        rsvps_unconfirmed=[HALL_OF_FAME[8]],
+    )
+    everyone_confirmed = [(name, name) for name in HALL_OF_FAME[:confirmed]]
+
+    async def _answer(value):
+        return value
+
+    monkeypatch.setattr(manager, "_reload_rsvp_rosters", lambda: _answer(None))
+    monkeypatch.setattr(manager, "_fetch_thread", lambda: _answer(None))
+    monkeypatch.setattr(manager, "_classify_users", lambda names: _answer(everyone_confirmed))
+    monkeypatch.setattr(manager, "_resolve_rsvp_mentions", lambda guild: _answer({}))
+
+    assert asyncio.run(manager.missing_player_names()) == called
+
+
+@pytest.mark.parametrize("minutes_open, text", [
+    (1, f"⌛ Waiting on {HALL_OF_FAME[0]}"),
+    (4, "⌛ Waiting on <@77>"),
+    (None, "⌛ Waiting on <@77>"),
+])
+def test_missing_players_are_pinged_once_they_had_time_to_join(monkeypatch, minutes_open, text):
+    manager, _capped, thread = _rider_manager(seated=0, planned=8)
+    manager.rsvp_discord_ids = {HALL_OF_FAME[0]: "77"}
+    if minutes_open is not None:
+        manager.lobby_opened_at = datetime.now(timezone.utc) - timedelta(minutes=minutes_open)
+
+    async def _missing() -> list[str]:
+        return [HALL_OF_FAME[0]]
+
+    async def _thread_of_the_pod(*_args) -> _Thread:
+        return thread
+
+    monkeypatch.setattr(manager, "missing_player_names", _missing)
+    monkeypatch.setattr(pod_organizer, "fetch_pod_thread", _thread_of_the_pod)
+
+    asyncio.run(pod_organizer._call_missing(object(), manager))
+
+    assert thread.sent == [text]

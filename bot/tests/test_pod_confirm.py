@@ -356,6 +356,21 @@ def test_turning_up_in_the_lobby_confirms_a_seat(session, scheduled_signal, monk
     assert (stamped, member.confirmed_at is not None) == (1, True)
 
 
+def test_a_player_who_pressed_leave_is_not_confirmed_by_a_lobby_that_still_lists_them(
+    session, scheduled_signal, monkeypatch,
+):
+    monkeypatch.setattr(pod_confirm, "SessionLocal", _session_factory(session))
+    scheduled_signal.event_id = _pod_starting_in(session, minutes=300).id
+    set_rsvp(session, MESSAGE_ID, "u12", "Chapin", pod_signals.RSVP_YES)
+    set_rsvp(session, MESSAGE_ID, "u12", "Chapin", pod_signals.RSVP_NO)
+    session.flush()
+
+    stamped = confirm_present_players_sync(scheduled_signal.event_id, ["u12"])
+
+    member = session.query(PodSignalMember).filter_by(discord_user_id="u12").one()
+    assert (stamped, member.rsvp, member.confirmed_at) == (0, pod_signals.RSVP_NO, None)
+
+
 def test_a_confirmation_clashes_only_with_a_pod_at_the_same_hour(session, scheduled_signal, monkeypatch):
     monkeypatch.setattr(pod_confirm, "SessionLocal", _session_factory(session))
     confirmed = _pod_starting_in(session, minutes=30)
@@ -594,10 +609,11 @@ def test_the_card_draws_what_the_release_deals(signed, confirmed):
 @pytest.mark.parametrize("confirmed, qualified, tables, waiting", [
     (5, 3, [(5, 8, True)], 0),
     (13, 6, [(8, 8, True)], 5),
+    (13, 13, [(8, 8, True)], 5),
     (14, 6, [(8, 8, True), (6, 6, False)], 0),
-    (16, 6, [(8, 8, True), (8, 8, False)], 0),
-    (16, 13, [(8, 8, True), (8, 8, False)], 0),
-    (20, 14, [(8, 8, True), (8, 8, True)], 4),
+    (18, 11, [(8, 8, True), (10, 10, False)], 0),
+    (18, 12, [(8, 8, True), (8, 8, True)], 2),
+    (22, 12, [(8, 8, True), (8, 8, True), (6, 6, False)], 0),
 ])
 def test_a_practice_pod_seats_tables_of_eight_and_overflows_into_normal_pods(confirmed, qualified, tables, waiting):
     names = tuple(f"c{i}" for i in range(confirmed))

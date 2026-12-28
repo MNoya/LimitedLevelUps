@@ -1,11 +1,15 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from bot.commands.test_group import HALL_OF_FAME
-from bot.models import Player, PodDraftEvent, PodDraftParticipant, PodSignal, PodSignalMember
-from bot.services import pod_confirm, pod_seat_list, pod_signals, pod_staging
-from bot.services.pod_confirm import PracticeSeatOrder, shown_pod_counts
+from bot.models import Player, PodDraftEvent, PodSignal, PodSignalMember
+from bot.services import pod_confirm, pod_draft_manager, pod_seat_list, pod_signals, pod_staging
+from bot.services.lobby_embed import MSG_PRACTICE_NEXT_UP
+from bot.services.pod_draft_manager import PodDraftManager
+from bot.services.pod_launch import LobbyRosters
 from bot.services.pod_schedule import SCHEDULE_TZ
 from bot.services.pod_seat_list import SeatedLobby, SeatPlan, players_in_lobby, seat_plan_sync
 from bot.services.pod_staging import Signup
@@ -16,40 +20,82 @@ EVENT_ID = "contested-event"
 QUALIFIED = frozenset({"5", "6"})
 
 
-def test_the_seats_after_the_qualified_players_go_to_the_fewest_pods_in_the_last_week(session, pod):
-    _played(session, "2", days_ago=3)
-    _played(session, "2", days_ago=5)
-    _played(session, "3", days_ago=10)
-
+def test_qualified_players_sit_first_and_signup_order_decides_the_rest(session, pod):
     plan = seat_plan_sync(EVENT_ID, capacity=4)
 
-    assert _ids(plan.seated) == ["5", "6", "1", "3"]
-    assert _ids(plan.waitlist) == ["4", "2"]
+    assert _ids(plan.seated) == ["5", "6", "1", "2"]
+    assert _ids(plan.waitlist) == ["3", "4"]
 
 
-def test_the_first_six_qualified_signups_keep_their_seats_from_later_ones_with_fewer_pods(session, pod, monkeypatch):
-    everyone = frozenset(str(number) for number in range(1, 10))
-    for module in (pod_seat_list, pod_staging, pod_confirm):
-        monkeypatch.setattr(module, "qualified_ids_for_event", lambda *_: everyone)
-    _sign_up(session, "7", "8", "9")
-    for discord_id in ("1", "6", "7"):
-        _played(session, discord_id, days_ago=2)
+@pytest.mark.parametrize("in_lobby, seated, asked_to_leave", [
+    ("5634", ["5", "6", "3", "4"], []),
+    ("5123", ["5", "6", "1", "2"], ["3"]),
+])
+def test_only_a_qualified_player_takes_a_seat_from_someone_in_a_full_lobby(
+    session, pod, in_lobby, seated, asked_to_leave,
+):
+    present = {discord_id: HALL_OF_FAME[int(discord_id) - 1] for discord_id in in_lobby}
 
-    plan = seat_plan_sync(EVENT_ID, capacity=8)
+    plan = seat_plan_sync(EVENT_ID, capacity=4, in_lobby=present, lobby_is_full=True)
 
-    assert _ids(plan.seated) == ["1", "2", "3", "4", "5", "6", "8", "9"]
-    assert _ids(plan.waitlist) == ["7"]
+    assert _ids(plan.seated) == seated
+    assert _ids(SeatedLobby(plan, frozenset(present), 4, seats_taken=4).leaving) == asked_to_leave
 
 
-def test_pod_counts_show_only_for_players_whose_seat_they_decide():
-    names = {str(number): HALL_OF_FAME[number] for number in range(10)}
-    seat_order = PracticeSeatOrder(dict.fromkeys(names, 3), locked_ids=frozenset("012345"))
+@pytest.mark.parametrize("opened_before_start, settled_after_start", [(10, 0), (4, 1), (0, 5)])
+def test_seats_are_final_at_the_start_unless_the_tables_opened_late(opened_before_start, settled_after_start):
+    starts_at = datetime(2026, 12, 28, 19, 0, tzinfo=timezone.utc)
+    manager = PodDraftManager(object(), EVENT_ID, "sid", 42, "TRK", 8, event_name="TRK Dec 28 ALC Practice")
+    manager.scheduled_start = starts_at
+    manager.lobby_opened_at = starts_at - timedelta(minutes=opened_before_start)
 
-    eight_qualified = shown_pod_counts(seat_order, [str(number) for number in range(8)], names)
-    nine_qualified = shown_pod_counts(seat_order, [str(number) for number in range(9)], names)
+    hold = manager.practice_table_hold()
 
-    assert set(eight_qualified) == {HALL_OF_FAME[8], HALL_OF_FAME[9]}
-    assert set(nine_qualified) == set(HALL_OF_FAME[6:10])
+    assert hold.ends_at == starts_at + timedelta(minutes=settled_after_start)
+
+
+def test_a_lobby_full_of_qualified_players_can_start_without_the_missing_one(monkeypatch):
+    everyone = [(str(number), HALL_OF_FAME[number]) for number in range(9)]
+    rosters = LobbyRosters(everyone[:8], everyone[:8], [], [], waitlist=everyone[8:])
+    manager = _practice_manager()
+    monkeypatch.setattr(pod_draft_manager, "lobby_rosters_for", lambda _event_id: _answer(rosters))
+    monkeypatch.setattr(
+        pod_draft_manager, "qualified_ids_for_event", lambda *_: frozenset(discord_id for discord_id, _ in everyone),
+    )
+    in_lobby = [(name, name) for _, name in everyone[1:]]
+
+    assert asyncio.run(manager.practice_seats_missing(in_lobby, None)) == []
+
+
+def test_the_waitlist_is_called_when_a_player_leaves_right_after_the_start(session, pod, monkeypatch):
+    lobby = {discord_id: HALL_OF_FAME[int(discord_id) - 1] for discord_id in "5612"}
+    manager, sent = _practice_lobby(monkeypatch, lobby)
+
+    async def leave_after_the_start() -> None:
+        await manager.seat_list._refresh()
+        await manager.seat_list._end_wait_at(datetime.now(timezone.utc))
+        del lobby["2"]
+        session.query(PodSignalMember).filter_by(discord_user_id="2").one().rsvp = pod_signals.RSVP_NO
+        session.commit()
+        await manager.seat_list._refresh()
+
+    asyncio.run(leave_after_the_start())
+
+    assert sent == [MSG_PRACTICE_NEXT_UP.format(next_up="<@3>")]
+
+
+def test_a_restart_keeps_the_time_to_join_and_the_seats(pod, monkeypatch):
+    opened_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    manager, _sent = _practice_lobby(monkeypatch, {"5": HALL_OF_FAME[4]}, link_posted_at=opened_at)
+
+    async def restart() -> None:
+        await manager.restore_practice_lobby_opening()
+        await manager.seat_list._settle_after_restart()
+
+    asyncio.run(restart())
+
+    assert manager.practice_table_hold().ends_at == opened_at + PodDraftManager.PRACTICE_TIME_TO_JOIN
+    assert manager.seat_list._settled_ids == {"5"}
 
 
 def test_everyone_in_a_practice_queue_holds_their_place_without_confirming(session, pod):
@@ -84,6 +130,20 @@ def test_being_in_the_draftmancer_lobby_counts_as_confirmed_even_without_a_signu
 
     assert _ids(without_lobby.seated + without_lobby.waitlist) == ["5", "6", "2", "3", "4"]
     assert _ids(with_lobby.seated) == ["5", "6", "late", "1"]
+
+
+def test_a_player_who_joined_the_lobby_keeps_their_place_after_leaving_it(session, pod, monkeypatch):
+    session.query(PodSignalMember).filter_by(discord_user_id="1").one().confirmed_at = None
+    session.commit()
+    monkeypatch.setattr(pod_draft_manager, "discord_ids_for_names_sync", lambda names: {"arena#1": "1"})
+    manager = PodDraftManager(object(), EVENT_ID, "sid", 42, "MSH", 8)
+    manager.session_users = [{"userID": "u1", "userName": "arena#1"}]
+    monkeypatch.setattr(manager, "practice_table_hold", lambda: object())
+    monkeypatch.setattr(manager, "_fetch_thread", _thread_without_members)
+
+    asyncio.run(manager._sync_thread_membership())
+
+    assert _ids(seat_plan_sync(EVENT_ID, capacity=4).seated) == ["5", "6", "1", "2"]
 
 
 def test_one_draftmancer_seat_never_counts_as_two_players():
@@ -126,6 +186,7 @@ def pod(session, monkeypatch):
     monkeypatch.setattr(pod_staging, "qualified_ids_for_event", lambda *_: QUALIFIED)
     monkeypatch.setattr(pod_confirm, "qualified_ids_for_event", lambda *_: QUALIFIED)
     monkeypatch.setattr(pod_confirm, "practice_for_event", lambda *_: object())
+    monkeypatch.setattr(pod_staging, "practice_for_event", lambda *_: object())
     starts_at = datetime.now(timezone.utc) + timedelta(hours=1)
     session.add(PodDraftEvent(
         id=EVENT_ID, set_code="MSH", name="Contested Pod", event_time=starts_at, event_date=starts_at.date(),
@@ -150,6 +211,43 @@ def pod(session, monkeypatch):
     session.commit()
 
 
+def _practice_manager() -> PodDraftManager:
+    bot = SimpleNamespace(user=SimpleNamespace(id=1))
+    manager = PodDraftManager(bot, EVENT_ID, "sid", 42, "TRK", 4, event_name="TRK Dec 28 ALC Practice", reconnect=True)
+    manager.scheduled_start = datetime(2026, 12, 28, 19, 0, tzinfo=timezone.utc)
+    manager.lobby_opened_at = datetime.now(timezone.utc)
+    return manager
+
+
+def _practice_lobby(monkeypatch, lobby: dict[str, str], link_posted_at: datetime | None = None):
+    manager = _practice_manager()
+    manager.max_players = 4
+    sent: list[str] = []
+    link = SimpleNamespace(author=manager.bot.user, content="<https://d/?session=sid>", created_at=link_posted_at)
+
+    async def history(**_kwargs):
+        yield link
+
+    async def send(text: str, **_kwargs):
+        sent.append(text)
+
+    thread = SimpleNamespace(send=send, history=history)
+    monkeypatch.setattr(manager, "_fetch_thread", lambda: _answer(thread))
+    monkeypatch.setattr(manager, "classified_session_users", lambda: _answer([(name, name) for name in lobby.values()]))
+    monkeypatch.setattr(manager, "room_seats", lambda: _answer([Seat(key, lobby[key], key) for key in lobby]))
+    monkeypatch.setattr(pod_seat_list, "show_lobby_roster", lambda *_args, **_kwargs: _answer(None))
+    manager.seat_list._shown = {}
+    return manager, sent
+
+
+async def _answer(value):
+    return value
+
+
+async def _thread_without_members():
+    return SimpleNamespace(guild=SimpleNamespace(get_member=lambda _: None))
+
+
 def _seated_lobby(seated: str, waitlist: str, present: str, capacity: int) -> SeatedLobby:
     plan = SeatPlan(_signups(seated), _signups(waitlist))
     return SeatedLobby(plan, frozenset(present), capacity, seats_taken=len(present))
@@ -161,32 +259,6 @@ def _signups(discord_ids: str) -> tuple[Signup, ...]:
 
 def _ids(signups) -> list[str]:
     return [signup.discord_id for signup in signups]
-
-
-def _sign_up(session, *discord_ids: str) -> None:
-    signal = session.query(PodSignal).one()
-    now = datetime.now(timezone.utc)
-    for index, discord_id in enumerate(discord_ids):
-        name = HALL_OF_FAME[int(discord_id) - 1]
-        session.add(Player(slug=f"p{discord_id}", discord_id=discord_id, display_name=name))
-        session.add(PodSignalMember(
-            signal_id=signal.id, discord_user_id=discord_id, display_name=name, rsvp=pod_signals.RSVP_YES,
-            created_at=now + timedelta(minutes=index), confirmed_at=now,
-        ))
-    session.commit()
-
-
-def _played(session, discord_id: str, days_ago: int) -> None:
-    event_time = datetime.now(timezone.utc) - timedelta(days=days_ago)
-    event = PodDraftEvent(
-        set_code="MSH", name=f"Past Pod {discord_id} {days_ago}", event_time=event_time, event_date=event_time.date(),
-        discord_thread_id="43", socket_status="done", draftmancer_session=f"LLU-PAST-{discord_id}-{days_ago}",
-    )
-    session.add(event)
-    session.flush()
-    player = session.query(Player).filter_by(discord_id=discord_id).one()
-    session.add(PodDraftParticipant(event_id=event.id, player_id=player.id, display_name=player.display_name))
-    session.commit()
 
 
 def _session_factory(session):

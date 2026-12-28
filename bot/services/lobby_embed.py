@@ -213,14 +213,11 @@ async def start_ready_check_from_button(interaction: discord.Interaction) -> Non
         await interaction.followup.send(f"⚠️ {err}", ephemeral=True)
 
 
-class ResumeReadyCheckButton(discord.ui.Button):
-    """On a paused check's card, so the way out sits where the pause is explained."""
+class ReadyCheckButton(discord.ui.Button):
+    """Starts or resumes a check from a message other than the lobby card"""
 
-    def __init__(self) -> None:
-        super().__init__(
-            label=RESUME_READY_CHECK_LABEL, style=discord.ButtonStyle.primary,
-            custom_id=READY_CHECK_CUSTOM_ID,
-        )
+    def __init__(self, label: str, style: discord.ButtonStyle) -> None:
+        super().__init__(label=label, style=style, custom_id=READY_CHECK_CUSTOM_ID)
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await start_ready_check_from_button(interaction)
@@ -246,7 +243,7 @@ class ReadyCheckAnswerView(discord.ui.View):
         self.add_item(ReadyNowButton())
         self.add_item(NotReadyButton())
         if paused:
-            self.add_item(ResumeReadyCheckButton())
+            self.add_item(ReadyCheckButton(RESUME_READY_CHECK_LABEL, discord.ButtonStyle.primary))
         self.add_item(StopCheckButton())
         self.add_item(SettingsButton(label=None))
 
@@ -735,9 +732,7 @@ def hold_notice_view(event_id: str) -> discord.ui.View:
 
 def table_free_view() -> discord.ui.View:
     view = discord.ui.View(timeout=None)
-    view.add_item(discord.ui.Button(
-        label=START_READY_CHECK_LABEL, style=discord.ButtonStyle.success, custom_id=READY_CHECK_CUSTOM_ID,
-    ))
+    view.add_item(ReadyCheckButton(START_READY_CHECK_LABEL, discord.ButtonStyle.success))
     return view
 
 
@@ -805,7 +800,7 @@ async def open_settings_panel(interaction: discord.Interaction) -> None:
 def build_not_ready_view() -> discord.ui.View:
     """Controls on a closed card, so the retry doesn't need the pinned lobby card."""
     view = discord.ui.View(timeout=None)
-    view.add_item(ResumeReadyCheckButton())
+    view.add_item(ReadyCheckButton(RESUME_READY_CHECK_LABEL, discord.ButtonStyle.primary))
     view.add_item(SettingsButton())
     return view
 

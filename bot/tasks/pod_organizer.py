@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+import discord
 from discord.ext import commands
 
+from bot.discord_helpers import seat_mention
 from bot.services import pod_format
 from bot.services.pod_active import ACTIVE_POD_MANAGERS
 from bot.services.pod_launch import fetch_pod_thread
@@ -95,15 +97,27 @@ async def organize_pod(bot: commands.Bot, manager) -> None:
 
 async def _call_missing(bot: commands.Bot, manager) -> None:
     """Name the players who said yes and are not in the lobby, while there is still time for them to walk
-    in. Nothing is posted when everybody is already here, and the call is never made twice."""
-    missing = await manager.waiting_on_mentions()
+    in. Nothing is posted when everybody is already here, and the call is never made twice. The names are
+    mentions unless the lobby only just opened, since its own post mentioned them moments ago."""
+    missing = await manager.missing_player_names()
     if not missing:
         return
     thread = await fetch_pod_thread(bot, manager.thread_id)
     if thread is None:
         return
-    log.info(f"[ORGANIZER] calling {len(missing)} missing event={manager.event_id}")
-    await thread.send(MSG_WAITING_ON.format(names=name_list(missing)))
+    pings = _had_time_to_join(manager, datetime.now(timezone.utc))
+    if pings:
+        missing = [seat_mention(name, manager.rsvp_discord_ids.get(name)) for name in missing]
+    log.info(f"[ORGANIZER] calling {len(missing)} missing event={manager.event_id} pings={pings}")
+    await thread.send(
+        MSG_WAITING_ON.format(names=name_list(missing)), allowed_mentions=discord.AllowedMentions(users=True),
+    )
+
+
+def _had_time_to_join(manager, now: datetime) -> bool:
+    """A lobby with no known opening was opened before a restart, so its players had their time"""
+    time_to_join = timedelta(minutes=4)
+    return manager.lobby_opened_at is None or now - manager.lobby_opened_at >= time_to_join
 
 
 def _settled(manager) -> _Watch:

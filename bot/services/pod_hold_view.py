@@ -252,10 +252,7 @@ class _AttendeesSelect(ui.Select):
             ),
             allowed_mentions=discord.AllowedMentions.none(),
         )
-        run_detached(
-            refresh_or_repost_roster_reminder(self.event_id),
-            f"the roster card after an attendance edit on {self.event_id}",
-        )
+        _show_the_organizer_edit(self.event_id)
 
 
 class _FeatureSelect(ui.Select):
@@ -287,10 +284,7 @@ class _FeatureSelect(ui.Select):
             ),
             allowed_mentions=discord.AllowedMentions.none(),
         )
-        run_detached(
-            refresh_or_repost_roster_reminder(self.event_id),
-            f"the roster card after a feature edit on {self.event_id}",
-        )
+        _show_the_organizer_edit(self.event_id)
 
 
 class _DeclineSelect(ui.Select):
@@ -322,7 +316,12 @@ class _DeclineSelect(ui.Select):
             ),
             allowed_mentions=discord.AllowedMentions.none(),
         )
-        run_detached(
-            refresh_or_repost_roster_reminder(self.event_id),
-            f"the roster card after a decline on {self.event_id}",
-        )
+        _show_the_organizer_edit(self.event_id)
+
+
+def _show_the_organizer_edit(event_id: str) -> None:
+    """Repaint the roster card, and on an open practice table call the next player to a seat this freed"""
+    run_detached(refresh_or_repost_roster_reminder(event_id), f"the roster card after an Organizer edit on {event_id}")
+    manager = pod_active.ACTIVE_POD_MANAGERS.get(event_id)
+    if manager is not None:
+        manager.seat_list.request()

@@ -24,7 +24,7 @@ import copy
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Awaitable, Callable
 from urllib.parse import urlencode
@@ -42,10 +42,12 @@ from bot.commands.messages import (
     MSG_DRAFTMANCER_LINK_LEAD,
     MSG_LOBBY_OPENS_EARLY,
     MSG_LINK_ARENA_PROMPT,
+    MSG_ON_WAITLIST,
     MSG_POD_ADDED,
     MSG_POD_BOARD_COLUMN,
     MSG_TABLE_EMPTY_SEAT,
     MSG_TABLE_SEAT_CONFIRMED,
+    MSG_TABLE_WAITING_COLUMN,
     MSG_POD_BOARD_THREAD,
     MSG_POD_BOARD_MAYBE,
     MSG_POD_ALREADY_ON,
@@ -64,7 +66,7 @@ from bot.services.lobby_embed import (
 )
 from sqlalchemy import select
 
-from bot.services.pod_active import ACTIVE_POD_MANAGERS, active_manager_for_channel
+from bot.services.pod_active import ACTIVE_POD_MANAGERS, active_manager_for_channel, waitlist_position
 from bot.models import PodDraftEvent, PodSignal
 from bot.services import championship
 from bot.services import championship_copy as cc
@@ -136,7 +138,8 @@ from bot.services.pod_team_board import TeamBoardMember, load_team_board_data, t
 from bot.services.pod_schedule import LATE_POD_ROLE_NAME, SCHEDULE_TZ
 from bot.services.pod_slot import pod_display_name, pod_event_date
 from bot.services.pod_staging import (
-    pod_family_sync,
+    FamilyPod,
+    confirmed_first_roster_sync,
     pod_is_numbered,
     pod_numeral,
     signup_tables_sync,
@@ -773,11 +776,17 @@ async def render_pod_overview(bot: commands.Bot, event_id: str, message_id: str)
     keep_only_time_field(embed)
     embed.description = _swap_status_line(embed.description or "", "")
     guild_id = getattr(channel, "guild", None) and channel.guild.id
+    waitlist: list[str] = []
     for pod in family:
+        if pod.practice:
+            pod, waiting = await asyncio.to_thread(_practice_seats_and_waitlist, pod)
+            waitlist += waiting
         embed.add_field(
             name=MSG_POD_BOARD_COLUMN.format(index=pod_numeral(pod.index), size=pod.capacity),
             value=_pod_board_value(pod, guild_id), inline=True,
         )
+    if waitlist:
+        embed.add_field(name=MSG_TABLE_WAITING_COLUMN, value="\n".join(f"> {name}" for name in waitlist), inline=True)
     maybes = [name for pod in family for name in pod.maybe_names]
     if maybes:
         embed.add_field(name=MSG_POD_BOARD_MAYBE.format(count=len(maybes)),
@@ -786,6 +795,12 @@ async def render_pod_overview(bot: commands.Bot, event_id: str, message_id: str)
         await message.edit(embed=embed, view=None)
     except discord.HTTPException:
         log.warning(f"could not render the overview card {message_id}", exc_info=True)
+
+
+def _practice_seats_and_waitlist(pod: FamilyPod) -> tuple[FamilyPod, list[str]]:
+    signups = [signup.display_name for signup in confirmed_first_roster_sync(pod.event_id)]
+    seated = signups[:pod.seat_limit]
+    return replace(pod, member_names=tuple(seated), seated=len(seated)), signups[pod.seat_limit:]
 
 
 def _pod_board_value(pod, guild_id: int | None = None) -> str:
@@ -1371,7 +1386,7 @@ async def _drop_family_siblings(
 ) -> list[pod_confirm.ClashingSignup]:
     if not clashing:
         return clashing
-    family_ids = {pod.event_id for pod in await asyncio.to_thread(pod_family_sync, confirmed_event_id)}
+    family_ids = {pod.event_id for pod in await asyncio.to_thread(signup_tables_sync, confirmed_event_id)}
     return [pod for pod in clashing if pod.event_id not in family_ids]
 
 
@@ -1523,6 +1538,9 @@ async def _confirm_answer(
     handle = await asyncio.to_thread(arena_handle_for_sync, str(interaction.user.id))
     if handle is None:
         return f"{confirmed}\n{MSG_LINK_ARENA_PROMPT}", build_link_arena_view()
+    position = await waitlist_position(result.state.event_id, str(interaction.user.id))
+    if position is not None:
+        return f"{confirmed}\n{MSG_ON_WAITLIST.format(position=position)}", discord.utils.MISSING
     session_id = _owned_lobby_session(result.state.event_id)
     if session_id is None:
         return confirmed, discord.utils.MISSING

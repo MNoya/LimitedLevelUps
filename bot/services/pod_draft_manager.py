@@ -83,7 +83,7 @@ from bot.services.mock_lobby_card import (
     build_mock_card,
     build_mock_complete_view,
 )
-from bot.services.pod_confirm import POD_AIM, plan_tables
+from bot.services.pod_confirm import POD_AIM, confirm_present_players_sync, plan_tables
 from bot.services.pod_seat_list import PracticeSeatList
 from bot.services.pod_staging import claim_seated_players_sync, confirmed_first_roster_sync, pod_is_numbered
 from bot.services.pod_table_trim import Seat, seats_to_remove
@@ -333,7 +333,7 @@ CardPoster = Callable[..., Awaitable[discord.Message]]
 
 
 class PodDraftManager:
-    PRACTICE_TABLE_HOLD = timedelta(minutes=5)
+    PRACTICE_TIME_TO_JOIN = timedelta(minutes=5)
 
     def __init__(self, bot: commands.Bot, event_id: str, session_id: str, thread_id: int,
                  set_code: str, expected_attendee_count: int, *,
@@ -371,7 +371,7 @@ class PodDraftManager:
         self.rsvps_yes: list[str] = list(rsvps_yes or [])
         self.rsvps_unconfirmed: list[str] = list(rsvps_unconfirmed or [])
         self.rsvps_maybe: list[str] = list(rsvps_maybe or [])
-        self.rsvp_seat_ids: dict[str, str] = {}
+        self.rsvp_discord_ids: dict[str, str] = {}
         self.hold_notice: discord.Message | None = None
         self.seat_list = PracticeSeatList(self)
         self.claimed_discord_ids: set[str] = set()
@@ -420,6 +420,7 @@ class PodDraftManager:
         self._ready_check_started_at = 0.0
         self.lobby_status_message: object | None = None
         self.lobby_link_message: object | None = None
+        self.lobby_opened_at: datetime | None = None
         self._repost_lobby_card = False
         self.ready_check_progress_message: object | None = None
         self._lobby_post_lock = asyncio.Lock()
@@ -1574,7 +1575,8 @@ class PodDraftManager:
         rosters = await lobby_rosters_for(self.event_id)
         if rosters is None:
             return
-        self.rsvp_seat_ids = {name: discord_id for discord_id, name in rosters.seated}
+        everyone = rosters.seated + rosters.waitlist + rosters.unconfirmed
+        self.rsvp_discord_ids = {name: discord_id for discord_id, name in everyone}
         yes = [name for _, name in rosters.seated]
         unconfirmed = [name for _, name in rosters.unconfirmed]
         maybe = [name for _, name in rosters.maybe]
@@ -2179,7 +2181,15 @@ class PodDraftManager:
                 await self.admit_to_thread(member)
         seated_ids = [discord_id for discord_id in discord_id_by_name.values() if discord_id]
         await self._claim_from_sibling_tables(seated_ids)
+        await self._confirm_practice_arrivals(seated_ids)
         await notify_room_arrivals(self.event_id, seated_ids)
+
+    async def _confirm_practice_arrivals(self, seated_ids: list[str]) -> None:
+        if self.drafting or self.practice_table_hold() is None:
+            return
+        confirmed = await asyncio.to_thread(confirm_present_players_sync, self.event_id, seated_ids)
+        if confirmed:
+            log.info(f"[LOBBY] confirmed_by_arrival event={self.event_id} players={confirmed}")
 
     async def _claim_from_sibling_tables(self, seated_ids: list[str]) -> None:
         if not seated_ids or self.drafting or not pod_is_numbered(self.event_name):
@@ -3340,25 +3350,46 @@ class PodDraftManager:
             self.round_robin_vote_offered = False
             log.warning(f"[RR_VOTE] offer_post_failed event={self.event_id}", exc_info=True)
 
-    async def waiting_on_mentions(self) -> list[str]:
-        """Roster mentions with nobody matching them in the Draftmancer lobby, Yes and unconfirmed only.
+    async def missing_player_names(self) -> list[str]:
+        """Roster names with nobody matching them in the Draftmancer lobby, Yes and unconfirmed only.
 
-        A maybe is never a player the room waits on, so a pod short of a table is never told to chase one."""
+        A maybe is never a player the room waits on, so a pod short of a table is never told to chase one. Neither
+        is an unconfirmed player once the confirmed ones fill the room."""
         await self._reload_rsvp_rosters()
         thread = await self._fetch_thread()
         guild = thread.guild if thread is not None else None
         classified = await self._classify_users(self.non_bot_session_names())
         mention_map = await self._resolve_rsvp_mentions(guild)
-        return waiting_roster(list(self.rsvps_yes) + list(self.rsvps_unconfirmed), classified, mention_map)
+        unconfirmed = [] if len(self.rsvps_yes) >= self.max_players else list(self.rsvps_unconfirmed)
+        return waiting_roster(list(self.rsvps_yes) + unconfirmed, classified, mention_map)
 
     def practice_table_hold(self) -> PracticeTableHold | None:
-        """The table seats a practice pod keeps for its confirmed qualified players, until a while past its start"""
+        """The table seats a practice pod keeps for its confirmed qualified players until its start. Tables that open
+        close to the start keep them long enough for everyone to join"""
         if self.scheduled_start is None:
             return None
         practice = practice_for_event(self.event_name, self.set_code, self.scheduled_start)
         if practice is None:
             return None
-        return PracticeTableHold(practice.run.label, self.scheduled_start + self.PRACTICE_TABLE_HOLD)
+        ends_at = self.scheduled_start
+        if self.lobby_opened_at is not None:
+            ends_at = max(ends_at, self.lobby_opened_at + self.PRACTICE_TIME_TO_JOIN)
+        return PracticeTableHold(practice.run.label, ends_at)
+
+    async def restore_practice_lobby_opening(self) -> None:
+        if self.practice_table_hold() is None:
+            return
+        thread = await self._fetch_thread()
+        if thread is None:
+            return
+        around_the_start = self.scheduled_start - timedelta(hours=1)
+        try:
+            async for message in thread.history(limit=200, after=around_the_start, oldest_first=True):
+                if message.author.id == self.bot.user.id and f"session={self.session_id}" in message.content:
+                    self.lobby_opened_at = message.created_at
+                    return
+        except discord.HTTPException:
+            log.warning(f"[LIFECYCLE] lobby_opening.read_failed event={self.event_id}", exc_info=True)
 
     async def practice_seats_missing(
         self, classified: list[tuple[str, str | None]], guild: discord.Guild | None,
@@ -3370,12 +3401,12 @@ class PodDraftManager:
         await self._reload_rsvp_rosters()
         mention_map = await self._resolve_rsvp_mentions(guild)
         qualified_ids = qualified_ids_for_event(self.event_name, self.set_code, self.scheduled_start)
-        qualified = {name for name, discord_id in self.rsvp_seat_ids.items() if discord_id in qualified_ids}
+        qualified = {name for name, discord_id in self.rsvp_discord_ids.items() if discord_id in qualified_ids}
         now = datetime.now(timezone.utc)
         missing = table_seats_missing(
             self.rsvps_yes, self.max_players, qualified, classified, mention_map, now, hold.ends_at,
         )
-        return [seat_mention(name, self.rsvp_seat_ids.get(name)) for name in missing]
+        return [seat_mention(name, self.rsvp_discord_ids.get(name)) for name in missing]
 
     async def confirmed_left_behind(
         self, classified: list[tuple[str, str | None]], guild: discord.Guild | None,
@@ -3962,8 +3993,12 @@ def table_seats_missing(
     seated: list[str], table_size: int, qualified: set[str], in_session: list[tuple[str, str | None]],
     display_name_by_mention_id: dict[int, str], now: datetime, ends_at: datetime,
 ) -> list[str]:
-    """Qualified Table seat holders not in the lobby yet while the hold lasts, never the waitlist"""
+    """Qualified Table seat holders not in the lobby yet while the hold lasts, never the waitlist. Nobody once
+    qualified players fill the table on their own"""
     if now >= ends_at:
+        return []
+    qualified_absent = waiting_roster(sorted(qualified), in_session, display_name_by_mention_id)
+    if len(qualified) - len(qualified_absent) >= table_size:
         return []
     held_seats = [name for name in seated[:table_size] if name in qualified]
     return waiting_roster(held_seats, in_session, display_name_by_mention_id)
@@ -4071,6 +4106,8 @@ async def start_manager(
     stored_setup = await asyncio.to_thread(pod_event_settings.load_sync, event_id)
     pod_event_settings.apply_to_manager(manager, stored_setup)
     manager.scheduled_start = await asyncio.to_thread(load_event_time_sync, event_id)
+    if reconnect:
+        await manager.restore_practice_lobby_opening()
     ACTIVE_POD_MANAGERS[event_id] = manager
     log.info(
         f"[LIFECYCLE] start_manager.registered event={event_id} sid={session_id} "

@@ -19,7 +19,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 
 import discord
@@ -45,6 +45,7 @@ from bot.services.pod_confirm import (
     ready_to_open_early,
 )
 from bot.services.pod_practice import PracticeRun, practice_for_event, practice_run_offered
+from bot.services.pod_reminder_copy import LOBBY_OPEN_CONFIRMED
 from bot.services.pod_staging import (
     confirmed_first_roster_sync,
     pod_base_name,
@@ -2189,7 +2190,7 @@ async def open_ondemand_lobby(
     display_names = [name for _, name in seated]
     unconfirmed_names = [name for _, name in unconfirmed]
     maybe_names = [name for _, name in maybe_roster]
-    riders = unconfirmed + maybe_roster if split else []
+    riders = unconfirmed + maybe_roster if split and not rosters.waitlist else []
     draftmancer_url = draftmancer_url_for(session_id)
 
     thread = await fetch_pod_thread(bot, thread_id)
@@ -2217,14 +2218,20 @@ async def open_ondemand_lobby(
 
     from_queue = await asyncio.to_thread(queue_id_for_event_sync, event_id) is not None
     mentions = _mentions(roster)
+    waitlist_names = [name for _, name in rosters.waitlist]
     if single_table:
         body = championship_copy.lobby_open_body(
             set_code=set_code, draftmancer_url=draftmancer_url, seat_mentions=mentions,
         )
     elif split:
-        body = build_lobby_open_split_body(draftmancer_url, pod_index(event_name), _mentions(seated))
+        body = build_lobby_open_split_body(
+            draftmancer_url, pod_index(event_name), _mentions(seated), waitlist_names,
+        )
     else:
-        body = build_lobby_open_body(draftmancer_url, " ".join(mentions))
+        mention_block = " ".join(mentions)
+        if waitlist_names:
+            mention_block = LOBBY_OPEN_CONFIRMED.format(count=len(mentions), mentions=mention_block)
+        body = build_lobby_open_body(draftmancer_url, mention_block, waitlist=waitlist_names)
     try:
         link_message = await thread.send(
             body, view=build_join_view(session_id, event_id if from_queue else None),
@@ -2235,12 +2242,14 @@ async def open_ondemand_lobby(
     else:
         if manager is not None:
             manager.lobby_link_message = link_message
+            manager.lobby_opened_at = link_message.created_at
             manager.seat_list.request()
 
     await asyncio.to_thread(_mark_lobby_reminded_sync, event_id)
 
     recipients = [(did, name, "yes") for did, name in (seated if split else roster)]
-    if not single_table and not split:
+    has_open_seats = len(seated) < _lobby_capacity(practice)
+    if has_open_seats and not single_table and not split:
         recipients += [(did, name, "maybe") for did, name in maybe_roster]
     await send_lobby_link_dms(
         bot, session_id=session_id, thread=thread, recipients=recipients,
@@ -2281,53 +2290,42 @@ async def _offer_pick_2_at_lobby_open(
     await manager.offer_round_robin_vote(pod_size=yes_count, from_signups=True)
 
 
-async def _seated_and_unconfirmed(
-    event_id: str, roster: list[tuple[str, str]], single_table: bool,
-) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """The players this table holds a seat for, and the ones who said Yes and never confirmed.
-
-    The lobby waits on the first list and only names the second, since a seat held open for somebody who
-    did not answer is the shape of every table that drafted one player short.
-
-    A pod where nobody confirmed was never asked: the whole Yes roster is seated, and the answer degrades
-    to the roster the lobby has always waited on."""
-    if single_table:
-        return roster, []
-    signups = await asyncio.to_thread(confirmed_first_roster_sync, event_id)
-    seated = [(signup.discord_id, signup.display_name) for signup in signups if signup.confirmed]
-    if not seated:
-        return roster, []
-    unconfirmed = [
-        (signup.discord_id, signup.display_name) for signup in signups if not signup.confirmed
-    ]
-    return seated, unconfirmed
-
-
 @dataclass
 class LobbyRosters:
     """The rosters an open lobby reads off the signal: the seated Yes players it holds a seat for, the
     ones who said Yes and never confirmed, and the Maybes. `roster` is the full Yes list after any
-    championship playing-roster override, for the mentions and DMs the open still sends."""
+    championship playing-roster override, for the mentions and DMs the open still sends. `waitlist` is the
+    confirmed players past the last seat, in the order they are called."""
     roster: list[tuple[str, str]]
     seated: list[tuple[str, str]]
     unconfirmed: list[tuple[str, str]]
     maybe: list[tuple[str, str]]
+    waitlist: list[tuple[str, str]] = field(default_factory=list)
 
 
 async def _lobby_rosters(
     event_id: str, roster: list[tuple[str, str]], single_table: bool, practice: bool,
 ) -> LobbyRosters:
+    """The lobby waits on the seated players and only names the unconfirmed ones, since a seat held open for
+    somebody who did not answer is the shape of every table that drafted one player short.
+
+    A pod where nobody confirmed was never asked, so its whole Yes roster is seated and nobody waits in line"""
     if single_table:
         roster = await asyncio.to_thread(championship_seeds.playing_roster_sync, event_id, roster)
-    maybe = [] if single_table else await asyncio.to_thread(maybe_roster_for_event_sync, event_id)
-    seated, unconfirmed = await _seated_and_unconfirmed(event_id, roster, single_table)
+        return LobbyRosters(roster, roster, [], [])
+    maybe = await asyncio.to_thread(maybe_roster_for_event_sync, event_id)
+    signups = await asyncio.to_thread(confirmed_first_roster_sync, event_id)
+    confirmed = [(signup.discord_id, signup.display_name) for signup in signups if signup.confirmed]
+    if not confirmed:
+        return LobbyRosters(roster, roster, [], maybe)
+    unconfirmed = [(signup.discord_id, signup.display_name) for signup in signups if not signup.confirmed]
     capacity = _lobby_capacity(practice)
-    if single_table or len(seated) < capacity:
-        return LobbyRosters(roster, seated, unconfirmed, maybe)
-    seat_holders = seated[:capacity]
+    if len(confirmed) < capacity:
+        return LobbyRosters(roster, confirmed, unconfirmed, maybe)
+    seat_holders = confirmed[:capacity]
     seat_holder_ids = {discord_id for discord_id, _name in seat_holders}
     roster = [entry for entry in roster if entry[0] in seat_holder_ids]
-    return LobbyRosters(roster, seat_holders, unconfirmed, maybe)
+    return LobbyRosters(roster, seat_holders, unconfirmed, maybe, waitlist=confirmed[capacity:])
 
 
 def _lobby_capacity(practice: bool) -> int:

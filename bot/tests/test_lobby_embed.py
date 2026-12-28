@@ -1,8 +1,11 @@
 """Pure-function tests for the pod-draft lobby + ready-check embeds."""
 from __future__ import annotations
 
+import asyncio
+
 import discord
 
+from bot.services import lobby_embed
 from bot.services.lobby_embed import render, render_ready_check_progress
 
 
@@ -216,3 +219,20 @@ def test_ready_progress_carries_initiator_through_the_close():
     )
 
     assert "Noya" in (stopped.description or "")
+
+
+def test_the_button_on_the_lobby_full_message_starts_the_ready_check(monkeypatch):
+    pressed = []
+
+    async def record_press(interaction) -> None:
+        pressed.append(interaction)
+
+    monkeypatch.setattr(lobby_embed, "start_ready_check_from_button", record_press)
+    interaction = object()
+
+    async def press_button() -> None:
+        await lobby_embed.table_free_view().children[0].callback(interaction)
+
+    asyncio.run(press_button())
+
+    assert pressed == [interaction]

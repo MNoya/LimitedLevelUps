@@ -17,6 +17,7 @@ from bot import audit, emojis
 from bot.commands.messages import (
     MSG_JOIN_DRAFT_BUTTON,
     MSG_LINK_ARENA_PROMPT,
+    MSG_ON_WAITLIST,
     MSG_TABLE_FULL_SEATED,
     MSG_TABLE_SEATED,
 )
@@ -29,13 +30,14 @@ from bot.services.ping_roles import (
     format_join_line,
     send_mock_welcome_card,
 )
-from bot.services.pod_active import ACTIVE_POD_MANAGERS
+from bot.services.pod_active import ACTIVE_POD_MANAGERS, waitlist_position
 from bot.services.pod_drafts import player_arena_handle
 from bot.services.pod_link_dm import pod_thread_link
 from bot.services.pod_staging import (
     SeatOffer,
     confirm_seat_sync,
     pod_is_numbered,
+    take_open_normal_seat_sync,
     take_seat_sync,
 )
 
@@ -69,7 +71,8 @@ class JoinDraftButton(ui.DynamicItem[ui.Button], template=rf"{JOIN_BUTTON_PREFIX
 
         A slot running one table needs no routing at all, and says so in the pod's own name: a pod is
         unnumbered until a second one opens. Only a numbered pod pays for resolving which table has room,
-        and that press acknowledges first so the work never races the three seconds Discord allows."""
+        and that press acknowledges first so the work never races the three seconds Discord allows. So does a
+        practice pod, whose waitlist gets its place in line and no link."""
         handle, event_id, pod_name = await asyncio.to_thread(
             _join_context, self.session_id, str(interaction.user.id),
         )
@@ -79,7 +82,7 @@ class JoinDraftButton(ui.DynamicItem[ui.Button], template=rf"{JOIN_BUTTON_PREFIX
             )
             _record_press(interaction, event_id, self.session_id, outcome="unlinked")
             return
-        if event_id is None or not pod_is_numbered(pod_name):
+        if event_id is None or not (pod_is_numbered(pod_name) or _keeps_a_waitlist(event_id)):
             await interaction.response.send_message(
                 format_join_line(self.session_id, handle), ephemeral=True,
             )
@@ -94,14 +97,26 @@ class JoinDraftButton(ui.DynamicItem[ui.Button], template=rf"{JOIN_BUTTON_PREFIX
             take_seat_sync, self.session_id, str(interaction.user.id), interaction.user.display_name,
         )
         session_id = offer.pod.session_id if offer is not None else self.session_id
-        await interaction.followup.send(
-            _join_answer(offer, session_id, handle, interaction.guild_id), ephemeral=True,
-        )
+        seated_event_id = offer.pod.event_id if offer is not None else event_id
+        position = await waitlist_position(seated_event_id, str(interaction.user.id))
+        if position is not None:
+            open_seat = await asyncio.to_thread(
+                take_open_normal_seat_sync, seated_event_id, str(interaction.user.id),
+            )
+            if open_seat is not None:
+                offer, position = open_seat, None
+                session_id, seated_event_id = offer.pod.session_id, offer.pod.event_id
+        answer = _join_answer(offer, session_id, handle, interaction.guild_id)
+        outcome = "switched" if offer and offer.switched else "routed"
+        if position is not None:
+            answer = MSG_ON_WAITLIST.format(position=position)
+            outcome = "waitlisted"
+        await interaction.followup.send(answer, ephemeral=True)
         _record_press(
-            interaction, offer.pod.event_id if offer else event_id, session_id,
-            outcome="switched" if offer and offer.switched else "routed",
-            table=offer.pod.index if offer else None,
+            interaction, seated_event_id, session_id, outcome=outcome, table=offer.pod.index if offer else None,
         )
+        if _keeps_a_waitlist(seated_event_id):
+            ACTIVE_POD_MANAGERS[seated_event_id].seat_list.request()
         await _admit_clicker_to_thread(interaction, session_id)
 
 
@@ -164,6 +179,11 @@ def build_mock_join_view(session_id: str) -> ui.View:
     view.add_item(MockJoinDraftButton(session_id))
     view.add_item(ManageRolesButton())
     return view
+
+
+def _keeps_a_waitlist(event_id: str) -> bool:
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    return manager is not None and manager.practice_table_hold() is not None
 
 
 def _join_answer(
@@ -240,9 +260,9 @@ def _record_press(
     lives on a filesystem Railway throws away on redeploy; the log line goes to stdout, which Railway
     keeps per deployment and can still be read back weeks later.
 
-    `outcome` says which of the four a press was: unlinked and sent to link Arena, linked on a pod
-    running one table, routed to a table on a pod running several, or switched to a different table than
-    the one the button was pressed in."""
+    `outcome` says which of the five a press was: unlinked and sent to link Arena, linked on a pod
+    running one table, routed to a table on a pod running several, switched to a different table than
+    the one the button was pressed in, or waitlisted on a full practice table."""
     audit.event(
         "pod_join_draft", user_id=str(interaction.user.id), event_id=event_id,
         session_id=session_id, outcome=outcome, table=table,

@@ -21,6 +21,7 @@ still holding past its start time from one that started.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 
 from bot.discord_helpers import run_detached
 
@@ -195,6 +196,27 @@ def notify_decks_changed(bot, event_id: str) -> None:
 def notify_championship_crowned(bot, set_code: str, champion_discord_ids: set[str]) -> None:
     if _CHAMPIONSHIP_CROWNED_HOOK is not None:
         asyncio.create_task(_CHAMPIONSHIP_CROWNED_HOOK(bot, set_code, champion_discord_ids))
+
+
+def open_lobby_is_past_its_start(event_id: str) -> bool:
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    if manager is None or manager.scheduled_start is None:
+        return False
+    return manager.scheduled_start <= datetime.now(timezone.utc)
+
+
+def practice_seats_can_change(event_id: str) -> bool:
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    hold = manager.practice_table_hold() if manager is not None else None
+    return hold is not None and not manager.drafting and datetime.now(timezone.utc) < hold.ends_at
+
+
+async def waitlist_position(event_id: str | None, discord_id: str) -> int | None:
+    """The player's place on an open practice table's waitlist, None when they have a seat or there is no waitlist"""
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    if manager is None:
+        return None
+    return await manager.seat_list.waitlist_position(discord_id)
 
 
 def active_manager_for_channel(channel_id: int | None):

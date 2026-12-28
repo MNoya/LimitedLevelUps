@@ -26,12 +26,10 @@ from bot.services.pod_confirm import (
     TablePlan,
     attendance_for_event_sync,
     plan_tables,
-    practice_seat_order,
-    rows_in_seat_order,
     seat_priority_first,
     table_capacity_for,
 )
-from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
+from bot.services.pod_practice import practice_for_event, practice_run_offered, qualified_ids_for_event
 from bot.services.pod_slot import regular_pod_display_name
 from bot.services.pod_signals import KIND_QUEUE, RSVP_MAYBE, RSVP_YES
 
@@ -174,9 +172,10 @@ def confirmed_first_roster_sync(event_id: str, in_lobby: dict[str, str] | None =
         signed_up = {row[0] for row in rows}
         walk_ins = [(discord_id, name, None) for discord_id, name in in_lobby.items() if discord_id not in signed_up]
         rows = [*rows, *walk_ins]
-        seat_order = practice_seat_order(session, event_id, event, [row[0] for row in rows])
-        queued_to_play = signal.kind == KIND_QUEUE and seat_order is not None
-    rows = rows_in_seat_order(event_id, rows, seat_order, lambda row: row[0])
+        queued_to_play = signal.kind == KIND_QUEUE and event is not None and practice_for_event(
+            event.name, event.set_code, event.event_time,
+        ) is not None
+    rows = pod_active.in_seat_order(event_id, rows, lambda row: row[0])
     pinned = [Signup(row[0], row[1], True, True) for row in rows if row[0] in pins]
     confirmed: list[Signup] = []
     unconfirmed: list[Signup] = []
@@ -241,22 +240,41 @@ def pod_family_sync(event_id: str) -> list[FamilyPod]:
 
 
 def signup_tables_sync(event_id: str) -> list[FamilyPod]:
-    """Every table one signup became: its own family, then the normal pods a practice signup overflowed into"""
-    family = pod_family_sync(event_id)
+    """Every table one signup became, asked from any of them: its own family, and for a split practice signup the
+    normal pods it overflowed into, which carry another name"""
     with SessionLocal() as session:
         event = session.get(PodDraftEvent, event_id)
-        if event is None or practice_for_event(event.name, event.set_code, event.event_time) is None:
-            return family
-        overflow_name = regular_pod_display_name(event.set_code, event.event_time)
-        overflow_id = session.execute(
-            select(PodDraftEvent.id).where(
-                PodDraftEvent.event_time == event.event_time,
-                PodDraftEvent.name.ilike(f"{overflow_name} %"),
-            )
-        ).scalars().first()
-    if overflow_id is None:
-        return family
-    return family + pod_family_sync(overflow_id)
+        if event is None:
+            return []
+        practice_id, overflow_id = _split_practice_ids(session, event)
+    if practice_id is None or overflow_id is None:
+        return pod_family_sync(event_id)
+    return pod_family_sync(practice_id) + pod_family_sync(overflow_id)
+
+
+def _split_practice_ids(session: Session, event: PodDraftEvent) -> tuple[str | None, str | None]:
+    """One practice table and one overflow table of this event's split. An overflow starts at number two, so a
+    normal signup of the same slot, which has a first pod of its own, is not one"""
+    run = practice_run_offered(event.set_code, event.event_time)
+    if run is None or not pod_is_numbered(event.name):
+        return None, None
+    overflow_base = regular_pod_display_name(event.set_code, event.event_time)
+    if run.label not in event.name and pod_base_name(event.name) != overflow_base:
+        return None, None
+    same_slot = session.execute(
+        select(PodDraftEvent.id, PodDraftEvent.name)
+        .where(PodDraftEvent.event_time == event.event_time, PodDraftEvent.set_code == event.set_code)
+    ).all()
+    practice_id = None
+    overflow_id = None
+    for sibling_id, name in same_slot:
+        if run.label in name and pod_is_numbered(name):
+            practice_id = sibling_id
+        elif pod_base_name(name) == overflow_base:
+            if pod_index(name) == 1:
+                return None, None
+            overflow_id = sibling_id
+    return practice_id, overflow_id
 
 
 DRAFTED_STATUSES = frozenset({"draft_done", "complete"})
@@ -268,25 +286,18 @@ def signup_thread_once_family_drafted_sync(event_id: str) -> str | None:
     None while any table is still going, and None for a pod that never split, which drafts in the thread
     everybody signed up in and has nothing to stand down. The id sits on the signal of the pod the split
     came from: moving that pod onto a card of its own is what orphans the thread."""
+    table_ids = [pod.event_id for pod in signup_tables_sync(event_id)]
+    if len(table_ids) < 2:
+        return None
     with SessionLocal() as session:
-        event = session.get(PodDraftEvent, event_id)
-        if event is None:
-            return None
-        base = pod_base_name(event.name)
         rows = session.execute(
-            select(PodDraftEvent.name, PodDraftEvent.socket_status, PodSignal.discussion_thread_id)
+            select(PodDraftEvent.socket_status, PodSignal.discussion_thread_id)
             .join(PodSignal, PodSignal.event_id == PodDraftEvent.id, isouter=True)
-            .where(
-                PodDraftEvent.event_time == event.event_time,
-                or_(PodDraftEvent.name == base, PodDraftEvent.name.ilike(f"{base} %")),
-            )
+            .where(PodDraftEvent.id.in_(table_ids))
         ).all()
-    family = [row for row in rows if pod_base_name(row[0]) == base]
-    if len(family) < 2:
+    if any(status not in DRAFTED_STATUSES for status, _thread_id in rows):
         return None
-    if any(status not in DRAFTED_STATUSES for _name, status, _thread_id in family):
-        return None
-    for _name, _status, thread_id in family:
+    for _status, thread_id in rows:
         if thread_id:
             return thread_id
     return None
@@ -319,20 +330,31 @@ def take_seat_sync(session_id: str, discord_id: str, display_name: str) -> SeatO
         if event is None:
             return None
         clicked_event_id = event.id
-    family = pod_family_sync(clicked_event_id)
+    family = signup_tables_sync(clicked_event_id)
     if not family:
         return None
-    pod = _first_seat_for(family, discord_id)
+    pod = _seat_for_press(family, discord_id)
     confirm_seat_sync(pod.event_id, discord_id, display_name)
     return SeatOffer(pod, switched=pod.event_id != clicked_event_id)
 
 
+def take_open_normal_seat_sync(event_id: str, discord_id: str) -> SeatOffer | None:
+    for pod in signup_tables_sync(event_id):
+        if not pod.practice and pod.seated < pod.capacity:
+            claim_seated_players_sync(pod.event_id, [discord_id])
+            return SeatOffer(pod, switched=True)
+    return None
+
+
 def table_for_rsvp_sync(event_id: str, discord_id: str, rsvp: str) -> str:
-    family = pod_family_sync(event_id)
+    family = signup_tables_sync(event_id)
     if len(family) < 2:
         return event_id
     if rsvp == RSVP_YES:
-        return _first_seat_for(family, discord_id).event_id
+        confirm_will_be_refused = pod_active.open_lobby_is_past_its_start(event_id)
+        if confirm_will_be_refused:
+            return _first_seat_for(family, discord_id).event_id
+        return _seat_for_press(family, discord_id).event_id
     for pod in family:
         if discord_id in pod.member_ids:
             return pod.event_id
@@ -341,7 +363,7 @@ def table_for_rsvp_sync(event_id: str, discord_id: str, rsvp: str) -> str:
 
 def claim_seated_players_sync(event_id: str, discord_ids: list[str]) -> list[str]:
     seated = set(discord_ids)
-    family = pod_family_sync(event_id)
+    family = signup_tables_sync(event_id)
     sibling_ids = [pod.event_id for pod in family if pod.event_id != event_id and pod.member_ids & seated]
     if not sibling_ids:
         return []
@@ -383,6 +405,37 @@ def claim_seated_players_sync(event_id: str, discord_ids: list[str]) -> list[str
     return sibling_ids
 
 
+def _seat_for_press(family: list[FamilyPod], discord_id: str) -> FamilyPod:
+    practice_table = _practice_table_for_qualified(family, discord_id)
+    if practice_table is None:
+        return _first_seat_for(family, discord_id)
+    claim_seated_players_sync(practice_table.event_id, [discord_id])
+    moved = [Signup(discord_id, "", True)]
+    for pod in family:
+        if pod.event_id != practice_table.event_id:
+            _take_off_roster(pod.event_id, moved, only_maybes=True)
+    return practice_table
+
+
+def _practice_table_for_qualified(family: list[FamilyPod], discord_id: str) -> FamilyPod | None:
+    practice_tables = [pod for pod in family if pod.practice]
+    for pod in practice_tables:
+        if discord_id in pod.member_ids:
+            return None
+    changeable = [pod for pod in practice_tables if pod_active.practice_seats_can_change(pod.event_id)]
+    if not changeable:
+        return None
+    with SessionLocal() as session:
+        event = session.get(PodDraftEvent, changeable[0].event_id)
+        qualified = qualified_ids_for_event(event.name, event.set_code, event.event_time)
+    if discord_id not in qualified:
+        return None
+    for pod in changeable:
+        if len(pod.member_ids & qualified) < pod.seat_limit:
+            return pod
+    return None
+
+
 def _first_seat_for(family: list[FamilyPod], discord_id: str) -> FamilyPod:
     """The table holding this player, else the first with room once the plan is asked to seat one
     more. Planning for the extra body is what keeps a table of six from turning anyone away while the plan
@@ -393,6 +446,9 @@ def _first_seat_for(family: list[FamilyPod], discord_id: str) -> FamilyPod:
     table with nothing counting them: a release at sixteen finished 9 + 11, and eleven cannot draft in a
     room that holds ten. Once every table is at the size the plan gives it, the seat goes to the first
     table with a room seat left.
+
+    A full practice family seats on its last practice table, which keeps the waitlist and ranks a qualified
+    player ahead of everyone who is not.
 
     A family already full at ten on every table has nowhere to put anybody, and there is no answer that
     seats them. The emptiest table is the least wrong one, and it is said out loud, because what the room
@@ -408,6 +464,9 @@ def _first_seat_for(family: list[FamilyPod], discord_id: str) -> FamilyPod:
     for pod in family:
         if pod.seated < pod.seat_limit:
             return pod
+    practice_tables = [pod for pod in family if pod.practice]
+    if practice_tables:
+        return practice_tables[-1]
     emptiest = family[0]
     for pod in family[1:]:
         if pod.seated < emptiest.seated:

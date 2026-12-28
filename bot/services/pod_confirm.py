@@ -10,8 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from bot.commands.messages import (
     MSG_SHAPE_JOIN,
@@ -20,7 +19,7 @@ from bot.commands.messages import (
     MSG_SHAPE_TEAM_DRAFT,
 )
 from bot.database import SessionLocal
-from bot.models import Player, PodDraftEvent, PodDraftParticipant, PodSignal, PodSignalMember
+from bot.models import Player, PodDraftEvent, PodSignal, PodSignalMember
 from bot.services import pod_active
 from bot.services.pod_drafts import PRE_LAUNCH_STATUSES, new_drafter_column
 from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
@@ -50,7 +49,6 @@ class Attendance:
     pinned: frozenset[str] = frozenset()
     qualified: frozenset[str] = frozenset()
     practice: bool = False
-    pod_counts: dict[str, int] | None = None
 
     @property
     def expected(self) -> int:
@@ -72,7 +70,7 @@ class Attendance:
         return Attendance(
             confirmed=self.confirmed + self.yes, maybe=self.maybe, declined=self.declined,
             new_drafters=self.new_drafters, pinned=self.pinned, qualified=self.qualified,
-            practice=self.practice, pod_counts=self.pod_counts,
+            practice=self.practice,
         )
 
 
@@ -161,22 +159,23 @@ def seating_plan(attendance: Attendance) -> TablePlan:
 
 
 def practice_plan(attendance: Attendance) -> TablePlan:
-    """Practice tables of exactly eight with the qualified players first, a further one while six or more
-    qualified players are left over, then the rest as normal pods once they are enough to fire one"""
+    """Practice tables of exactly eight, filled with the qualified players first. A further one opens for four or
+    more qualified players left over, and what it cannot seat waits. The rest play as normal pods once they are
+    enough to fire one"""
+    qualified_for_another_table = 4
     confirmed = len(attendance.confirmed)
     qualified = 0
     for name in attendance.confirmed:
         if name in attendance.qualified:
             qualified += 1
-    practice_tables = 1
-    while qualified - POD_AIM * practice_tables >= MIN_TABLE:
-        practice_tables += 1
     tables: list[Table] = []
     remaining = confirmed
-    for _ in range(practice_tables):
+    qualified_left = qualified
+    while not tables or (qualified_left >= qualified_for_another_table and remaining >= MIN_TABLE):
         seated = min(remaining, POD_AIM)
         tables.append(Table(seated=seated, capacity=POD_AIM, practice=True))
         remaining -= seated
+        qualified_left -= POD_AIM
     if remaining < MIN_TABLE:
         return TablePlan(tuple(tables), waiting=remaining)
     overflow = plan_tables(remaining)
@@ -198,7 +197,6 @@ def table_capacity_for(seatable: int) -> int:
 def attendance_of(
     rosters: dict[str, list[str]], new_drafters: frozenset[str] = frozenset(),
     pinned: frozenset[str] = frozenset(), qualified: frozenset[str] = frozenset(), practice: bool = False,
-    pod_counts: dict[str, int] | None = None,
 ) -> Attendance:
     """A rendered roster read as the four answers the confirmation window cares about."""
     return Attendance(
@@ -210,7 +208,6 @@ def attendance_of(
         pinned=pinned,
         qualified=qualified,
         practice=practice,
-        pod_counts=pod_counts,
     )
 
 
@@ -248,8 +245,7 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
             .where(PodSignalMember.signal_id == signal.id)
             .order_by(PodSignalMember.created_at)
         ).all()
-        seat_order = practice_seat_order(session, event_id, event, [row.discord_user_id for row in rows])
-    rows = rows_in_seat_order(event_id, rows, seat_order, lambda row: row.discord_user_id)
+    rows = pod_active.in_seat_order(event_id, rows, lambda row: row.discord_user_id)
     pins = pod_active.pins(event_id)
     buckets: dict[str, list[str]] = {CONFIRMED: [], RSVP_YES: [], RSVP_MAYBE: [], RSVP_NO: []}
     new_drafters: set[str] = set()
@@ -274,86 +270,8 @@ def roster_attendance_for_event_sync(event_id: str) -> Attendance | None:
         confirmed=tuple(seat_priority_first(buckets[CONFIRMED], pinned, qualified)), yes=tuple(buckets[RSVP_YES]),
         maybe=tuple(buckets[RSVP_MAYBE]), declined=tuple(buckets[RSVP_NO]),
         new_drafters=frozenset(new_drafters), pinned=frozenset(pinned), qualified=frozenset(qualified),
-        practice=practice, pod_counts=shown_pod_counts(
-            seat_order, qualified_ids, {row.discord_user_id: row.display_name for row in rows},
-        ),
+        practice=practice,
     )
-
-
-@dataclass(frozen=True)
-class PracticeSeatOrder:
-    pod_counts: dict[str, int]
-    locked_ids: frozenset[str] = frozenset()
-
-    def rank(self, discord_id: str) -> tuple[bool, int]:
-        if discord_id in self.locked_ids:
-            return False, 0
-        return True, self.pod_counts.get(discord_id, 0)
-
-    def counts_that_decide_a_seat(self, qualified: Iterable[str], names: dict[str, str]) -> dict[str, int]:
-        qualified_signups = set(names) & set(qualified)
-        hidden = qualified_signups if len(qualified_signups) <= POD_AIM else self.locked_ids
-        return {
-            name: self.pod_counts[discord_id]
-            for discord_id, name in names.items() if discord_id in self.pod_counts and discord_id not in hidden
-        }
-
-
-def practice_seat_order(
-    session: Session, event_id: str, event: PodDraftEvent | None, discord_ids: Iterable[str],
-) -> PracticeSeatOrder | None:
-    if event is None or pod_active.is_seat_shuffled(event_id):
-        return None
-    if practice_for_event(event.name, event.set_code, event.event_time) is None:
-        return None
-    wanted = set(discord_ids)
-    pods = pods_last_week(session, wanted, event)
-    pod_counts = {discord_id: pods.get(discord_id, 0) for discord_id in wanted}
-    return PracticeSeatOrder(pod_counts, first_qualified_signups(session, event))
-
-
-def rows_in_seat_order(event_id: str, rows: list, seat_order: PracticeSeatOrder | None, discord_id_of) -> list:
-    if seat_order is None:
-        return pod_active.in_seat_order(event_id, rows, discord_id_of)
-    return sorted(rows, key=lambda row: seat_order.rank(discord_id_of(row)))
-
-
-def shown_pod_counts(
-    seat_order: PracticeSeatOrder | None, qualified: Iterable[str], names: dict[str, str],
-) -> dict[str, int] | None:
-    if seat_order is None:
-        return None
-    return seat_order.counts_that_decide_a_seat(qualified, names)
-
-
-def first_qualified_signups(session: Session, event: PodDraftEvent) -> frozenset[str]:
-    locked_seats = 6
-    qualified = qualified_ids_for_event(event.name, event.set_code, event.event_time)
-    signup_order = session.execute(
-        select(PodSignalMember.discord_user_id)
-        .join(PodSignal, PodSignal.id == PodSignalMember.signal_id)
-        .where(PodSignal.event_id == event.id, PodSignalMember.rsvp == RSVP_YES)
-        .order_by(PodSignalMember.created_at)
-    ).scalars().all()
-    qualified_signups = [discord_id for discord_id in signup_order if discord_id in qualified]
-    return frozenset(qualified_signups[:locked_seats])
-
-
-def pods_last_week(session: Session, discord_ids: set[str], event: PodDraftEvent) -> dict[str, int]:
-    """Counted back from the pod's start and not from now, so the order holds still while its lobby is open"""
-    rows = session.execute(
-        select(Player.discord_id, func.count(func.distinct(PodDraftParticipant.event_id)))
-        .join(PodDraftParticipant, PodDraftParticipant.player_id == Player.id)
-        .join(PodDraftEvent, PodDraftEvent.id == PodDraftParticipant.event_id)
-        .where(
-            Player.discord_id.in_(discord_ids),
-            PodDraftEvent.id != event.id,
-            PodDraftEvent.event_time >= event.event_time - timedelta(days=7),
-            PodDraftEvent.event_time < event.event_time,
-        )
-        .group_by(Player.discord_id)
-    ).all()
-    return {discord_id: count for discord_id, count in rows}
 
 
 def seat_priority_first(confirmed: list, pinned: set, qualified: set, key=lambda seat: seat) -> list:
@@ -371,7 +289,8 @@ def confirm_present_players_sync(event_id: str, discord_ids: Iterable[str]) -> i
 
     Being in the room is the answer the confirmation asks for, and a stronger one than any button: the
     seat is not saved, it is taken. Only a signup still holding no confirmation is touched, so a lobby
-    broadcasting through a whole draft writes nothing after the first pass."""
+    broadcasting through a whole draft writes nothing after the first pass. A player who pressed Leave stays out,
+    since the lobby can still list them for a moment."""
     ids = list(discord_ids)
     if not ids:
         return 0
@@ -386,6 +305,7 @@ def confirm_present_players_sync(event_id: str, discord_ids: Iterable[str]) -> i
                 PodSignalMember.signal_id == signal.id,
                 PodSignalMember.discord_user_id.in_(ids),
                 PodSignalMember.confirmed_at.is_(None),
+                PodSignalMember.rsvp != RSVP_NO,
             )
         ).scalars().all()
         now = datetime.now(timezone.utc)

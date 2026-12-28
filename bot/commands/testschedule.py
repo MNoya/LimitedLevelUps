@@ -20,6 +20,7 @@ import discord
 from discord.ext import commands
 
 from bot.commands.pod_rsvp import build_rsvp_embed
+from bot.commands.messages import MSG_ON_WAITLIST
 from bot.commands.test_group import HALL_OF_FAME, test_group
 from bot.config import settings
 from bot.services import pod_rally
@@ -30,7 +31,7 @@ from bot.services.lobby_embed import (
     practice_table_held_text,
     table_free_view,
 )
-from bot.services.pod_confirm import Attendance, PracticeSeatOrder, card_tables
+from bot.services.pod_confirm import Attendance, card_tables
 from bot.services.pod_join_button import build_join_view, lobby_leave_button
 from bot.services.pod_flex import FlexStanding
 from bot.services.pod_launch import ondemand_event_name_sync
@@ -55,6 +56,7 @@ from bot.sets import active_set_code
 from bot.tasks.pod_draft_reminder import (
     ROSTER_REMINDER_LEAD_MIN,
     build_lobby_open_body,
+    build_lobby_open_split_body,
     build_roster_embed,
     build_table_plan_embed,
 )
@@ -215,20 +217,25 @@ async def setup(bot: commands.Bot) -> None:
     @test_group.command(name="seatlist")
     @commands.is_owner()
     async def test_seatlist(ctx: commands.Context) -> None:
-        """Owner-only. Post every state of the ALC Practice seat list, then the message that ends its wait"""
+        """Owner-only. Post the ALC Practice lobby messages in order, from the lobby opening to the end of the wait"""
         seated = tuple(Signup(name, name, True) for name in HALL_OF_FAME[:8])
         waitlist = tuple(Signup(name, name, True) for name in HALL_OF_FAME[8:10])
         plan = SeatPlan(
-            seated, waitlist, qualified_ids=frozenset(HALL_OF_FAME[:6]),
+            seated, waitlist, qualified_ids=frozenset(HALL_OF_FAME[:8]),
             pending=tuple(Signup(name, name, False) for name in HALL_OF_FAME[10:13]),
-            seat_order=PracticeSeatOrder(dict(zip(HALL_OF_FAME[6:13], (0, 1, 4, 6, 0, 2, 5)))),
         )
         lobby_opens = SeatedLobby(plan, frozenset(), 8, seats_taken=0)
         waitlist_took_a_seat = SeatedLobby(plan, frozenset(HALL_OF_FAME[:7] + HALL_OF_FAME[8:9]), 8, seats_taken=8)
         seat_holder_never_came = SeatedLobby(plan, frozenset(HALL_OF_FAME[:7]), 8, seats_taken=7)
         ask_view = discord.ui.View(timeout=None)
         ask_view.add_item(lobby_leave_button("preview"))
+        mentions = [f"**{name}**" for name in HALL_OF_FAME[:8]]
+        await ctx.send(
+            build_lobby_open_split_body("https://draftmancer.com/?session=preview", 2, mentions, HALL_OF_FAME[8:10]),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
         await ctx.send(embed=seat_list_embed("ALC Practice Pod", "TRK", lobby_opens))
+        await ctx.send(MSG_ON_WAITLIST.format(position=1))
         await ctx.send(
             lobby_ask_text(waitlist_took_a_seat.leaving, waitlist_took_a_seat.missing, called=[]), view=ask_view,
             allowed_mentions=discord.AllowedMentions.none(),
@@ -267,8 +274,8 @@ def _table_plan_shapes() -> tuple[tuple[str, Attendance], ...]:
 
     Every shape carries a couple of new drafters so the marker shows in a seat, in Pending and in Maybe.
     The split shape also pins two late signups to Table 1, so the pin marker and the float onto the first
-    table both show. The ALC Practice shapes seat their role holders as the ALC-Qualified group, one with a waitlist
-    and one overflowing into a normal pod."""
+    table both show. The ALC Practice shapes seat their role holders as the ALC-Qualified group, with a
+    waitlist, a normal pod and a second practice table."""
     return (
         ("Quiet Pod", Attendance(
             confirmed=HALL_OF_FAME[0:4], yes=HALL_OF_FAME[4:6],
@@ -287,16 +294,17 @@ def _table_plan_shapes() -> tuple[tuple[str, Attendance], ...]:
         ("ALC Practice Pod", Attendance(
             confirmed=HALL_OF_FAME[0:11], maybe=HALL_OF_FAME[11:13], declined=HALL_OF_FAME[13:15],
             new_drafters=PREVIEW_NEW_DRAFTERS, qualified=frozenset(HALL_OF_FAME[0:5]), practice=True,
-            pod_counts=dict(zip(HALL_OF_FAME[5:11], (0, 0, 1, 3, 4, 6))),
         )),
         ("ALC Practice Pod with 10 qualified players", Attendance(
             confirmed=HALL_OF_FAME[0:11], qualified=frozenset(HALL_OF_FAME[0:10]), practice=True,
-            pod_counts=dict(zip(HALL_OF_FAME[6:11], (3, 4, 5, 7, 2))),
         )),
         ("ALC Practice Pod with a normal pod", Attendance(
             confirmed=HALL_OF_FAME[0:16], new_drafters=PREVIEW_NEW_DRAFTERS,
             qualified=frozenset(HALL_OF_FAME[0:6]), practice=True,
-            pod_counts=dict(zip(HALL_OF_FAME[6:16], (0, 0, 1, 1, 2, 3, 4, 5, 6, 8))),
+        )),
+        ("ALC Practice Pod with 13 qualified players", Attendance(
+            confirmed=HALL_OF_FAME[0:19], yes=HALL_OF_FAME[19:20],
+            qualified=frozenset(HALL_OF_FAME[0:13]), practice=True,
         )),
     )
 

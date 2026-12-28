@@ -64,7 +64,8 @@ LOBBY_OPEN_TABLE = (
 
 LOBBY_OPEN_SEATED = "**{seated}**"
 MSG_MAKE_ROOM = "⚠️ {leaving} please leave the Draftmancer lobby so {arriving} can join"
-LOBBY_OPEN_CONFIRMED_GROUP = "✅ **Confirmed:** {mentions}"
+LOBBY_OPEN_CONFIRMED = "✅ **Confirmed ({count}):** {mentions}"
+LOBBY_OPEN_WAITLIST = "🪑 **Waitlist ({count}):** {names}"
 
 STAGED_TABLES_TITLE = "### 🪑 {count} Tables Created"
 STAGED_TABLES_ROW = "### {link}"
