@@ -62,12 +62,20 @@ export const BlurredSetArt = ({
   </>
 );
 
-export const TierChip = ({ tier, className }: { tier: Tier; className: string }) => (
+export const TierChip = ({
+  tier,
+  label = tier.label,
+  className,
+}: {
+  tier: Tier;
+  label?: string;
+  className: string;
+}) => (
   <span
     className={cn("flex shrink-0 items-center justify-center font-display leading-none text-bg", className)}
     style={{ backgroundColor: tierColor(tier) }}
   >
-    {tier.label}
+    {label}
   </span>
 );
 

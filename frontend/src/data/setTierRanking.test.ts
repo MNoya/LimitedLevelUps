@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { SetSummary } from "../types/leaderboard";
-import { tierOfAverage } from "./setPoll";
-import { communityGaps, rankSets, type RankedSet, type RankingRow } from "./setTierRanking";
+import { tierOfAverage, type Ballot } from "./setPoll";
+import { communityGaps, rankSets, type CommunityGap, type RankedSet, type RankingRow } from "./setTierRanking";
+import type { SetTiers } from "./setTiers";
+import type { Steps } from "./tierSteps";
 
 describe("rankSets", () => {
   it("never shows a custom code, however many votes it has", () => {
@@ -31,17 +33,33 @@ describe("communityGaps", () => {
   it("names the sets at least 2 tiers apart, the ones the player likes more first and then the widest", () => {
     const own = { ...others, KTK: 10, LCI: 1, DSK: 6, FIN: 8, NEO: 10 };
 
-    const gaps = communityGaps(own, rankedSets()).map((gap) => `${gap.entry.set.code} ${gap.own.label} ${gap.community.label}`);
+    const gaps = communityGaps(ownTiers(own), rankedSets());
 
-    expect(gaps).toEqual(["KTK S C", "NEO S B", "LCI F C", "DSK B S"]);
+    expect(gapLabels(gaps)).toEqual(["KTK S C", "NEO S B", "LCI F C", "DSK B S"]);
+  });
+
+  it("counts a + or - as a third of a tier", () => {
+    const own = { ...others, KTK: 8, LCI: 8, DSK: 6, FIN: 6, NEO: 10 };
+    const steps: Steps = { KTK: 1, LCI: -1, DSK: 1, FIN: -1, NEO: 0 };
+
+    const gaps = communityGaps(ownTiers(own, steps), rankedSets());
+
+    expect(gapLabels(gaps)).toEqual(["KTK A+ C", "NEO S B", "FIN B– S"]);
   });
 
   it("waits until 8 sets are ranked, not counting Didn't Play", () => {
-    expect(communityGaps({ A: 6, B: 6, C: 6, D: 6, E: 6, F: 6, KTK: 10, NEO: 0 }, rankedSets())).toEqual([]);
+    const own = ownTiers({ A: 6, B: 6, C: 6, D: 6, E: 6, F: 6, KTK: 10, NEO: 0 });
+
+    expect(communityGaps(own, rankedSets())).toEqual([]);
   });
 });
 
 const codes = (entries: { set: SetSummary }[]) => entries.map(({ set }) => set.code);
+
+const ownTiers = (scores: Ballot, steps?: Steps): SetTiers => ({ scores, order: Object.keys(scores), steps });
+
+const gapLabels = (gaps: CommunityGap[]) =>
+  gaps.map(({ entry, ownLabel, community }) => `${entry.set.code} ${ownLabel} ${community.label}`);
 
 const voted = (set_code: string, votes: number): RankingRow => ({
   set_code,

@@ -27,7 +27,7 @@ export const CommunityGaps = ({ sets, tiers }: { sets: SetSummary[]; tiers: SetT
     () => (rows ? rankSets(import.meta.env.DEV ? withDevVotes(rows, devVotes) : rows, sets).ranked : []),
     [rows, sets, devVotes],
   );
-  const gaps = useMemo(() => communityGaps(tiers.scores, ranked), [tiers.scores, ranked]);
+  const gaps = useMemo(() => communityGaps(tiers, ranked), [tiers, ranked]);
   const artCards = useMemo(
     () => gaps.map(({ entry: { set } }) => ({ name: setBrand(set.code)?.artCard ?? null, set: set.code })),
     [gaps],
@@ -58,11 +58,11 @@ export const CommunityGaps = ({ sets, tiers }: { sets: SetSummary[]; tiers: SetT
 
 const GapItem = ({ gap, images }: { gap: CommunityGap; images: CardImages }) => {
   const [open, setOpen] = useState(false);
-  const { entry, own, community } = gap;
+  const { entry, ownLabel, community } = gap;
   return (
     <li className="relative h-11 animate-fadeIn overflow-hidden border border-border2 bg-surface [--logo-base:28px] [--logo-most:34px] [--logo-widest:150px] [--name-size:18px] lg:[@media(min-height:860px)]:h-[60px] lg:[@media(min-height:860px)]:[--logo-base:36px] lg:[@media(min-height:860px)]:[--logo-most:44px]">
       <Matchup gap={gap} images={images} />
-      <span className="sr-only">{`You: ${own.label}, community: ${community.label}`}</span>
+      <span className="sr-only">{`You: ${ownLabel}, community: ${community.label}`}</span>
       {MOUSE_HOVERS ? (
         <SetDetailTooltip entry={entry} images={images} open={open} onOpenChange={setOpen}>
           <span className="absolute inset-0">
@@ -76,11 +76,12 @@ const GapItem = ({ gap, images }: { gap: CommunityGap; images: CardImages }) => 
   );
 };
 
-const Matchup = ({ gap: { entry, own, community }, images }: { gap: CommunityGap; images: CardImages }) => (
+const Matchup = ({ gap: { entry, own, ownLabel, community }, images }: { gap: CommunityGap; images: CardImages }) => (
   <span aria-hidden className="flex h-full items-stretch">
     <TierChip
-      key={`own-${own.label}`}
+      key={`own-${ownLabel}`}
       tier={own}
+      label={ownLabel}
       className="w-[18px] animate-fadeIn text-[18px] lg:w-10 lg:text-[34px]"
     />
     <span className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden lg:px-3">
