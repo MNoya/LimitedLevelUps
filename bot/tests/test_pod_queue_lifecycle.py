@@ -1,9 +1,11 @@
 import asyncio
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
+from bot.commands import pod_queue
 from bot.commands import pod_rally as pod_rally_command
 from bot.commands.pod_queue import DraftLauncherView
 from bot.commands.pod_rally import PostedRally
@@ -67,6 +69,56 @@ def test_a_queue_closes_when_its_last_player_starts_drafting(queue_id):
 
     assert departures[0].emptied
     assert not pod_launch.queue_snapshot_sync(queue_id).is_open
+
+
+@pytest.mark.parametrize("opener, set_code, reason", [
+    ("99", "FRA", pod_launch.CONFLICT_SAME_FORMAT),
+    ("11", "TRK", pod_launch.CONFLICT_OWN_QUEUE),
+    ("99", "TRK", None),
+])
+def test_an_open_queue_blocks_its_format_and_its_opener(queue_id, opener, set_code, reason):
+    conflict = pod_launch.queue_conflict_sync("7", opener, set_code, OPENED_AT)
+
+    assert (conflict.reason if conflict is not None else None) == reason
+
+
+def test_a_closed_queue_blocks_nobody(queue_id):
+    pod_launch.expire_signal_sync(queue_id)
+
+    assert pod_launch.queue_conflict_sync("7", "11", "FRA", OPENED_AT) is None
+
+
+@pytest.mark.parametrize("starts_in, set_code, blocked", [
+    (timedelta(hours=3), "TRK", True),
+    (timedelta(hours=3, minutes=1), "TRK", False),
+    (timedelta(minutes=10), "FRA", False),
+    (timedelta(minutes=-10), "TRK", False),
+])
+def test_a_pod_starting_soon_blocks_queues_of_its_format(session, starts_in, set_code, blocked):
+    _schedule_pod(session, "TRK", OPENED_AT + starts_in)
+
+    conflict = pod_launch.queue_conflict_sync("7", "99", set_code, OPENED_AT)
+
+    assert (conflict is not None) is blocked
+
+
+def test_closing_a_queue_deletes_its_card_and_tells_the_players_still_waiting(queue_id, chat, monkeypatch):
+    for discord_id, name in zip(("11", "12", "13"), HALL_OF_FAME):
+        pod_launch.set_membership_sync(CARD_ID, pod_signals.QUEUE_BUCKET, discord_id, name)
+    pod_launch.expire_signal_sync(queue_id)
+    thread = FakeThread()
+    deleted = []
+    monkeypatch.setattr(pod_queue, "_queue_thread", AsyncMock(return_value=thread))
+    monkeypatch.setattr(pod_queue, "sync_vote_card", AsyncMock())
+    channel = SimpleNamespace(get_partial_message=lambda card_id: SimpleNamespace(
+        delete=AsyncMock(side_effect=lambda: deleted.append(card_id))))
+    monkeypatch.setattr(pod_queue, "fetch_channel", AsyncMock(return_value=channel))
+
+    asyncio.run(pod_queue._close_queue(chat.bot, queue_id, "Closed", closer_id="11"))
+
+    assert thread.sent == ["<@12> <@13> Closed"]
+    assert thread.archived
+    assert deleted == [int(CARD_ID)]
 
 
 def test_a_queue_pings_for_more_players_only_once(queue_id):
@@ -252,6 +304,33 @@ class FakeMessage:
 
     async def delete(self):
         self.chat.messages.remove(self)
+
+
+class FakeThread:
+    def __init__(self):
+        self.sent = []
+        self.archived = False
+
+    async def send(self, content, **_kwargs):
+        self.sent.append(content)
+
+    async def edit(self, archived):
+        self.archived = archived
+
+
+def _schedule_pod(session, set_code, event_time):
+    event = PodDraftEvent(
+        name=f"{set_code} Pod", set_code=set_code, event_time=event_time, event_date=event_time.date(),
+        socket_status="pending", draftmancer_session="s", discord_thread_id="9002",
+    )
+    session.add(event)
+    session.flush()
+    session.add(PodSignal(
+        kind=pod_signals.KIND_SCHEDULED, bucket=pod_signals.SCHEDULED_BUCKET, guild_id="7", channel_id="70",
+        message_id="9002", signal_date=event_time.date(), slot_time=event_time, status=pod_signals.STATUS_FIRED,
+        event_id=event.id,
+    ))
+    session.commit()
 
 
 def _fill_queue(players):

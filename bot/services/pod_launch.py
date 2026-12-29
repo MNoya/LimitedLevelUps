@@ -700,6 +700,55 @@ def open_queue_ids_sync() -> list[str]:
 
 
 @dataclass(frozen=True)
+class QueueConflict:
+    reason: str
+    name: str
+    url: str
+    starts_at: datetime | None = None
+
+
+CONFLICT_SAME_FORMAT = "same_format"
+CONFLICT_OWN_QUEUE = "own_queue"
+CONFLICT_POD_SOON = "pod_soon"
+
+
+def queue_conflict_sync(guild_id: str, opener_id: str, set_code: str, now: datetime) -> QueueConflict | None:
+    """What a new start-now queue would compete with: an open queue of its format or its opener, or a pod of its
+    format that starts soon"""
+    pod_soon_window = timedelta(hours=3)
+    with SessionLocal() as session:
+        open_signals = session.execute(
+            select(PodSignal).where(
+                PodSignal.guild_id == guild_id, PodSignal.kind == pod_signals.KIND_QUEUE,
+                PodSignal.status == pod_signals.STATUS_OPEN,
+            ).order_by(PodSignal.created_at)
+        ).scalars().all()
+        queues = [_queue_snapshot(session, signal) for signal in open_signals]
+        next_pod = session.execute(
+            select(PodDraftEvent.name, PodDraftEvent.event_time, PodSignal.channel_id, PodSignal.message_id)
+            .join(PodSignal, PodSignal.event_id == PodDraftEvent.id)
+            .where(
+                PodSignal.guild_id == guild_id, PodSignal.kind == pod_signals.KIND_SCHEDULED,
+                PodDraftEvent.kind == "tournament",
+                func.upper(PodDraftEvent.set_code) == set_code.upper(),
+                PodDraftEvent.event_time > now, PodDraftEvent.event_time <= now + pod_soon_window,
+            )
+            .order_by(PodDraftEvent.event_time)
+            .limit(1)
+        ).first()
+    for queue in queues:
+        if queue.set_code.upper() == set_code.upper():
+            return QueueConflict(CONFLICT_SAME_FORMAT, queue.name, queue.jump_url)
+    for queue in queues:
+        if queue.opened_by == opener_id:
+            return QueueConflict(CONFLICT_OWN_QUEUE, queue.name, queue.jump_url)
+    if next_pod is None:
+        return None
+    url = f"https://discord.com/channels/{guild_id}/{next_pod.channel_id}/{next_pod.message_id}"
+    return QueueConflict(CONFLICT_POD_SOON, next_pod.name, url, next_pod.event_time)
+
+
+@dataclass(frozen=True)
 class QueueDeparture:
     """The players a starting draft took off one open queue"""
 

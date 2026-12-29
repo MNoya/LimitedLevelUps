@@ -17,7 +17,6 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Iterable
-from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
 from types import SimpleNamespace
 
@@ -25,12 +24,15 @@ import discord
 from discord.ext import commands
 
 from bot.commands.pod_queue import (
-    QUEUE_CLOSED_MANUAL,
-    build_queue_embed,
+    LAUNCHER_QUEUE_CONFLICTS,
     join_queue,
     post_queue,
-    removed_to_draft_text,
+    queue_closed_by_reason,
+    queue_closed_notice,
+    queue_closed_now_reason,
+    queue_conflict_text,
     queue_inactivity_close_reason,
+    removed_to_draft_text,
     sync_vote_card,
 )
 from bot.commands.pod_rsvp import (
@@ -902,20 +904,17 @@ async def setup(bot: commands.Bot) -> None:
     @test_group.command(name="queueclosed")
     @commands.is_owner()
     async def test_queueclosed(ctx: commands.Context) -> None:
-        """Owner-only. Post both closed-queue cards to eyeball the copy: the inactivity timeout keeps its
-        roster of idle players, the manual close shows none since only the last player can close it. Inert
-        previews through the real builder, no signal."""
-        opened_at = datetime.now(timezone.utc) - timedelta(hours=1)
-        idle = pod_launch.QueueSnapshot(
-            signal_id="", status=STATUS_EXPIRED, guild_id="", channel_id="", message_id="", thread_id=None,
-            thread_message_id=None, event_id=None, set_code=active_set_code(), pick_timer=None,
-            notify_role=POD_QUEUE_ROLE_NAME, description=None, opened_at=opened_at, opened_by=str(ctx.author.id),
-            player_ids=[], names=list(_ROSTER_NAMES[:3]),
-        )
-        closed_when = f"<t:{int(datetime.now(timezone.utc).timestamp())}:R>"
-        await ctx.send(embed=build_queue_embed(idle, ctx.guild, queue_inactivity_close_reason()))
-        await ctx.send(embed=build_queue_embed(
-            replace(idle, names=[]), ctx.guild, QUEUE_CLOSED_MANUAL.format(when=closed_when)))
+        """Owner-only. Post the lines a closed queue leaves in its thread, then the /draft refusals"""
+        waiting_ids = [str(ctx.author.id)]
+        await ctx.send(queue_closed_notice(queue_inactivity_close_reason(), waiting_ids))
+        await ctx.send(queue_closed_notice(queue_closed_by_reason(ctx.author.display_name), waiting_ids))
+        await ctx.send(queue_closed_notice(queue_closed_now_reason(), []))
+        for reason in LAUNCHER_QUEUE_CONFLICTS:
+            conflict = pod_launch.QueueConflict(
+                reason, "TRK Dec 28 Late ALC Practice", ctx.message.jump_url,
+                datetime.now(timezone.utc) + timedelta(hours=1),
+            )
+            await ctx.send(queue_conflict_text(conflict, "TRK"))
 
     @test_group.command(name="queueleft")
     @commands.is_owner()
