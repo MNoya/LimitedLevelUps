@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { frontFace } from "../../../lib/cardSlug";
+import { useImageReveal } from "../../../lib/imageReveal";
 import { cn } from "../../../lib/utils";
 import { CUT_CORNER_CHAMFER } from "../../ChamferCta";
 import { cardImageSources, type CardImages } from "../../../data/cardImages";
@@ -37,12 +39,28 @@ export const CARD_FRAME =
 
 export const CARD_FRAME_HOVER = `${CARD_FRAME} transition-[outline-color] group-hover:outline-white/50 hover:outline-white/50`;
 
-// Walk the src candidates: start at the first, and on load error advance to the next. Resetting when the
-// candidate list changes re-tries from the top for a re-keyed card.
+// Walk the src candidates, advancing on each load error. Once all of them fail, start over after a pause, so a
+// card that hit a weak connection still loads. A new candidate list starts from the top.
 export function useFallbackImage(sources: string[]): { src: string | null; onError: () => void } {
   const [index, setIndex] = useState(0);
+  const [retries, setRetries] = useState(0);
   const sourcesKey = sources.join("\n");
-  useEffect(() => setIndex(0), [sourcesKey]);
+  useEffect(() => {
+    setIndex(0);
+    setRetries(0);
+  }, [sourcesKey]);
+  const allFailed = sources.length > 0 && index >= sources.length;
+  useEffect(() => {
+    const retryDelaysMs = [2_000, 10_000];
+    if (!allFailed || retries >= retryDelaysMs.length) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setIndex(0);
+      setRetries(retries + 1);
+    }, retryDelaysMs[retries]);
+    return () => window.clearTimeout(timer);
+  }, [allFailed, retries]);
   return { src: sources[index] ?? null, onError: () => setIndex((i) => i + 1) };
 }
 
@@ -57,27 +75,51 @@ export function CardImage({
 }) {
   const openPreview = useContext(CardPreviewContext);
   const { src, onError } = useFallbackImage(useCardImageSources(card));
+  const { loaded, onLoad: reveal } = useImageReveal(src ?? "");
   const onContextMenu = openPreview
     ? (e: React.MouseEvent) => {
         e.preventDefault();
         openPreview(card);
       }
     : undefined;
-  if (!src) {
-    return <div onContextMenu={onContextMenu} className={cn("aspect-[488/680] bg-surface2", className)} />;
-  }
   return (
-    <img
-      key={src}
-      src={src}
-      alt={card.n ?? ""}
-      loading="lazy"
-      draggable={false}
-      onLoad={onLoad}
-      onError={onError}
+    <div
       onContextMenu={onContextMenu}
-      className={cn("block aspect-[488/680] w-full object-cover", className)}
-    />
+      className={cn(
+        "grid aspect-[488/680] w-full grid-cols-1 grid-rows-1 overflow-hidden",
+        !loaded && "bg-surface2",
+        className,
+      )}
+    >
+      {!loaded && <PlaceholderName name={card.n} />}
+      {src && (
+        <img
+          key={src}
+          src={src}
+          alt={card.n ?? ""}
+          loading="lazy"
+          draggable={false}
+          onLoad={() => {
+            reveal();
+            onLoad?.();
+          }}
+          onError={onError}
+          className={cn("h-full w-full object-cover [grid-area:1/1]", !loaded && "opacity-0")}
+        />
+      )}
+    </div>
+  );
+}
+
+function PlaceholderName({ name }: { name: string | null | undefined }) {
+  return (
+    <span
+      aria-hidden
+      className="self-start px-[8%] [grid-area:1/1] pt-[6%] font-body text-[12px] leading-tight text-white sm:text-[13px] [.covered-card_&]:truncate [.covered-card_&]:pt-1"
+      style={{ animation: "wFade 200ms ease-out 400ms both" }}
+    >
+      {frontFace(name ?? "")}
+    </span>
   );
 }
 
@@ -153,7 +195,7 @@ export function StackColumn({
             style={{ top: i * reveal, height: reveal, zIndex: z }}
             {...hover}
           >
-            <div className={cn("pointer-events-none absolute inset-x-0 top-0", stackClassName, isGlow && "review-last-pick")}>
+            <div className={cn("covered-card pointer-events-none absolute inset-x-0 top-0", stackClassName, isGlow && "review-last-pick")}>
               {renderCard(i)}
             </div>
           </div>

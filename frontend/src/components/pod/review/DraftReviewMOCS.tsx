@@ -2018,6 +2018,7 @@ function OrderStrip({
                 className={cn(
                   "absolute w-full",
                   CARD_FRAME,
+                  di < stack.length - 1 && "covered-card",
                   ri === lastRow && glowCols.includes(i) && "review-last-pick z-10",
                 )}
                 style={{ top: di * reveal }}
@@ -2040,6 +2041,7 @@ function OrderStrip({
               className={cn(
                 "absolute w-full",
                 CARD_FRAME,
+                di < sideboard.length - 1 && "covered-card",
                 glowSide.includes(di) && "review-last-pick z-10",
               )}
               style={{ top: di * reveal }}

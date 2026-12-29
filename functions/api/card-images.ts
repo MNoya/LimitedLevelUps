@@ -99,9 +99,11 @@ export const onRequestPost: PagesFunction = async (context) => {
 
   const images: Record<string, string> = {};
   const layouts: Record<string, string> = {};
+  let complete = true;
   for (let i = 0; i < identifiers.length; i += CHUNK) {
     const res = await fetchChunkWithRetry(identifiers.slice(i, i + CHUNK));
     if (!res.ok) {
+      complete = false;
       continue;
     }
     const page = (await res.json()) as { data?: ScryfallCard[] };
@@ -117,10 +119,15 @@ export const onRequestPost: PagesFunction = async (context) => {
     }
   }
 
-  const response = new Response(JSON.stringify({ images, layouts }), {
+  const response = new Response(JSON.stringify({ images, layouts, complete }), {
     status: 200,
-    headers: { "content-type": "application/json", "cache-control": `public, max-age=${CACHE_SECONDS}` },
+    headers: {
+      "content-type": "application/json",
+      "cache-control": complete ? `public, max-age=${CACHE_SECONDS}` : "no-store",
+    },
   });
-  context.waitUntil(cache.put(cacheKey, response.clone()));
+  if (complete) {
+    context.waitUntil(cache.put(cacheKey, response.clone()));
+  }
   return response;
 };

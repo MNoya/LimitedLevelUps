@@ -45,6 +45,7 @@ function dedupeIdentifiers(items: CardImageItem[]): { name: string; set: string 
 interface ResolvedCards {
   images: Record<string, string>;
   layouts: Record<string, string>;
+  complete?: boolean;
 }
 
 async function fetchCardImages(identifiers: { name: string; set: string }[]): Promise<ResolvedCards> {
@@ -57,13 +58,9 @@ async function fetchCardImages(identifiers: { name: string; set: string }[]): Pr
     body: JSON.stringify({ identifiers }),
   });
   if (!res.ok) {
-    return { images: {}, layouts: {} };
+    throw new Error(`card-images answered ${res.status}`);
   }
-  const body = (await res.json()) as Partial<ResolvedCards> | Record<string, string>;
-  if (typeof body.images === "object" && body.images) {
-    return { images: body.images as Record<string, string>, layouts: (body.layouts ?? {}) as Record<string, string> };
-  }
-  return { images: body as Record<string, string>, layouts: {} };
+  return (await res.json()) as ResolvedCards;
 }
 
 // One app-wide card->URL map shared by every caller, persisted to localStorage; a hook resolves only its missing cards
@@ -191,6 +188,9 @@ async function resolveIntoMap(identifiers: { name: string; set: string }[]): Pro
     layoutMap.set(key, layout);
   }
   persist();
+  if (fetched.complete === false) {
+    throw new Error("card-images could not look up every card");
+  }
   return fetched.images;
 }
 
