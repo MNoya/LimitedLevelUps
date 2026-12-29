@@ -6,6 +6,7 @@ import pytest
 
 from bot.services import pod_rally
 from bot.services.pod_active import ACTIVE_POD_MANAGERS, ACTIVE_TABLE_VIEWS
+from bot.services.pod_launch import JoinableSignal
 from bot.services.pod_rally import (
     KIND_GATHERING,
     KIND_LOBBY,
@@ -17,6 +18,7 @@ from bot.services.pod_rally import (
     lobby_is_full,
     resolve_target,
 )
+from bot.services.pod_signals import KIND_POLL
 
 
 GUILD_ID = "775371722065051658"
@@ -225,6 +227,19 @@ def test_gathering_targets_lead_with_the_pod_that_still_needs_players(dom_yes, m
     dom = RallyTarget(KIND_GATHERING, "DOM Late Pod", "url", yes=dom_yes, event_time=start, set_code="DOM")
     monkeypatch.setattr(pod_rally, "_pending_pod_targets_sync", lambda guild_id, now: [msh, dom])
     monkeypatch.setattr(pod_rally.pod_launch, "joinable_signals_sync", lambda guild_id, now: [])
+
+    targets = pod_rally.gathering_targets_sync(GUILD_ID)
+
+    assert targets[0].name == expected
+
+
+@pytest.mark.parametrize("slot_code, expected", [("TRK", "TRK Early ALC Practice"), ("DOM", "DOM Aug 6 Late Pod")])
+def test_an_empty_slot_never_hides_the_pod_of_its_format_at_the_same_time(slot_code, expected, monkeypatch):
+    start = datetime(2026, 8, 7, 1, 0, tzinfo=timezone.utc)
+    pod = RallyTarget(KIND_GATHERING, "TRK Early ALC Practice", "url", yes=14, event_time=start, set_code="TRK")
+    slot = JoinableSignal(KIND_POLL, "70", "9001", start, 0, slot_code)
+    monkeypatch.setattr(pod_rally, "_pending_pod_targets_sync", lambda guild_id, now: [pod])
+    monkeypatch.setattr(pod_rally.pod_launch, "joinable_signals_sync", lambda guild_id, now: [slot])
 
     targets = pod_rally.gathering_targets_sync(GUILD_ID)
 

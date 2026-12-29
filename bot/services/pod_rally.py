@@ -161,11 +161,16 @@ def gathering_targets_sync(guild_id: str) -> list[RallyTarget]:
 
     Every slot still open on the launcher counts, however far off it starts: only one target is ever posted
     and the soonest wins, so a later slot answers only when nothing nearer exists. A distance bound here hid
-    the day's own Early slot all morning, which is exactly when someone asks for it."""
+    the day's own Early slot all morning, which is exactly when someone asks for it.
+
+    A slot is left out when a pod of its format already starts at its time, since that pod is the one to join."""
     now = datetime.now(timezone.utc)
     targets = _pending_pod_targets_sync(guild_id, now)
+    scheduled_pods = {(pod.set_code, pod.event_time) for pod in targets}
     for signal in pod_launch.joinable_signals_sync(guild_id, now=now):
-        targets.append(_signal_target(guild_id, signal))
+        target = _signal_target(guild_id, signal)
+        if (target.set_code, target.event_time) not in scheduled_pods:
+            targets.append(target)
     targets.sort(key=_most_urgent_first)
     return targets
 
