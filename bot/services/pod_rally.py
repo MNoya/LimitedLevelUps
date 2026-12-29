@@ -53,13 +53,14 @@ UNREADABLE_CODES = frozenset({"ONE"})
 @dataclass(frozen=True)
 class RallyTarget:
     """One pod the rally reports. `seated` is live Draftmancer occupancy and is meaningful only for an open
-    lobby; `yes` and `maybe` count RSVPs, or claims on a second table's card, and are meaningful only before
-    one exists. `event_id` is what lets a posted rally be found again when its pod starts drafting, and a
-    second table has none until its card fires."""
+    lobby, where `on_the_way` counts the confirmed players still to join it. `yes` and `maybe` count RSVPs, or
+    claims on a second table's card, and are meaningful only before a lobby exists. `event_id` is what lets a
+    posted rally be found again when its pod starts drafting, and a second table has none until its card fires."""
     kind: str
     name: str
     url: str
     seated: int = 0
+    on_the_way: int = 0
     yes: int = 0
     maybe: int = 0
     event_time: datetime | None = None
@@ -67,6 +68,10 @@ class RallyTarget:
     event_id: str | None = None
     signal_id: str | None = None
     set_code: str = ""
+
+    @property
+    def seats_taken(self) -> int:
+        return self.seated + self.on_the_way
 
 
 async def resolve_target(guild_id: str, set_codes: Sequence[str] = ()) -> RallyTarget | None:
@@ -117,9 +122,9 @@ def set_keywords(text: str) -> list[str]:
     return codes
 
 
-def live_lobby_targets(guild_id: str) -> list[RallyTarget]:
+def live_lobby_targets(guild_id: str, on_the_way: dict[str, int] | None = None) -> list[RallyTarget]:
     """Every live pod holding a Draftmancer session. Mocks are left out: `!mock` already reposts their
-    card, and a mock is not a pod anyone is trying to fill."""
+    card, and a mock is not a pod anyone is trying to fill. `on_the_way` counts by session id."""
     targets = []
     for manager in ACTIVE_POD_MANAGERS.values():
         if manager.kind == "mock" or manager.draft_complete:
@@ -134,7 +139,8 @@ def live_lobby_targets(guild_id: str) -> list[RallyTarget]:
             ))
             continue
         targets.append(RallyTarget(
-            KIND_LOBBY, manager.event_name, url, seated=seated, session_id=manager.session_id,
+            KIND_LOBBY, manager.event_name, url, seated=seated,
+            on_the_way=(on_the_way or {}).get(manager.session_id, 0), session_id=manager.session_id,
             event_id=manager.event_id, set_code=set_code,
         ))
     targets.sort(key=_recruitable_first)
@@ -211,7 +217,7 @@ def build_rally_line(target: RallyTarget) -> str:
 def lobby_is_full(target: RallyTarget) -> bool:
     """Whether an open lobby has nothing left to recruit. A rally has no ask to make of a full table, so
     the command answers the caller privately instead of posting one."""
-    return target.kind == KIND_LOBBY and target.seated >= settings.pod_draft_target_players
+    return target.kind == KIND_LOBBY and target.seats_taken >= settings.pod_draft_target_players
 
 
 def thread_url(guild_id: str, thread_id: int | str) -> str:
@@ -227,7 +233,7 @@ async def _resolve_target(guild_id: str, set_code: str | None) -> RallyTarget | 
     posted: an open lobby with seats left, then a second table collecting claims, then a pod gathering for
     later. A full lobby and a draft already running come last, so the pod that filled up never hides the
     table its leftovers are trying to fire."""
-    live = _for_set(live_lobby_targets(guild_id), set_code)
+    live = _for_set(live_lobby_targets(guild_id, await _confirmed_on_the_way()), set_code)
     if live and live[0].kind == KIND_LOBBY and not lobby_is_full(live[0]):
         return live[0]
     tables = _for_set(forming_table_targets(), set_code)
@@ -237,6 +243,15 @@ async def _resolve_target(guild_id: str, set_code: str | None) -> RallyTarget | 
     if gathering:
         return gathering[0]
     return live[0] if live else None
+
+
+async def _confirmed_on_the_way() -> dict[str, int]:
+    counts = {}
+    for manager in list(ACTIVE_POD_MANAGERS.values()):
+        if manager.kind == "mock" or manager.drafting or manager.draft_complete:
+            continue
+        counts[manager.session_id] = await manager.confirmed_on_the_way()
+    return counts
 
 
 def _for_set(targets: list[RallyTarget], set_code: str | None) -> list[RallyTarget]:
@@ -252,7 +267,7 @@ def _for_set(targets: list[RallyTarget], set_code: str | None) -> list[RallyTarg
 def _lobby_line(target: RallyTarget, aim: int) -> str:
     """An empty lobby drops the occupancy clause: `0 waiting` reads as a fault, and the seats needed
     already say the table is empty."""
-    needed, ask = players_to_next_table(target.seated, aim)
+    needed, ask = players_to_next_table(target.seats_taken, aim)
     waiting = RALLY_LOBBY_WAITING.format(seated=target.seated) if target.seated else ""
     return RALLY_LOBBY.format(
         thread_url=target.url,
@@ -270,9 +285,9 @@ def _recruitable_first(target: RallyTarget) -> tuple[int, int]:
     is the pod a reader can still rescue, and it is the one whose Join button the rally carries."""
     if target.kind != KIND_LOBBY:
         return (2, 0)
-    needed = settings.pod_draft_target_players - target.seated
+    needed = settings.pod_draft_target_players - target.seats_taken
     if needed <= 0:
-        return (1, -target.seated)
+        return (1, -target.seats_taken)
     return (0, needed)
 
 

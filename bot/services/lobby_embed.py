@@ -493,6 +493,8 @@ MSG_PRACTICE_NEXT_UP = "➡️ {next_up} please join the Draftmancer lobby"
 MSG_HOLD_LEAVE_BUTTON = "Can't make it"
 HOLD_LEAVE_CUSTOM_ID_PREFIX = "podholdleave"
 MSG_CONFIRMED_NOT_IN_LOBBY = "⏳ {names} confirmed for this Pod and {verb} not in the Draftmancer lobby yet"
+MSG_READY_PLAYER_GONE = "⏳ {names} {verb} ready but left the Draftmancer lobby"
+MSG_READY_SEAT_TAKEN = "⏳ {names} {verb} ready but left the Draftmancer lobby, and {newcomers} took the seat"
 READY_CHECK_TEAM_OFFER = "{count} Players in the Draftmancer lobby, make it a Team Draft?"
 READY_CHECK_PICK_2_OFFER = "{count} Players in the Draftmancer lobby, make it Pick 2?"
 KEEP_PAIRINGS_LABEL = "Keep Pairings"
@@ -503,6 +505,7 @@ PICK_2_LABEL = "Pick 2"
 def ready_check_confirm_text(
     seated: int, floor: int, unlinked: list[str], *, pairs: bool = True, team_offer: bool = False,
     pick_2_offer: bool = False, absent_confirmed: list[str] | None = None,
+    ready_gone: list[str] | None = None, newcomers: list[str] | None = None,
 ) -> str:
     """Warn-but-allow prompt shown to the initiator when a ready check is unusual but permitted: a roster
     under the floor, an odd roster that cannot pair, unrecognized seats, or any combination. Shared by the
@@ -516,6 +519,8 @@ def ready_check_confirm_text(
     if absent_confirmed:
         verb = "is" if len(absent_confirmed) == 1 else "are"
         lines.append(MSG_CONFIRMED_NOT_IN_LOBBY.format(names=name_list(absent_confirmed), verb=verb))
+    if ready_gone:
+        lines.append(ready_players_gone_text(ready_gone, newcomers or []))
     if pairs and seated % 2 != 0:
         lines.append(
             "⚠️ Pairings need an even number, so the draft will be refused at start until a player joins "
@@ -535,6 +540,18 @@ def ready_check_confirm_text(
     else:
         lines.append(READY_CHECK_CONFIRM_PROMPT)
     return "\n\n".join(lines)
+
+
+def ready_players_gone_text(ready_gone: list[str], newcomers: list[str]) -> str:
+    template = MSG_READY_SEAT_TAKEN if newcomers else MSG_READY_PLAYER_GONE
+    return template.format(
+        names=_bold_name_list(ready_gone), verb="was" if len(ready_gone) == 1 else "were",
+        newcomers=_bold_name_list(newcomers),
+    )
+
+
+def _bold_name_list(names: list[str]) -> str:
+    return name_list([f"**{discord.utils.escape_markdown(name)}**" for name in names]) if names else ""
 
 
 class ReadyCheckConfirmView(discord.ui.View):
@@ -650,6 +667,8 @@ async def guard_ready_check(interaction, manager, thread, *, initiated_by, min_p
         return True
     unlinked: list[str] = []
     absent_confirmed: list[str] = []
+    ready_gone: list[str] = []
+    newcomers: list[str] = []
     if manager.kind != "mock":
         classified = await manager.classified_session_users()
         missing_seats = await manager.practice_seats_missing(classified, thread.guild)
@@ -659,16 +678,19 @@ async def guard_ready_check(interaction, manager, thread, *, initiated_by, min_p
         manager.hold_notice = None
         unlinked = [arena for arena, display in classified if display is None]
         absent_confirmed = await manager.confirmed_left_behind(classified, thread.guild)
+        if not absent_confirmed:
+            ready_gone, newcomers = await manager.ready_players_gone()
     team_offer = manager.offers_team_draft()
     pick_2_offer = not team_offer and manager.offers_pick_2()
-    needs_confirm = manager.ready_check_needs_confirm(unlinked, min_players=min_players) or bool(absent_confirmed)
+    odd_roster = manager.ready_check_needs_confirm(unlinked, min_players=min_players)
+    needs_confirm = odd_roster or bool(absent_confirmed) or bool(ready_gone)
     if needs_confirm or team_offer or pick_2_offer:
         await reply_private(
             interaction,
             content=ready_check_confirm_text(
                 len(manager.player_session_users()), manager.ready_check_floor(min_players), unlinked,
                 pairs=manager.kind != "mock", team_offer=team_offer, pick_2_offer=pick_2_offer,
-                absent_confirmed=absent_confirmed,
+                absent_confirmed=absent_confirmed, ready_gone=ready_gone, newcomers=newcomers,
             ),
             view=ReadyCheckConfirmView(
                 manager, thread, initiated_by, show_link_players=bool(unlinked),

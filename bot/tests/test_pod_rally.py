@@ -35,6 +35,10 @@ class FakeManager:
     draft_complete: bool = False
     event_id: str = "event"
     set_code: str = "MSH"
+    on_the_way: int = 0
+
+    async def confirmed_on_the_way(self) -> int:
+        return self.on_the_way
 
     def player_session_users(self) -> list[dict]:
         return [{"userID": f"u{i}"} for i in range(self.seated)]
@@ -182,6 +186,16 @@ def test_a_running_draft_does_not_hide_a_pod_gathering_for_later(registry, table
     target = asyncio.run(resolve_target(GUILD_ID))
 
     assert target is later
+
+
+def test_a_lobby_waiting_on_its_confirmed_players_is_not_short(registry, tables, no_gathering):
+    registry["a"] = FakeManager("TRK Table 1", 1, "sess-a", seated=6, on_the_way=2)
+    registry["b"] = FakeManager("TRK Table 2", 2, "sess-b", seated=5, on_the_way=2)
+
+    target = asyncio.run(resolve_target(GUILD_ID))
+
+    assert target.name == "TRK Table 2"
+    assert "needs **1 more player**" in pod_rally.build_rally_line(target)
 
 
 def test_a_lobby_with_seats_left_outranks_a_second_table(registry, tables, no_gathering):

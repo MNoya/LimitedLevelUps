@@ -2,6 +2,7 @@ import asyncio
 import time
 
 import discord
+import pytest
 
 from bot.config import PRODUCTION_GUILD_ID
 from bot.services import pod_draft_manager
@@ -122,6 +123,29 @@ def test_the_hold_releases_and_starts_when_the_player_comes_back():
 
     assert mgr.is_ready_check_held() is False
     assert completed == [True]
+
+
+@pytest.mark.parametrize("arrivals, newcomers", [([], []), (["late"], ["late"])])
+def test_a_ready_player_who_left_is_named_with_whoever_took_the_seat(monkeypatch, arrivals, newcomers):
+    monkeypatch.setattr(
+        pod_draft_manager, "_classify_names_sync", lambda names: ([(name, None) for name in names], frozenset()),
+    )
+    mgr, _ = _ready_manager([str(i) for i in range(8)])
+    _stub_lobby_io(mgr)
+    mgr._classify_users = _classify_as_linked
+    mgr.max_players = 8
+
+    asyncio.run(mgr._on_session_users([{"userID": str(i), "userName": str(i)} for i in range(7)]))
+    in_lobby = [str(i) for i in range(7)] + arrivals
+    asyncio.run(mgr._on_session_users([{"userID": name, "userName": name} for name in in_lobby]))
+
+    assert asyncio.run(mgr.ready_players_gone()) == (["7"], newcomers)
+
+
+def test_nobody_is_named_when_every_ready_player_is_still_there():
+    mgr, _ = _ready_manager([str(i) for i in range(8)])
+
+    assert asyncio.run(mgr.ready_players_gone()) == ([], [])
 
 
 def test_a_reconnect_retires_the_seat_it_left_behind_and_starts_the_draft():

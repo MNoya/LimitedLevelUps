@@ -1095,10 +1095,12 @@ class _ReadyCheckPreviewView(discord.ui.View):
         offer = self.team_offer or self.pick_2_offer
         unlinked = [] if offer else [_UNLINKED_SEAT]
         absent_confirmed = [] if offer else [interaction.user.mention]
+        ready_gone = [] if offer else [HALL_OF_FAME[0]]
+        newcomers = [] if offer else [HALL_OF_FAME[1]]
         await interaction.response.send_message(
             ready_check_confirm_text(
                 seated, floor, unlinked, team_offer=self.team_offer, pick_2_offer=self.pick_2_offer,
-                absent_confirmed=absent_confirmed,
+                absent_confirmed=absent_confirmed, ready_gone=ready_gone, newcomers=newcomers,
             ),
             view=ReadyCheckConfirmView(
                 None, None, None, show_link_players=bool(unlinked),

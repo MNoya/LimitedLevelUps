@@ -401,6 +401,7 @@ class PodDraftManager:
         self.ready_check_generation = 0
         self.ready_check_joined_ids: set[str] = set()
         self.ready_check_left_ids: set[str] = set()
+        self.ready_check_newcomer_ids: set[str] = set()
         self.ready_discord_ids: set[str] = set()
         self.ready_socket_ids: set[str] = set()
         self.not_ready_ids: set[str] = set()
@@ -1181,6 +1182,7 @@ class PodDraftManager:
         self.expected_user_names = {u.get("userID"): u.get("userName") for u in non_bot}
         self._keep_fresh_answers_from(self.expected_user_ids)
         self.ready_check_active = True
+        self.ready_check_newcomer_ids = set()
         self.ready_check_joined_ids = set()
         self.ready_check_left_ids = set()
         self.ready_check_generation += 1
@@ -1371,6 +1373,7 @@ class PodDraftManager:
         if seat_id in self.expected_user_ids:
             return
         self.expected_user_ids.add(seat_id)
+        self.ready_check_newcomer_ids.add(seat_id)
         name = self.seat_name(seat_id)
         if name:
             self.expected_user_names[seat_id] = name
@@ -3412,10 +3415,43 @@ class PodDraftManager:
         self, classified: list[tuple[str, str | None]], guild: discord.Guild | None,
     ) -> list[str]:
         """Confirmed players a Ready Check started now would leave behind, while the check still waits for them"""
+        absent = await self._confirmed_absent(classified, guild)
+        return absent if self._holds_ready_check_for(len(classified), absent) else []
+
+    async def confirmed_on_the_way(self) -> int:
+        """How many confirmed players are still expected in the lobby. Nobody is once the pod's start passes, so a
+        no-show's seat opens up"""
+        if self.scheduled_start is not None and datetime.now(timezone.utc) >= self.scheduled_start:
+            return 0
+        thread = await self._fetch_thread()
+        guild = thread.guild if thread is not None else None
+        return len(await self._confirmed_absent(await self.classified_session_users(), guild))
+
+    async def _confirmed_absent(
+        self, classified: list[tuple[str, str | None]], guild: discord.Guild | None,
+    ) -> list[str]:
         await self._reload_rsvp_rosters()
         mention_map = await self._resolve_rsvp_mentions(guild)
-        absent = waiting_roster(self.rsvps_yes, classified, mention_map)
-        return absent if self._holds_ready_check_for(len(classified), absent) else []
+        return waiting_roster(self.rsvps_yes, classified, mention_map)
+
+    async def ready_players_gone(self) -> tuple[list[str], list[str]]:
+        """Players who answered ready and then dropped out of the paused check, and who took their seats when the
+        lobby is full"""
+        if not self.ready_check_active:
+            return [], []
+        gone = await self._display_names_of_seats(self.ready_check_left_ids & self.ready_users)
+        if not gone or len(self.player_session_users()) < self.max_players:
+            return gone, []
+        seated = {user.get("userID") for user in self.player_session_users()}
+        newcomers = (self.ready_check_newcomer_ids | self.ready_check_joined_ids) & seated
+        return gone, await self._display_names_of_seats(newcomers)
+
+    async def _display_names_of_seats(self, seat_ids: set[str]) -> list[str]:
+        arena_names = sorted(name for name in (self.seat_name(seat_id) for seat_id in seat_ids) if name)
+        if not arena_names:
+            return []
+        linked, _ = await asyncio.to_thread(_classify_names_sync, arena_names)
+        return [display_name or arena_name for arena_name, display_name in linked]
 
     async def bump_offer_card(self) -> None:
         """Move a live Pick 2 or Team Draft card to the bottom of the thread, carrying its tally, for a
