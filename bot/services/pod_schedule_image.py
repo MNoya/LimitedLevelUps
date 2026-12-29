@@ -21,6 +21,7 @@ a code with no file renders as its label alone. Pillow-only, deterministic, no n
 from __future__ import annotations
 
 import io
+from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 from math import ceil
@@ -39,7 +40,7 @@ from bot.services.pod_format_schedule import (
     latest_on,
     scheduled_formats,
 )
-from bot.services.pod_practice import practice_formats_on
+from bot.services.pod_practice import PracticeRun, practice_formats_on
 
 SYMBOLS_DIR = Path(__file__).resolve().parents[2] / "frontend" / "public" / "set-symbols"
 CUBE_SYMBOL = "cube"
@@ -67,6 +68,8 @@ MIN_ASPECT = 4 / 3
 WEEKDAY_NAMES = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 CHAMPIONSHIP_LABEL = "CHAMPS"
 PLACEHOLDER_LABEL = "TBD"
+TOURNAMENT_LABEL = "ALC"
+TOURNAMENT_SYMBOL = "alc-practice"
 MAX_CELL_FORMATS = 2
 
 RGB = tuple[int, int, int]
@@ -77,6 +80,7 @@ ACCENT = (25, 225, 108)
 BACKGROUND = (43, 45, 49)
 CELL = (49, 51, 56)
 CELL_PAST = (45, 47, 51)
+CELL_TOURNAMENT = (74, 65, 50)
 BAND = (58, 61, 67)
 BAND_PAST = (51, 53, 58)
 GRID = (78, 82, 90)
@@ -92,6 +96,13 @@ ON_FLAG = (30, 32, 35)
 TODAY = ACCENT
 
 
+@dataclass(frozen=True)
+class DayCell:
+    rows: list[list[CellEntry]]
+    flag: RGB | None = None
+    fill: RGB | None = None
+
+
 def render_calendar_png(today: date, weeks: int) -> bytes:
     """`weeks` Monday-start weeks from the week holding `today`, each cell carrying what its day adds on top
     of the daily set. Today is outlined; the arrival of a new set and the championship each fill their own
@@ -99,7 +110,35 @@ def render_calendar_png(today: date, weeks: int) -> bytes:
 
     Both flags are derived per day, so a span long enough to hold two rotations bands them both, and it marks
     the incoming set's championship as readily as the one the set live today holds."""
-    days = calendar_days(today, weeks)
+    cells = {}
+    for day in calendar_days(today, weeks):
+        cells[day] = DayCell(_rows_for(day, past=day < today), _flag_fill(day))
+    return _render_grid(today, cells)
+
+
+def render_practice_png(run: PracticeRun, today: date) -> bytes:
+    """The weeks left of a practice run and the gold days of its tournament, naming only the run's own formats"""
+    first_day = max(today, run.first_day)
+    first_monday = calendar_days(first_day, 1)[0]
+    tournament_days = {event_day.day: event_day.subject for event_day in run.tournament.days} if run.tournament else {}
+    last_day = max(run.last_day, *tournament_days) if tournament_days else run.last_day
+    weeks = (last_day - first_monday).days // COLS + 1
+    cells = {}
+    for day in calendar_days(first_day, weeks):
+        if day in tournament_days:
+            rows = [
+                [(TOURNAMENT_LABEL, CHAMPIONSHIP, TOURNAMENT_SYMBOL)],
+                [(tournament_days[day].upper(), CHAMPIONSHIP, "")],
+            ]
+            cells[day] = DayCell(rows, flag=CHAMPIONSHIP, fill=CELL_TOURNAMENT)
+            continue
+        color = DIM if day < today else PRACTICE
+        cells[day] = DayCell([[(code, color, code)] for code in practice_formats_on(day)])
+    return _render_grid(today, cells)
+
+
+def _render_grid(today: date, cells: dict[date, DayCell]) -> bytes:
+    weeks = len(cells) // COLS
     cell_w = _cell_width(weeks)
     width = _px(PAD * 2 + COLS * cell_w)
     height = _px(PAD * 2 + WEEKDAY_H + weeks * CELL_H)
@@ -107,10 +146,10 @@ def render_calendar_png(today: date, weeks: int) -> bytes:
     image = Image.new("RGB", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(image)
     _draw_weekday_header(draw, today, cell_w)
-    for index, day in enumerate(days):
-        _draw_day(draw, day, index, today=today, cell_w=cell_w)
+    for index, (day, cell) in enumerate(cells.items()):
+        _draw_day(draw, day, cell, index, today=today, cell_w=cell_w)
     _draw_grid(draw, weeks, cell_w)
-    for index, day in enumerate(days):
+    for index, day in enumerate(cells):
         if day == today:
             x, y = _cell_origin(index, cell_w)
             draw.rectangle([x, y, x + _px(cell_w), y + _px(CELL_H)], outline=TODAY, width=_px(GRID_W))
@@ -137,12 +176,13 @@ def _draw_weekday_header(draw: ImageDraw.ImageDraw, today: date, cell_w: int) ->
         _draw_tracked(draw, name, center, _px(PAD), color)
 
 
-def _draw_day(draw: ImageDraw.ImageDraw, day: date, index: int, *, today: date, cell_w: int) -> None:
+def _draw_day(draw: ImageDraw.ImageDraw, day: date, cell: DayCell, index: int, *, today: date,
+              cell_w: int) -> None:
     x, y = _cell_origin(index, cell_w)
     past = day < today
-    flag = _flag_fill(day)
+    flag = cell.flag
 
-    draw.rectangle([x, y, x + _px(cell_w), y + _px(CELL_H)], fill=CELL_PAST if past else CELL)
+    draw.rectangle([x, y, x + _px(cell_w), y + _px(CELL_H)], fill=cell.fill or (CELL_PAST if past else CELL))
     draw.rectangle([x, y, x + _px(cell_w), y + _px(BAND_H)], fill=flag or (BAND_PAST if past else BAND))
 
     number = f"{day:%b %-d}".upper() if day.day == 1 else f"{day:%-d}"
@@ -150,7 +190,7 @@ def _draw_day(draw: ImageDraw.ImageDraw, day: date, index: int, *, today: date, 
     draw.text((x + _px(cell_w // 2), y + _px(BAND_H // 2)), number, font=_font(FONT_DISPLAY, NUM_SIZE),
               fill=number_color, anchor="mm")
 
-    rows = _rows_for(day, past=past)
+    rows = cell.rows
     for offset, row in enumerate(rows):
         top = _row_top(y, len(rows)) + _px(offset * ROW_H)
         if len(row) == 1:

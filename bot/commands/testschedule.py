@@ -10,19 +10,21 @@ columns can take. `rally` renders every `!pod` rally state, which the live comma
 Draftmancer lobby to stand up.
 `rolegrant`
 posts the auto-grant announcement embed so its look can be checked. The scheduled RSVP card is
-exercised through `!test rsvp`.
+exercised through `!test rsvp`. `alcschedule` renders the `/alc-schedule` card.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 import discord
 from discord.ext import commands
 
 from bot.commands.pod_rsvp import build_rsvp_embed
 from bot.commands.messages import MSG_ON_WAITLIST
+from bot.commands.pod_schedule import MSG_PRACTICE_OVER
 from bot.commands.test_group import HALL_OF_FAME, test_group
 from bot.config import settings
+from bot.database import SessionLocal
 from bot.services import pod_rally
 from bot.services.ping_roles import PING_ROLES, build_grant_embed
 from bot.services.lobby_embed import (
@@ -35,6 +37,7 @@ from bot.services.pod_confirm import Attendance, card_tables
 from bot.services.pod_join_button import build_join_view, lobby_leave_button
 from bot.services.pod_flex import FlexStanding
 from bot.services.pod_launch import ondemand_event_name_sync
+from bot.services.pod_practice import PracticePod, current_practice_run
 from bot.services.pod_reminder_copy import SLOT_FIRE_PING
 from bot.services.pod_roles import find_role
 from bot.services.pod_schedule import (
@@ -49,6 +52,7 @@ from bot.services.pod_schedule import (
 )
 from bot.services.pod_seat_list import SeatedLobby, SeatPlan, lobby_ask_text, seat_list_embed, wait_over_text
 from bot.services.pod_staging import Signup
+from bot.services.practice_schedule_card import render_practice_card, upcoming_practice_pods
 from bot.services import pod_format
 from bot.services import pod_format_interest as fi
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_YES, slot_role_name_for_event_time
@@ -213,6 +217,25 @@ async def setup(bot: commands.Bot) -> None:
             allowed_mentions=discord.AllowedMentions.none(),
         )
         await ctx.send(MSG_PRACTICE_TABLE_FREE, view=table_free_view())
+
+    @test_group.command(name="alcschedule")
+    @commands.is_owner()
+    async def test_alcschedule(ctx: commands.Context, day: str = "") -> None:
+        """Owner-only. Post the `/alc-schedule` card with one sample player-scheduled pod, as of now or as of
+        noon ET on `day`, like 2027-01-16 for the answer once the run is over"""
+        now = datetime.now(SCHEDULE_TZ)
+        if day:
+            now = datetime.combine(datetime.fromisoformat(day), time(12), tzinfo=SCHEDULE_TZ)
+        run = current_practice_run(now)
+        if run is None:
+            await ctx.send(MSG_PRACTICE_OVER)
+            return
+        with SessionLocal() as session:
+            pods = upcoming_practice_pods(session, run, now)
+        next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        sample = PracticePod(run.formats[0], next_hour, ctx.message.jump_url)
+        embed, file = await render_practice_card(ctx.guild, run, now, [sample, *pods])
+        await ctx.send(embed=embed, file=file)
 
     @test_group.command(name="seatlist")
     @commands.is_owner()

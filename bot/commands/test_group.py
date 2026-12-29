@@ -28,7 +28,7 @@ HALL_OF_FAME = (
 )
 
 PRODUCTION_SAFE_TESTS = frozenset({
-    "ads", "archiveplan", "awards", "cardformat", "ceremony", "champcard", "component", "craft",
+    "ads", "alcschedule", "archiveplan", "awards", "cardformat", "ceremony", "champcard", "component", "craft",
     "dailysealed",
     "deckping", "dms",
     "craftrelease",

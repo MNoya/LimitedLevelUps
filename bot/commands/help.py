@@ -35,6 +35,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("🚀 Pod Drafts", [
         ("/pod-guide", desc.POD_GUIDE),
         ("/pod-schedule", desc.POD_SCHEDULE),
+        ("/alc-schedule", desc.ALC_SCHEDULE),
         ("/report-results", desc.REPORT_RESULTS),
         ("/head-to-head", desc.HEAD_TO_HEAD),
     ]),
@@ -60,6 +61,9 @@ POD_HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/pod-review", desc.POD_REVIEW),
         ("/roles", desc.ROLES),
         ("/help", desc.HELP),
+    ]),
+    ("🏆 ALC Practice", [
+        ("/alc-schedule", desc.ALC_SCHEDULE),
     ]),
     ("🔗 Integration", [
         ("/link-17lands", desc.LINK_17LANDS),

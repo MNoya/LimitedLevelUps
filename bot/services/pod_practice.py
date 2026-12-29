@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 from bot.services.pod_active import role_holder_ids
 from bot.services.pod_format import resolve_format_code
 from bot.services.pod_schedule import ALC_PRACTICE_ROLE_NAME, ALC_WEEKEND_POD_START, PACIFIC, SCHEDULE_TZ
-from bot.services.pod_signals import SATURDAY, owning_slot_key
+from bot.services.pod_signals import SATURDAY, owning_slot_key, poll_buckets_for
+from bot.services.pro_events import ARENA_LIMITED_CHAMPIONSHIP, EventSchedule, event_schedule
 
 SUNDAY = SATURDAY + 1
 WEEK_DAYS = 7
@@ -27,6 +28,13 @@ class WeeklyPod:
 
 
 @dataclass(frozen=True)
+class PracticePod:
+    format_code: str
+    start: datetime
+    signup_url: str | None = None
+
+
+@dataclass(frozen=True)
 class PracticeRun:
     label: str
     role_name: str
@@ -37,6 +45,11 @@ class PracticeRun:
     thread_id: int | None = None
     review_forum_name: str | None = None
     weekly_pods: tuple[WeeklyPod, ...] = ()
+    tournament_name: str | None = None
+
+    @property
+    def tournament(self) -> EventSchedule | None:
+        return event_schedule(self.tournament_name)
 
     def covers(self, day: date) -> bool:
         return self.first_day <= day <= self.last_day
@@ -59,6 +72,14 @@ class PracticeRun:
                 due.append((pod, start))
         return due
 
+    def fixed_pods_on(self, day: date) -> list[PracticePod]:
+        pods = [PracticePod(pod.format_code, start) for pod, start in self.weekly_pods_on(day)]
+        format_code = self.format_on(day)
+        if format_code is not None:
+            for bucket in poll_buckets_for(day):
+                pods.append(PracticePod(format_code, datetime.combine(day, bucket.start, tzinfo=SCHEDULE_TZ)))
+        return sorted(pods, key=lambda pod: pod.start)
+
     def next_weekly_pod(self, now: datetime) -> tuple[WeeklyPod, datetime] | None:
         today = now.astimezone(SCHEDULE_TZ).date()
         for offset in range(WEEK_DAYS + 1):
@@ -77,8 +98,19 @@ class PracticeDay:
 PRACTICE_RUNS: tuple[PracticeRun, ...] = (
     PracticeRun("ALC Practice", ALC_PRACTICE_ROLE_NAME, date(2026, 12, 8), date(2027, 1, 15), ("TRK", "FRA"),
                 thread_id=1576715166668562562, review_forum_name="alc-pod-review",
-                weekly_pods=(WeeklyPod("FRA", ALC_WEEKEND_POD_START, PACIFIC, (SATURDAY, SUNDAY)),)),
+                weekly_pods=(WeeklyPod("FRA", ALC_WEEKEND_POD_START, PACIFIC, (SATURDAY, SUNDAY)),),
+                tournament_name=ARENA_LIMITED_CHAMPIONSHIP.name),
 )
+
+
+def current_practice_run(now: datetime) -> PracticeRun | None:
+    """The run being played, or the next one to start, until the last fixed pod of its last day begins"""
+    for run in PRACTICE_RUNS:
+        last_pods = run.fixed_pods_on(run.last_day)
+        ends_at = last_pods[-1].start if last_pods else datetime.combine(run.last_day, time.max, tzinfo=SCHEDULE_TZ)
+        if now < ends_at:
+            return run
+    return None
 
 
 def practice_on(day: date) -> PracticeDay | None:
