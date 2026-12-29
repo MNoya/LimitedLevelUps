@@ -664,6 +664,12 @@ class QueueSnapshot:
     def jump_url(self) -> str:
         return f"https://discord.com/channels/{self.guild_id}/{self.channel_id}/{self.message_id}"
 
+    @property
+    def close_button_url(self) -> str:
+        if self.thread_id is None or self.thread_message_id is None:
+            return self.jump_url
+        return f"https://discord.com/channels/{self.guild_id}/{self.thread_id}/{self.thread_message_id}"
+
 
 def queue_snapshot_sync(signal_id: str) -> QueueSnapshot | None:
     with SessionLocal() as session:
@@ -741,7 +747,7 @@ def queue_conflict_sync(guild_id: str, opener_id: str, set_code: str, now: datet
             return QueueConflict(CONFLICT_SAME_FORMAT, queue.name, queue.jump_url)
     for queue in queues:
         if queue.opened_by == opener_id:
-            return QueueConflict(CONFLICT_OWN_QUEUE, queue.name, queue.jump_url)
+            return QueueConflict(CONFLICT_OWN_QUEUE, queue.name, queue.close_button_url)
     if next_pod is None:
         return None
     url = f"https://discord.com/channels/{guild_id}/{next_pod.channel_id}/{next_pod.message_id}"

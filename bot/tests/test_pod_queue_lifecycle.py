@@ -82,6 +82,14 @@ def test_an_open_queue_blocks_its_format_and_its_opener(queue_id, opener, set_co
     assert (conflict.reason if conflict is not None else None) == reason
 
 
+def test_the_one_queue_limit_links_to_the_close_button_in_the_thread(queue_id):
+    pod_launch.set_thread_message_sync(queue_id, "9002")
+
+    conflict = pod_launch.queue_conflict_sync("7", "11", "TRK", OPENED_AT)
+
+    assert conflict.url == f"https://discord.com/channels/7/{THREAD_ID}/9002"
+
+
 def test_a_closed_queue_blocks_nobody(queue_id):
     pod_launch.expire_signal_sync(queue_id)
 

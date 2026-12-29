@@ -150,6 +150,8 @@ class PodQueueView(discord.ui.View):
             return
         await _handle_click(interaction, "leave")
 
+
+class PodQueueThreadView(PodQueueView):
     @discord.ui.button(label="Close", emoji="🗑️", style=discord.ButtonStyle.secondary, custom_id="pod_queue:close")
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
@@ -367,7 +369,7 @@ async def _open_queue_thread(message: discord.Message, name: str, signal_id: str
     try:
         thread = await message.create_thread(name=pod_launch.dedupe_thread_name(message.channel, name)[:100])
         await asyncio.to_thread(pod_launch.set_queue_thread_sync, signal_id, str(thread.id))
-        intro = await thread.send(QUEUE_THREAD_INTRO, view=PodQueueView())
+        intro = await thread.send(QUEUE_THREAD_INTRO, view=PodQueueThreadView())
         await asyncio.to_thread(pod_launch.set_thread_message_sync, signal_id, str(intro.id))
     except discord.HTTPException:
         log.warning(f"could not open the thread of queue {signal_id}", exc_info=True)
@@ -594,7 +596,7 @@ async def _set_thread_buttons(bot: commands.Bot, queue: QueueSnapshot, *, live: 
     if thread is None or queue.thread_message_id is None:
         return
     try:
-        await thread.get_partial_message(int(queue.thread_message_id)).edit(view=PodQueueView() if live else None)
+        await thread.get_partial_message(int(queue.thread_message_id)).edit(view=PodQueueThreadView() if live else None)
     except discord.HTTPException:
         log.warning(f"could not update the thread buttons of queue {queue.signal_id}", exc_info=True)
 
