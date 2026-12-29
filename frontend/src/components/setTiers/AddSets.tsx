@@ -94,7 +94,7 @@ export const AddSetsPicker = ({
                 <br />
                 SETS
               </h3>
-              <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5 md:grid-cols-8 xl:grid-cols-[repeat(15,minmax(0,1fr))]">
+              <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5 md:grid-cols-8 xl:grid-cols-[repeat(16,minmax(0,1fr))]">
                 {search.masters.map(pickerTile)}
               </div>
             </section>

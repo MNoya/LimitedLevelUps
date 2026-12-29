@@ -8,7 +8,7 @@ describe("searchNonArenaSets", () => {
 
     expect(codes).toContain("MIR");
     expect(codes).not.toContain("FIN");
-    expect(codes).not.toContain("MH2");
+    expect(codes).not.toContain("CLB");
   });
 
   it("lists Masters sets apart from the main sets", () => {
@@ -19,8 +19,8 @@ describe("searchNonArenaSets", () => {
   });
 
   it("finds the other draftable sets by code or name", () => {
-    expect(codesFor("mh2")).toEqual(["MH2"]);
-    expect(codesFor("modern horizons 2")).toEqual(["MH2"]);
+    expect(codesFor("clb")).toEqual(["CLB"]);
+    expect(codesFor("battle for baldur")).toEqual(["CLB"]);
   });
 
   it("leaves out sets older than Mirage but accepts their code", () => {
