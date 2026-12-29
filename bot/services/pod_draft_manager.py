@@ -84,6 +84,7 @@ from bot.services.mock_lobby_card import (
     build_mock_complete_view,
 )
 from bot.services.pod_confirm import POD_AIM, confirm_present_players_sync, plan_tables
+from bot.services.pod_seat_link import link_signed_up_seats_sync, signup_matches_sync
 from bot.services.pod_seat_list import PracticeSeatList
 from bot.services.pod_staging import claim_seated_players_sync, confirmed_first_roster_sync, pod_is_numbered
 from bot.services.pod_table_trim import Seat, seats_to_remove
@@ -1419,32 +1420,33 @@ class PodDraftManager:
         return None
 
     async def _classify_users(self, names: list[str]) -> list[tuple[str, str | None]]:
-        """Classify Draftmancer usernames against linked players, labelling an unmatched seat with a
-        guild member whose Discord name matches. The guild-member label is display only: it creates no
-        player row and drives no thread invite or attribution, so a name coincidence never persists.
+        """Classify Draftmancer usernames against linked players. A seat with no player row is labelled only when
+        it matches a signup of this pod, the same match that links it when the draft starts. A mock plays no
+        Arena games, so its seats take the name of any matching guild member.
 
         Leaves `self.new_drafters` holding the seats yet to finish a pod, which the lobby card marks."""
-        classified, self.new_drafters = await asyncio.to_thread(_classify_names_sync, names)
-        if not any(dn is None for _, dn in classified):
-            return classified
-        thread = await self._fetch_thread()
-        guild = thread.guild if thread is not None else None
-        if guild is None:
-            return classified
-        out: list[tuple[str, str | None]] = []
-        fresh: set[str] = set(self.new_drafters)
-        for arena, dn in classified:
-            if dn is not None:
-                out.append((arena, dn))
-                continue
-            member = _find_guild_member_for_arena(guild, arena)
-            if member is None:
-                out.append((arena, None))
-                continue
-            out.append((arena, member.display_name))
-            fresh.add(member.display_name)
-        self.new_drafters = frozenset(fresh)
-        return out
+        classified, new_drafters = await asyncio.to_thread(_classify_names_sync, names)
+        unlinked = [arena for arena, display_name in classified if display_name is None]
+        if self.kind == "mock":
+            labels = await self._guild_member_labels(unlinked)
+        elif unlinked:
+            matches = await asyncio.to_thread(signup_matches_sync, self.event_id, unlinked)
+            labels = {arena: signup.display_name for arena, signup in matches.items()}
+        else:
+            labels = {}
+        self.new_drafters = new_drafters | frozenset(labels.values())
+        return [(arena, display_name or labels.get(arena)) for arena, display_name in classified]
+
+    async def _guild_member_labels(self, arena_names: list[str]) -> dict[str, str]:
+        thread = await self._fetch_thread() if arena_names else None
+        if thread is None or thread.guild is None:
+            return {}
+        labels: dict[str, str] = {}
+        for arena_name in arena_names:
+            member = _find_guild_member_for_arena(thread.guild, arena_name)
+            if member is not None:
+                labels[arena_name] = member.display_name
+        return labels
 
     def player_session_users(self) -> list[dict]:
         """Session users that count as players: excludes the bot and anyone spectating, and collapses a
@@ -2838,6 +2840,7 @@ class PodDraftManager:
         await self._retire_team_vote_offer()
         await self._retire_round_robin_offer()
         await self._retire_format_poll_offer()
+        await self._link_signed_up_seats()
         await asyncio.to_thread(self._seed_participants_at_draft_start)
         notify_card_phase(self.bot, self.event_id)
         notify_pod_drafting(self.bot, self.event_id)
@@ -2880,6 +2883,19 @@ class PodDraftManager:
             await (post or thread.send)(content=f"⚠️ {refusal}")
         except Exception:
             log.warning("[DRAFT] start_refused.thread_post_error", exc_info=True)
+
+    async def _link_signed_up_seats(self) -> None:
+        if self.kind == "mock":
+            return
+        thread = await self._fetch_thread()
+        if thread is None:
+            return
+        try:
+            await asyncio.to_thread(
+                link_signed_up_seats_sync, self.event_id, self.non_bot_session_names(), thread.guild,
+            )
+        except Exception:
+            log.warning(f"[LINK] signup_seats.error event={self.event_id}", exc_info=True)
 
     def _seed_participants_at_draft_start(self) -> None:
         """Insert pod_draft_participants for every non-bot Draftmancer userName now that the draft
