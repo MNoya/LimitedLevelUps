@@ -9,6 +9,8 @@ import { useVisibleHeight } from "../../lib/use-visible-height";
 import type { PlayerIdentity, SetSummary } from "../../types/leaderboard";
 import { AAvatar } from "../Brand";
 import { PageShell } from "../PageShell";
+import { CommunityGaps } from "./CommunityGaps";
+import { ReleaseSortButton } from "./ReleaseSortButton";
 import { SetTiersBoard } from "./SetTiersBoard";
 import { SetTiersPhoneHeader } from "./SetTiersPhoneHeader";
 import { SetTiersShare } from "./SetTiersShare";
@@ -59,12 +61,18 @@ export const PlayerSetTiersBoard = ({
       sets={sets}
       tiers={tiers}
       edit={edit}
+      footer={edit ? <CommunityGaps sets={sets} tiers={tiers} /> : null}
       header={
         edit || !identity ? (
           <SetTiersHeading
             active="own"
             title={identity ? `${identity.displayName}'s Set Tier List` : "Set Tier List"}
-            action={<SetTiersShare identity={identity} sets={withPlacedNonArena(sets, tiers)} tiers={tiers} />}
+            action={
+              <>
+                <SetTiersShare identity={identity} sets={withPlacedNonArena(sets, tiers)} tiers={tiers} />
+                {edit ? <ReleaseSortButton sets={sets} tiers={tiers} edit={edit} /> : null}
+              </>
+            }
             signIn={onSignIn ? { label: "LOG IN TO SAVE YOUR LIST", onSignIn } : null}
           />
         ) : (

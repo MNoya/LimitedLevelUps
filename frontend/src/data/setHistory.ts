@@ -39,6 +39,8 @@ export const searchNonArenaSets = (query: string, arenaSets: SetSummary[]): SetS
 
 export const nonArenaSet = (code: string): SetSummary => SUMMARY_BY_CODE.get(code) ?? customSet(code);
 
+export const originalRelease = (set: SetSummary): string => SUMMARY_BY_CODE.get(set.code)?.startDate ?? set.startDate;
+
 export const realSetCodes = (arenaSets: SetSummary[]): string[] => [
   ...new Set([...arenaSets, ...HISTORIC_SETS].map((set) => set.code)),
 ];

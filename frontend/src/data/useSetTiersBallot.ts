@@ -1,6 +1,6 @@
 import { useAuth } from "../auth/useAuth";
 import { browserSetTiers, useBrowserSetTiers } from "./browserSetTiers";
-import { clearSet, placeSet, scoreSet, useOwnSetTiers, type SetTiersEdit } from "./setTiers";
+import { arrangeSets, clearSet, placeSet, scoreSet, useOwnSetTiers, type SetTiersEdit } from "./setTiers";
 
 export type SetTiersBallot = ReturnType<typeof useSetTiersBallot>;
 
@@ -25,4 +25,5 @@ const BROWSER_EDIT: SetTiersEdit = {
   place: (...placement) => browserSetTiers.update((tiers) => placeSet(tiers, ...placement)),
   score: (code, score) => browserSetTiers.update((tiers) => scoreSet(tiers, code, score)),
   clear: (code) => browserSetTiers.update((tiers) => clearSet(tiers, code)),
+  arrange: (order) => browserSetTiers.update((tiers) => arrangeSets(tiers, order)),
 };

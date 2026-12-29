@@ -66,8 +66,10 @@ const fitDesktopTiles = (
   }
   const tray = boxMetrics(trayBox);
   const trayTileGap = boxMetrics(trayTiles).gap;
+  const addSetsButton = trayBox.querySelector<HTMLElement>(":scope > button");
+  const buttonHeight = addSetsButton ? addSetsButton.offsetHeight + tray.gap : 0;
   for (let candidate = MAX_TRAY_TILE; candidate > MIN_TILE; candidate--) {
-    if (trayHeight(candidate, trayGroups, tray.chromeY, trayTileGap, tray.gap) > height) {
+    if (trayHeight(candidate, trayGroups, tray.chromeY + buttonHeight, trayTileGap, tray.gap) > height) {
       continue;
     }
     const tier = tierFor(candidate);

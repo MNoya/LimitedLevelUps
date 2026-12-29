@@ -54,12 +54,14 @@ export function SetTiersBoard({
   tiers,
   edit,
   header,
+  footer,
   voting,
 }: {
   sets: SetSummary[];
   tiers: SetTiers;
   edit: SetTiersEdit | null;
   header: ReactNode;
+  footer?: ReactNode;
   voting?: BoardVoting;
 }) {
   const [held, setHeld] = useState<string | null>(null);
@@ -175,7 +177,7 @@ export function SetTiersBoard({
     phone,
   );
 
-  return (
+  const board = (
     <div
       ref={rootRef}
       className={cn(
@@ -242,6 +244,12 @@ export function SetTiersBoard({
         </DragGhost>
       ) : null}
     </div>
+  );
+  return (
+    <>
+      {board}
+      {landscape ? null : footer}
+    </>
   );
 }
 

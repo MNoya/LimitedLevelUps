@@ -49,7 +49,7 @@ function tabClassName(active: boolean, size: TabSize = "default"): string {
 }
 
 const DIM_INACTIVE = "text-muted border-transparent hover:text-subtle";
-const CLEAR_INACTIVE = "text-subtle border-transparent hover:text-text";
+const CLEAR_INACTIVE = "text-subtle border-transparent hover:border-green/60 hover:bg-surface2/60 hover:text-white";
 const INACTIVE_CLASS: Record<TabSize, string> = {
   default: DIM_INACTIVE,
   section: DIM_INACTIVE,

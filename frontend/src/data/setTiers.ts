@@ -14,6 +14,7 @@ import {
   type Tier,
 } from "./setPoll";
 import { browserSetTiers } from "./browserSetTiers";
+import { originalRelease } from "./setHistory";
 import { signedInUserId } from "./setPollApi";
 import { supabase } from "./supabase";
 import { TierSaver, pendingSave } from "./tierSaver";
@@ -93,6 +94,14 @@ export const clearSet = (tiers: SetTiers, code: string): SetTiers => {
   return { scores, order: tiers.order.filter((other) => other !== code) };
 };
 
+export const releaseOrder = (sets: SetSummary[], tiers: SetTiers): string[] => {
+  const releases = new Map(sets.map((set) => [set.code, originalRelease(set)]));
+  const releaseOf = (code: string) => releases.get(code) || UNKNOWN_RELEASE;
+  return [...tiers.order].sort((a, b) => releaseOf(a).localeCompare(releaseOf(b)));
+};
+
+export const arrangeSets = (tiers: SetTiers, order: string[]): SetTiers => ({ scores: tiers.scores, order });
+
 export const withBrowserTiers = (own: SetTiers, browser: SetTiers): SetTiers => {
   let merged = own;
   for (const code of browser.order) {
@@ -107,6 +116,7 @@ export interface SetTiersEdit {
   place: (code: string, score: number, before: string | null, after: string | null) => void;
   score: (code: string, score: number) => void;
   clear: (code: string) => void;
+  arrange: (order: string[]) => void;
 }
 
 export const useOwnSetTiers = (enabled: boolean) => {
@@ -173,6 +183,7 @@ export const useOwnSetTiers = (enabled: boolean) => {
     place: (...placement) => setTiers((current) => current && placeSet(current, ...placement)),
     score: (code, score) => setTiers((current) => current && scoreSet(current, code, score)),
     clear: (code) => setTiers((current) => current && clearSet(current, code)),
+    arrange: (order) => setTiers((current) => current && arrangeSets(current, order)),
   };
 
   const save = () => saver.current?.flush() ?? Promise.resolve();
@@ -191,6 +202,7 @@ const ARENA_SETS_WITHOUT_BOARD: SetSummary[] = [
   ["KLR", "Kaladesh Remastered", "2020-11-12"],
 ].map(([code, name, startDate]) => ({ code, name, startDate, endDate: startDate, isActive: false }));
 
+const UNKNOWN_RELEASE = "9999";
 const SAVE_DELAY_MS = 600;
 const EMPTY_TIERS: SetTiers = { scores: {}, order: [] };
 

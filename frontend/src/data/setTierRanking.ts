@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { SetSummary } from "../types/leaderboard";
 import { nonArenaSet, realSetCodes } from "./setHistory";
-import { SKIP_TIER, tierOfAverage } from "./setPoll";
+import { SKIP_TIER, TIERS, tierOfAverage, tierOfVote, type Ballot, type Tier } from "./setPoll";
 import type { SetTiers } from "./setTiers";
 import { SET_TIER_RANKING_QUERY } from "./setTiersMeta";
 import { supabase } from "./supabase";
@@ -57,6 +57,46 @@ export const rankSets = (rows: RankingRow[], arenaSets: SetSummary[]): Community
   return { ranked, pending };
 };
 
+export interface CommunityGap {
+  entry: RankedSet;
+  own: Tier;
+  community: Tier;
+}
+
+export const hasEnoughToCompare = (ownScores: Ballot): boolean =>
+  Object.values(ownScores).filter((score) => score !== SKIP_TIER.score).length >= MIN_SETS_TO_COMPARE;
+
+export const communityGaps = (ownScores: Ballot, ranked: RankedSet[]): CommunityGap[] => {
+  if (!hasEnoughToCompare(ownScores)) {
+    return [];
+  }
+  const gaps = [];
+  for (const entry of ranked) {
+    const score = ownScores[entry.set.code];
+    if (score === undefined || score === SKIP_TIER.score) {
+      continue;
+    }
+    const own = tierOfVote(score);
+    const community = tierOfAverage(entry.average);
+    const tiersAbove = TIERS.indexOf(community) - TIERS.indexOf(own);
+    if (Math.abs(tiersAbove) >= MIN_TIERS_APART) {
+      gaps.push({
+        entry,
+        own,
+        community,
+        likedMore: tiersAbove > 0,
+        tiersApart: Math.abs(tiersAbove),
+        pointsApart: Math.abs(score - entry.average),
+      });
+    }
+  }
+  gaps.sort(
+    (a, b) =>
+      Number(b.likedMore) - Number(a.likedMore) || b.tiersApart - a.tiersApart || b.pointsApart - a.pointsApart,
+  );
+  return gaps.slice(0, MOST_GAPS_SHOWN).map(({ entry, own, community }) => ({ entry, own, community }));
+};
+
 export const communityTiers = (ranked: RankedSet[], pending: PendingSet[]): SetTiers => {
   const scores: Record<string, number> = {};
   for (const { set, average } of ranked) {
@@ -69,6 +109,9 @@ export const communityTiers = (ranked: RankedSet[], pending: PendingSet[]): SetT
 };
 
 export const MIN_VOTES = 5;
+const MIN_SETS_TO_COMPARE = 8;
+const MIN_TIERS_APART = 2;
+const MOST_GAPS_SHOWN = 12;
 
 export interface RankingRow {
   set_code: string;

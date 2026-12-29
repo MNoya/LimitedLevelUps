@@ -46,7 +46,7 @@ export function TierRow({
       onClick={onClick}
       className={cn(
         "relative flex select-none bg-surface transition-colors",
-        evenGaps ? "flex-none" : "min-h-0 flex-[1_1_auto]",
+        evenGaps ? "flex-[1_0_auto]" : "min-h-0 flex-[1_1_auto]",
         choosing && "cursor-pointer",
         targeted && "bg-surface2",
       )}
