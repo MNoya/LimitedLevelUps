@@ -78,7 +78,11 @@ const GapItem = ({ gap, images }: { gap: CommunityGap; images: CardImages }) => 
 
 const Matchup = ({ gap: { entry, own, community }, images }: { gap: CommunityGap; images: CardImages }) => (
   <span aria-hidden className="flex h-full items-stretch">
-    <TierChip key={`own-${own.label}`} tier={own} className="w-[18px] animate-fadeIn text-[18px] lg:w-10 lg:text-[34px]" />
+    <TierChip
+      key={`own-${own.label}`}
+      tier={own}
+      className="w-[18px] animate-fadeIn text-[18px] lg:w-10 lg:text-[34px]"
+    />
     <span className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden lg:px-3">
       <BlurredSetArt set={entry.set} images={images} />
       <span className="relative flex flex-col items-center gap-1 lg:hidden">

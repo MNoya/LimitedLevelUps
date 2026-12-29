@@ -453,8 +453,8 @@ const scrollNearEdge = (under: Element | null, y: number): boolean => {
 
 const SWIPE_CLASS = { x: "touch-pan-x", y: "touch-pan-y" };
 const PLACEHOLDER = "placeholder";
-const TILE_ATTR = "data-tile";
-const LIFTED_ATTR = "data-lifted";
+export const TILE_ATTR = "data-tile";
+export const LIFTED_ATTR = "data-lifted";
 const GLIDE_MS = 150;
 const DRAG_THRESHOLD_PX = 6;
 const HOLD_MS = 300;

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { ALL_TIERS, SKIP_TIER } from "../../data/setPoll";
 import { isPlaced, tierMembers, type SetTiers } from "../../data/setTiers";
+import { rowWithUsedMarkers, type RowEntry } from "../../data/tierSteps";
 import type { PlayerIdentity, SetSummary } from "../../types/leaderboard";
 import { ShareButton, ShareTierListModal, useTierListImage, type ShareCardSpec } from "../setPoll/ShareTierList";
 import { DIDNT_PLAY_CAPTION } from "./parts";
-import { renderSetShareTile } from "./shareTile";
+import { renderShareEntry, shareEntryWidth } from "./shareTile";
 
 export function SetTiersShare({
   identity,
@@ -19,10 +20,11 @@ export function SetTiersShare({
   const [includeDidntPlay, setIncludeDidntPlay] = useState(true);
   const members = tierMembers(sets, tiers);
   const hasDidntPlay = members.get(SKIP_TIER)!.length > 0;
-  const rows = ALL_TIERS.map((tier) => ({ tier, sets: members.get(tier)! })).filter(
-    (row) => row.tier !== SKIP_TIER || (hasDidntPlay && includeDidntPlay),
-  );
-  const spec: ShareCardSpec<SetSummary> = {
+  const rows = ALL_TIERS.filter((tier) => tier !== SKIP_TIER || (hasDidntPlay && includeDidntPlay)).map((tier) => ({
+    tier,
+    sets: rowWithUsedMarkers(tier, members.get(tier)!, tiers.steps),
+  }));
+  const spec: ShareCardSpec<RowEntry> = {
     owner: identity ? { username: identity.displayName, avatarUrl: identity.avatarUrl } : null,
     title: <span className="text-green">SET TIER LIST</span>,
     anonymousTitle: (
@@ -36,7 +38,8 @@ export function SetTiersShare({
     skipCaption: DIDNT_PLAY_CAPTION,
     oneLinePerTier: true,
     ready: true,
-    renderTile: renderSetShareTile,
+    tileWidth: shareEntryWidth,
+    renderTile: renderShareEntry,
   };
   const image = useTierListImage(rows, spec, sharing);
 

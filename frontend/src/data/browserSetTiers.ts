@@ -33,7 +33,7 @@ const EMPTY: SetTiers = { scores: {}, order: [] };
 
 const readStored = (): SetTiers => {
   const stored = readJson<Partial<SetTiers>>(STORAGE_KEY, {});
-  return stored.scores && Array.isArray(stored.order) ? { scores: stored.scores, order: stored.order } : EMPTY;
+  return stored.scores && Array.isArray(stored.order) ? { scores: stored.scores, order: stored.order, steps: stored.steps } : EMPTY;
 };
 
 export const browserSetTiers = new BrowserSetTiers();

@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from collections.abc import Iterable
 from typing import Any
 
@@ -119,7 +120,7 @@ MY_ACCOUNTS_SQL = """
 """
 MY_PLAYER_SQL = "SELECT slug FROM players WHERE active AND discord_id = :discord_id"
 PLAYER_SET_TIERS_SQL = """
-    SELECT p.slug, t.set_code, t.score, t.position, p.display_name, NULL AS avatar_url
+    SELECT p.slug, t.set_code, t.score, t.position, p.display_name, NULL AS avatar_url, t.step
     FROM set_tiers t
     JOIN players p ON p.active AND p.discord_id = :discord_id
     WHERE t.user_id = :dev_user
@@ -137,6 +138,8 @@ def _json_default(value: Any) -> Any:
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
         return float(value)
+    if isinstance(value, uuid.UUID):
+        return str(value)
     raise TypeError(f"cannot serialize {type(value).__name__}")
 
 

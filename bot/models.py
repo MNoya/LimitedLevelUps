@@ -341,11 +341,13 @@ class SetTier(Base):
     set_code   = Column(Text, nullable=False)
     score      = Column(SmallInteger, nullable=False)
     position   = Column(SmallInteger, nullable=False, server_default="0")
+    step       = Column(SmallInteger, nullable=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     __table_args__ = (
         PrimaryKeyConstraint("user_id", "set_code"),
         CheckConstraint("score IN (10, 8, 6, 4, 2, 1, 0)", name="set_tiers_score"),
+        CheckConstraint("step IN (1, 0, -1)", name="set_tiers_step"),
         CheckConstraint("set_code ~ '^[A-Z0-9]{3,5}$'", name="set_tiers_code"),
     )
 

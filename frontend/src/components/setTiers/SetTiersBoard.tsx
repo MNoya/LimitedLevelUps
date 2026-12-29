@@ -9,11 +9,22 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { ALL_TIERS, SKIP_TIER, TIERS } from "../../data/setPoll";
+import { ALL_TIERS, SKIP_TIER, TIERS, type Tier } from "../../data/setPoll";
 import { MOUSE_HOVERS } from "../../lib/pointer";
 import { useAddedSets } from "../../data/addedSets";
 import { nonArenaSet, withPlacedNonArena } from "../../data/setHistory";
 import { isPlaced, tierMembers, type SetTiers, type SetTiersEdit } from "../../data/setTiers";
+import {
+  dropSpot,
+  insideRow,
+  isMarker,
+  markerFromCode,
+  plainSpot,
+  rowWithMarkers,
+  stepsWithMarkerAt,
+  type RowEntry,
+  type StepMarker,
+} from "../../data/tierSteps";
 import { PLAYER_PAGE_MOBILE_BREAKPOINT, useIsLandscapePhone, useIsMobile } from "../../lib/use-is-mobile";
 import { cn } from "../../lib/utils";
 import type { SetSummary } from "../../types/leaderboard";
@@ -22,7 +33,6 @@ import {
   SetTile,
   TRAY,
   TierRow,
-  dropNeighbors,
   rowEntries,
   usePointerDrag,
   type DropTarget,
@@ -30,6 +40,8 @@ import {
   type Swipe,
 } from "../setPoll/tierParts";
 import { useTileFit } from "./boardTileFit";
+import { SplitTierButton } from "./SplitTierButton";
+import { MARKER_SIZE, MarkerFace, StepMarkerTile } from "./StepMarkerTile";
 import { DIDNT_PLAY_CAPTION, GlyphFace } from "./parts";
 import { HeadingRow } from "./SetTiersHeading";
 import { SetNameTooltip } from "./SetNameTooltip";
@@ -75,12 +87,18 @@ export function SetTiersBoard({
   const landscape = useIsLandscapePhone() && phone;
   const layout: TrayLayout = landscape ? "side" : phone ? "dock" : "desktop";
   const members = useMemo(() => tierMembers(withPlacedNonArena(sets, tiers), tiers), [sets, tiers]);
+  const rowsByTier = useMemo(
+    () => new Map(ALL_TIERS.map((tier) => [tier, rowWithMarkers(tier, members.get(tier)!, tiers.steps)])),
+    [members, tiers.steps],
+  );
   const dragging = Boolean(drag?.active);
   const tooltipOff = dragging && MOUSE_HOVERS;
-  const target = dragging ? drag!.target : null;
-  const choosing = held !== null || dragging;
   const draggedCode = drag?.active ? drag.code : undefined;
-  const dragged = draggedCode === undefined ? undefined : setByCode(sets, draggedCode);
+  const draggedMarker = markerFromCode(draggedCode);
+  const dropsHere = !draggedMarker || drag?.target?.zone === draggedMarker.tierLabel;
+  const target = dragging && dropsHere ? drag!.target : null;
+  const choosing = held !== null || (dragging && !draggedMarker);
+  const dragged = draggedCode === undefined || draggedMarker ? undefined : setByCode(sets, draggedCode);
   const moved = voting ? undefined : dragged;
   const rows = edit || members.get(SKIP_TIER)!.length > 0 ? ALL_TIERS : TIERS;
 
@@ -91,6 +109,13 @@ export function SetTiersBoard({
         return;
       }
       const tier = ALL_TIERS.find((candidate) => candidate.label === target.zone);
+      const marker = markerFromCode(code);
+      if (marker) {
+        if (tier && tier.label === marker.tierLabel) {
+          edit?.setSteps(stepsWithMarkerAt(rowsByTier.get(tier)!, marker, target.index));
+        }
+        return;
+      }
       if (voting && tier) {
         voting.onVote(code, tier.score);
       }
@@ -104,10 +129,11 @@ export function SetTiersBoard({
         }
         return;
       }
-      const { before, after } = dropNeighbors(members.get(tier)!, code, target.index);
-      edit.place(code, tier.score, before, after);
+      const row = rowsByTier.get(tier)!;
+      const spot = target.index === ROW_END ? plainSpot(row, code) : dropSpot(row, code, target.index);
+      edit.place(code, tier.score, spot.before, spot.after, spot.step);
     },
-    [voting, edit, sets, members, setAdded],
+    [voting, edit, sets, rowsByTier, setAdded],
   );
 
   const editableTile = useCallback(
@@ -138,6 +164,22 @@ export function SetTiersBoard({
     </Fragment>
   );
 
+  const markerTile = (marker: StepMarker, tier: Tier, row: RowEntry[]) => {
+    const movable = edit !== null && marker.step !== 1;
+    return (
+      <StepMarkerTile
+        key={marker.code}
+        marker={marker}
+        tier={tier}
+        lifted={draggedCode === marker.code}
+        onPointerDown={movable ? (event) => startDrag(marker.code, event, { onTap: () => undefined }) : undefined}
+        onNudge={
+          movable ? (places) => edit.setSteps(stepsWithMarkerAt(row, marker, row.indexOf(marker) + places)) : undefined
+        }
+      />
+    );
+  };
+
   const trayTile = useCallback(
     (set: SetSummary) => {
       const swipe = TRAY_SWIPE[layout];
@@ -163,6 +205,7 @@ export function SetTiersBoard({
   const rowCounts = rows.map(
     (tier) =>
       members.get(tier)!.filter((set) => set.code !== moved?.code).length +
+      (rowsByTier.get(tier)!.some(isMarker) ? MARKERS_WIDTH_IN_TILES : 0) +
       (moved && target?.zone === tier.label ? 1 : 0) +
       (voting && tier === SKIP_TIER ? 1 : 0),
   );
@@ -205,15 +248,29 @@ export function SetTiersBoard({
               choosing={choosing}
               droppable={!(voting && tier === SKIP_TIER)}
               evenGaps
-              onClick={() => held && place(held, { zone: tier.label, index: Number.MAX_SAFE_INTEGER })}
+              onClick={() => held && place(held, { zone: tier.label, index: ROW_END })}
+              corner={
+                edit && !choosing && tier !== SKIP_TIER && members.get(tier)!.length > 1 ? (
+                  <SplitTierButton
+                    tier={tier}
+                    split={rowsByTier.get(tier)!.some(isMarker)}
+                    onToggle={() => (rowsByTier.get(tier)!.some(isMarker) ? edit.join(tier) : edit.split(tier))}
+                  />
+                ) : null
+              }
             >
-              {rowEntries({
+              {rowEntries<RowEntry>({
                 tier,
-                members: members.get(tier)!,
-                draggedCode: moved?.code,
-                target: voting ? null : target,
-                tile: (set) => (edit ? editableTile(set) : readOnlyTile(set)),
-                sizeClass: SQUARE_TILE,
+                members: rowsByTier.get(tier)!,
+                draggedCode: draggedMarker?.code ?? moved?.code,
+                target: voting || !target ? null : { ...target, index: insideRow(rowsByTier.get(tier)!, target.index) },
+                tile: (entry) => {
+                  if (isMarker(entry)) {
+                    return markerTile(entry, tier, rowsByTier.get(tier)!);
+                  }
+                  return edit ? editableTile(entry) : readOnlyTile(entry);
+                },
+                sizeClass: draggedMarker ? MARKER_SIZE : SQUARE_TILE,
               })}
               {tier === SKIP_TIER ? voting?.lastTile : null}
             </TierRow>
@@ -241,6 +298,14 @@ export function SetTiersBoard({
       {drag && dragged ? (
         <DragGhost drag={dragRef.current ?? drag} ghostRef={ghostRef}>
           <BoardFace set={dragged} />
+        </DragGhost>
+      ) : null}
+      {drag && draggedMarker ? (
+        <DragGhost drag={dragRef.current ?? drag} ghostRef={ghostRef}>
+          <MarkerFace
+            marker={draggedMarker}
+            tier={TIERS.find((candidate) => candidate.label === draggedMarker.tierLabel)!}
+          />
         </DragGhost>
       ) : null}
     </div>
@@ -326,3 +391,5 @@ const setByCode = (arenaSets: SetSummary[], code: string): SetSummary =>
 
 const TRAY_SWIPE: Partial<Record<TrayLayout, Swipe>> = { dock: "x", side: "y" };
 const SQUARE_TILE = "size-[var(--tile-h)]";
+const ROW_END = Number.MAX_SAFE_INTEGER;
+const MARKERS_WIDTH_IN_TILES = 2;

@@ -18,11 +18,13 @@ import { originalRelease } from "./setHistory";
 import { signedInUserId } from "./setPollApi";
 import { supabase } from "./supabase";
 import { TierSaver, pendingSave } from "./tierSaver";
+import { inStepOrder, isSplit, type Step, type Steps } from "./tierSteps";
 import { isRealSeasonSet, parseLocalDate } from "./utils";
 
 export interface SetTiers {
   scores: Ballot;
   order: string[];
+  steps?: Steps;
 }
 
 export const rankableSets = (sets: SetSummary[], today: Date = new Date()): SetSummary[] => {
@@ -37,18 +39,22 @@ export const rankableSets = (sets: SetSummary[], today: Date = new Date()): SetS
 };
 
 export const setsInTier = (tiers: SetTiers, tier: Tier): string[] =>
-  tiers.order.filter((code) => isPlaced(tiers, code) && tierOfVote(tiers.scores[code]) === tier);
+  inStepOrder(
+    tiers.order.filter((code) => isPlaced(tiers, code) && tierOfVote(tiers.scores[code]) === tier),
+    tiers.steps,
+  );
 
 export const isPlaced = (tiers: SetTiers, code: string) => code in tiers.scores;
 
 export const tierMembers = (sets: SetSummary[], tiers: SetTiers): Map<Tier, SetSummary[]> => {
   const byCode = new Map(sets.map((set) => [set.code, set]));
-  const members = new Map<Tier, SetSummary[]>(ALL_TIERS.map((tier) => [tier, []]));
-  for (const code of tiers.order) {
-    const set = byCode.get(code);
-    if (set && isPlaced(tiers, code)) {
-      members.get(tierOfVote(tiers.scores[code]))!.push(set);
-    }
+  const members = new Map<Tier, SetSummary[]>();
+  for (const tier of ALL_TIERS) {
+    const placed = setsInTier(tiers, tier).map((code) => byCode.get(code));
+    members.set(
+      tier,
+      placed.filter((set) => set !== undefined),
+    );
   }
   return members;
 };
@@ -69,7 +75,7 @@ export const topSets = (tiers: SetTiers, count: number): string[] => {
 export const usePlayerSetTiers = (slug: string | undefined, enabled = true) =>
   useQuery({
     queryKey: playerTiersKey(slug),
-    queryFn: () => readTiers(supabase?.from("public_player_set_tiers").select(TIER_COLUMNS).eq("slug", slug!)),
+    queryFn: () => readTiers(supabase?.from("public_player_set_tiers").select("*").eq("slug", slug!)),
     enabled: !!slug && enabled,
     staleTime: 60_000,
   });
@@ -80,10 +86,20 @@ export const placeSet = (
   score: number,
   before: string | null,
   after: string | null,
-): SetTiers => ({
-  scores: { ...tiers.scores, [code]: score },
-  order: placeInOrder(tiers.order, code, before, after),
-});
+  step: Step = 0,
+): SetTiers => {
+  const others = setsInTier(tiers, tierOfVote(score)).filter((other) => other !== code);
+  const steps = { ...tiers.steps };
+  delete steps[code];
+  if (isSplit(others, steps)) {
+    steps[code] = step;
+  }
+  return {
+    scores: { ...tiers.scores, [code]: score },
+    order: placeInOrder(tiers.order, code, before, after),
+    steps,
+  };
+};
 
 export const scoreSet = (tiers: SetTiers, code: string, score: number): SetTiers =>
   tiers.scores[code] === score ? tiers : placeSet(tiers, code, score, null, null);
@@ -91,7 +107,9 @@ export const scoreSet = (tiers: SetTiers, code: string, score: number): SetTiers
 export const clearSet = (tiers: SetTiers, code: string): SetTiers => {
   const scores = { ...tiers.scores };
   delete scores[code];
-  return { scores, order: tiers.order.filter((other) => other !== code) };
+  const steps = { ...tiers.steps };
+  delete steps[code];
+  return { scores, order: tiers.order.filter((other) => other !== code), steps };
 };
 
 export const releaseOrder = (sets: SetSummary[], tiers: SetTiers): string[] => {
@@ -100,24 +118,66 @@ export const releaseOrder = (sets: SetSummary[], tiers: SetTiers): string[] => {
   return [...tiers.order].sort((a, b) => releaseOf(a).localeCompare(releaseOf(b)));
 };
 
-export const arrangeSets = (tiers: SetTiers, order: string[]): SetTiers => ({ scores: tiers.scores, order });
+export const arrangeSets = (tiers: SetTiers, order: string[]): SetTiers => ({ ...tiers, order });
+
+export const splitTier = (tiers: SetTiers, tier: Tier): SetTiers => {
+  const steps: Steps = {};
+  for (const code of setsInTier(tiers, tier)) {
+    steps[code] = 0;
+  }
+  return { ...tiers, steps: { ...tiers.steps, ...steps } };
+};
+
+export const joinTier = (tiers: SetTiers, tier: Tier): SetTiers => {
+  const joined = setsInTier(tiers, tier);
+  const members = new Set(joined);
+  const steps = { ...tiers.steps };
+  for (const code of joined) {
+    delete steps[code];
+  }
+  let next = 0;
+  const order = tiers.order.map((code) => (members.has(code) ? joined[next++] : code));
+  return { ...tiers, order, steps };
+};
+
+export const setSteps = (tiers: SetTiers, steps: Steps): SetTiers => ({
+  ...tiers,
+  steps: { ...tiers.steps, ...steps },
+});
 
 export const withBrowserTiers = (own: SetTiers, browser: SetTiers): SetTiers => {
   let merged = own;
   for (const code of browser.order) {
     if (!isPlaced(own, code)) {
       merged = placeSet(merged, code, browser.scores[code], null, null);
+      const step = browser.steps?.[code];
+      if (step !== undefined) {
+        merged = setSteps(merged, { [code]: step });
+      }
     }
   }
   return merged;
 };
 
 export interface SetTiersEdit {
-  place: (code: string, score: number, before: string | null, after: string | null) => void;
+  place: (code: string, score: number, before: string | null, after: string | null, step?: Step) => void;
   score: (code: string, score: number) => void;
   clear: (code: string) => void;
   arrange: (order: string[]) => void;
+  split: (tier: Tier) => void;
+  join: (tier: Tier) => void;
+  setSteps: (steps: Steps) => void;
 }
+
+export const editTiersWith = (update: (change: (tiers: SetTiers) => SetTiers) => void): SetTiersEdit => ({
+  place: (...placement) => update((tiers) => placeSet(tiers, ...placement)),
+  score: (code, score) => update((tiers) => scoreSet(tiers, code, score)),
+  clear: (code) => update((tiers) => clearSet(tiers, code)),
+  arrange: (order) => update((tiers) => arrangeSets(tiers, order)),
+  split: (tier) => update((tiers) => splitTier(tiers, tier)),
+  join: (tier) => update((tiers) => joinTier(tiers, tier)),
+  setSteps: (steps) => update((tiers) => setSteps(tiers, steps)),
+});
 
 export const useOwnSetTiers = (enabled: boolean) => {
   const queryClient = useQueryClient();
@@ -131,7 +191,7 @@ export const useOwnSetTiers = (enabled: boolean) => {
       return;
     }
     let cancelled = false;
-    const readOwn = () => readTiers(supabase?.from("set_tiers").select(TIER_COLUMNS));
+    const readOwn = () => readTiers(supabase?.from("set_tiers").select("*"));
     pendingSave()
       .then(readOwn)
       .then(
@@ -179,12 +239,7 @@ export const useOwnSetTiers = (enabled: boolean) => {
     };
   }, []);
 
-  const edit: SetTiersEdit = {
-    place: (...placement) => setTiers((current) => current && placeSet(current, ...placement)),
-    score: (code, score) => setTiers((current) => current && scoreSet(current, code, score)),
-    clear: (code) => setTiers((current) => current && clearSet(current, code)),
-    arrange: (order) => setTiers((current) => current && arrangeSets(current, order)),
-  };
+  const edit = editTiersWith((change) => setTiers((current) => current && change(current)));
 
   const save = () => saver.current?.flush() ?? Promise.resolve();
 
@@ -208,7 +263,9 @@ const EMPTY_TIERS: SetTiers = { scores: {}, order: [] };
 
 const playerTiersKey = (slug: string | undefined) => [PLAYER_SET_TIERS_QUERY, slug];
 
-const TIER_COLUMNS = "set_code,score,position";
+interface TierRowData extends BallotRow {
+  step?: Step | null;
+}
 
 const readTiers = async (
   query: PromiseLike<{ data: unknown[] | null; error: Error | null }> | undefined,
@@ -218,21 +275,40 @@ const readTiers = async (
   }
   const { data, error } = await query;
   if (error) throw error;
-  return ballotFromRows((data ?? []) as BallotRow[]);
+  const rows = (data ?? []) as TierRowData[];
+  const steps: Steps = {};
+  for (const { set_code, step } of rows) {
+    if (step !== null && step !== undefined) {
+      steps[set_code] = step;
+    }
+  }
+  return { ...ballotFromRows(rows), steps };
 };
+
+export const changedRows = (tiers: SetTiers, previous: SetTiers): TierRowData[] => {
+  const savesSteps = hasSteps(tiers) || hasSteps(previous);
+  const rows: TierRowData[] = [];
+  for (const [position, code] of tiers.order.entries()) {
+    const unchanged =
+      previous.scores[code] === tiers.scores[code] &&
+      previous.order.indexOf(code) === position &&
+      previous.steps?.[code] === tiers.steps?.[code];
+    if (!unchanged) {
+      const row = { set_code: code, score: tiers.scores[code], position };
+      rows.push(savesSteps ? { ...row, step: tiers.steps?.[code] ?? null } : row);
+    }
+  }
+  return rows;
+};
+
+const hasSteps = (tiers: SetTiers) => Object.keys(tiers.steps ?? {}).length > 0;
 
 const saveSetTiers = async (tiers: SetTiers, previous: SetTiers): Promise<void> => {
   if (!supabase) {
     return;
   }
   const userId = await signedInUserId();
-  const rows = [];
-  for (const [position, code] of tiers.order.entries()) {
-    const unchanged = previous.scores[code] === tiers.scores[code] && previous.order.indexOf(code) === position;
-    if (!unchanged) {
-      rows.push({ user_id: userId, set_code: code, score: tiers.scores[code], position });
-    }
-  }
+  const rows = changedRows(tiers, previous).map((row) => ({ user_id: userId, ...row }));
   if (rows.length > 0) {
     const { error } = await supabase.from("set_tiers").upsert(rows, { onConflict: "user_id,set_code" });
     if (error) throw error;
