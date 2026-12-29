@@ -12,6 +12,7 @@ import { useAuth } from "../../auth/useAuth";
 import type { AuthUser } from "../../auth/AuthContext";
 import { AAvatar, ALogo } from "../Brand";
 import { DisplayUrl } from "../wrapped/shareCanvas";
+import { fitLines } from "./shareLines";
 import { TILE_ASPECT, fitTileHeight } from "./tileFit";
 
 interface ShareRow<S extends ShareSet> {
@@ -30,6 +31,7 @@ export interface ShareCardSpec<S extends ShareSet> {
   url: string;
   fileName: string;
   tileAspect: number;
+  tileWidth?: (set: S, height: number) => number;
   skipCaption: ReactNode;
   oneLinePerTier: boolean;
   ready: boolean;
@@ -312,19 +314,19 @@ function ModalAction({
 type Voter = Pick<AuthUser, "username" | "avatarUrl">;
 
 function ShareCard<S extends ShareSet>({ rows, spec }: { rows: ShareRow<S>[]; spec: ShareCardSpec<S> }) {
-  const { width, tileHeight, linesPerRow } = cardLayout(rows, spec);
-  const urlBelowBoard = skippedCount(rows) > 2;
+  const { width, height, boardHeight, tileHeight, lines, roomAtBottomRight } = cardLayout(rows, spec);
+  const urlBelowBoard = skippedCount(rows) > 2 || roomAtBottomRight < URL_WIDTH;
   return (
     <div
       className="relative flex flex-col bg-bg text-text"
-      style={{ width, height: CARD.height, padding: CARD.padding, gap: CARD.sectionGap }}
+      style={{ width, height, padding: CARD.padding, gap: CARD.sectionGap }}
     >
       {spec.owner ? (
         <VoterHeader voter={spec.owner} title={spec.title} />
       ) : (
         <AnonymousHeader title={spec.anonymousTitle ?? spec.title} />
       )}
-      <div className="relative flex flex-col" style={{ height: CARD.boardHeight, gap: CARD.rowGap }}>
+      <div className="relative flex flex-col" style={{ height: boardHeight, gap: CARD.rowGap }}>
         {rows.map(({ tier, sets }, rowIndex) => (
           <div key={tier.label} className="flex min-h-0 flex-[1_1_auto] bg-surface">
             <span
@@ -338,12 +340,12 @@ function ShareCard<S extends ShareSet>({ rows, spec }: { rows: ShareRow<S>[]; sp
             >
               {tier === SKIP_TIER ? spec.skipCaption : tier.label}
             </span>
-            {linesPerRow ? (
+            {lines ? (
               <div
                 className="flex flex-1 flex-col justify-center"
                 style={{ padding: CARD.boxPadding, gap: CARD.tileGap }}
               >
-                {splitIntoLines(sets, linesPerRow[rowIndex]).map((line, lineIndex) => (
+                {lines[rowIndex].map((line, lineIndex) => (
                   <div key={lineIndex} className="flex" style={{ gap: CARD.tileGap, height: tileHeight }}>
                     {line.map((set) => spec.renderTile(set, tileHeight))}
                   </div>
@@ -367,72 +369,37 @@ function ShareCard<S extends ShareSet>({ rows, spec }: { rows: ShareRow<S>[]; sp
 }
 
 function cardLayout<S extends ShareSet>(rows: ShareRow<S>[], spec: ShareCardSpec<S>) {
-  const counts = rows.map((row) => row.sets.length);
-  if (!spec.oneLinePerTier) {
-    const tileHeight = fitTileHeight({
-      boardHeight: CARD.boardHeight,
-      rowGap: CARD.rowGap,
-      boxWidth: CARD.boxWidth,
-      boxChrome: CARD.boxPadding * 2,
-      tileGap: CARD.tileGap,
-      counts,
-      aspect: spec.tileAspect,
-    });
-    return { width: CARD.width, height: CARD.height, tileHeight, linesPerRow: null };
-  }
-  const linesPerRow = counts.map(() => 1);
-  let tileHeight = lineTileHeight(linesPerRow);
-  for (;;) {
-    const fullest = fullestRow(counts, linesPerRow);
-    const fits = tilesOnLine(counts[fullest], linesPerRow[fullest]) <= tilesPerLine(tileHeight, spec.tileAspect);
-    if (fits || linesPerRow[fullest] === MAX_LINES_PER_TIER) {
-      break;
+  if (spec.oneLinePerTier) {
+    const tileWidth = spec.tileWidth ?? ((_set: S, height: number) => height * spec.tileAspect);
+    const layout = fitLines(
+      rows.map((row) => row.sets),
+      tileWidth,
+      LINE_CANVAS,
+    );
+    let roomAtBottomRight = layout.width - LINE_CANVAS.chromeX;
+    for (const set of layout.lines.at(-1)?.at(-1) ?? []) {
+      roomAtBottomRight -= tileWidth(set, layout.tileHeight) + CARD.tileGap;
     }
-    linesPerRow[fullest] += 1;
-    tileHeight = lineTileHeight(linesPerRow);
+    return { ...layout, roomAtBottomRight };
   }
-  let widest = 0;
-  counts.forEach((count, index) => {
-    widest = Math.max(widest, tilesOnLine(count, linesPerRow[index]));
+  const tileHeight = fitTileHeight({
+    boardHeight: CARD.boardHeight,
+    rowGap: CARD.rowGap,
+    boxWidth: CARD.boxWidth,
+    boxChrome: CARD.boxPadding * 2,
+    tileGap: CARD.tileGap,
+    counts: rows.map((row) => row.sets.length),
+    aspect: spec.tileAspect,
   });
-  const tilesWidth = widest * tileHeight * spec.tileAspect + Math.max(0, widest - 1) * CARD.tileGap;
-  const width = Math.max(CARD.width, Math.ceil(CARD.width - CARD.boxWidth + tilesWidth) + ROUNDING_SLACK_PX);
-  return { width, height: CARD.height, tileHeight, linesPerRow };
+  return {
+    width: CARD.width,
+    height: CARD.height,
+    boardHeight: CARD.boardHeight,
+    tileHeight,
+    lines: null,
+    roomAtBottomRight: CARD.boxWidth,
+  };
 }
-
-const lineTileHeight = (linesPerRow: number[]) => {
-  let lines = 0;
-  for (const rowLines of linesPerRow) {
-    lines += rowLines;
-  }
-  const rowChrome = CARD.rowGap * (linesPerRow.length - 1) + CARD.boxPadding * 2 * linesPerRow.length;
-  const lineGaps = CARD.tileGap * (lines - linesPerRow.length);
-  return Math.floor((CARD.boardHeight - rowChrome - lineGaps) / lines);
-};
-
-const tilesPerLine = (tileHeight: number, aspect: number) =>
-  Math.floor((CARD.boxWidth + CARD.tileGap) / (tileHeight * aspect + CARD.tileGap));
-
-const tilesOnLine = (count: number, lines: number) => Math.ceil(count / lines);
-
-const fullestRow = (counts: number[], linesPerRow: number[]): number => {
-  let fullest = 0;
-  counts.forEach((count, index) => {
-    if (tilesOnLine(count, linesPerRow[index]) > tilesOnLine(counts[fullest], linesPerRow[fullest])) {
-      fullest = index;
-    }
-  });
-  return fullest;
-};
-
-const splitIntoLines = <S,>(sets: S[], lines: number): S[][] => {
-  const perLine = Math.ceil(sets.length / lines);
-  const split: S[][] = [];
-  for (let start = 0; start < sets.length; start += perLine) {
-    split.push(sets.slice(start, start + perLine));
-  }
-  return split;
-};
 
 export function ShareUrl({ text, className }: { text: string; className: string }) {
   return (
@@ -452,9 +419,7 @@ function skippedCount<S extends ShareSet>(rows: ShareRow<S>[]): number {
   return 0;
 }
 
-const MAX_LINES_PER_TIER = 4;
 const MODAL_PREVIEW_HEIGHT = 560;
-const ROUNDING_SLACK_PX = 2;
 const MODAL_CHROME_X = 24;
 const CARD_WIDTH = 540;
 const CARD_HEIGHT = 675;
@@ -471,6 +436,16 @@ const CARD = {
   tileGap: 4,
   boardHeight: CARD_HEIGHT - CARD_PADDING * 2 - 46 - 14,
   boxWidth: CARD_WIDTH - CARD_PADDING * 2 - 52 - 4 * 2,
+};
+const URL_WIDTH = 150;
+const LINE_CANVAS = {
+  width: CARD.width,
+  height: CARD.height,
+  chromeX: CARD.width - CARD.boxWidth,
+  chromeY: CARD.height - CARD.boardHeight,
+  rowGap: CARD.rowGap,
+  rowChrome: CARD.boxPadding * 2,
+  tileGap: CARD.tileGap,
 };
 
 function VoterHeader({ voter, title }: { voter: Voter; title: ReactNode }) {
