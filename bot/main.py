@@ -710,8 +710,6 @@ def build_bot(guild_id: int) -> commands.Bot:
                 await bot.bot_log.post_plain(announcement)
             await rehydrate_active_tournaments(bot)
             await rehydrate_active_lobbies(bot)
-            await heal_finished_cards(bot)
-            await heal_format_locked_cards(bot)
             await rearm_signals(bot)
             await reconcile_rolled_slots(bot)
             await catch_up_daily_poll(bot)
@@ -720,6 +718,8 @@ def build_bot(guild_id: int) -> commands.Bot:
                 await fire_format_vote_tick(bot)
             await reconcile_unannounced_championships(bot)
             await rearm_deadline(bot)
+            await heal_finished_cards(bot)
+            await heal_format_locked_cards(bot)
             try:
                 await reconcile_ping_roles(bot)
             except Exception:

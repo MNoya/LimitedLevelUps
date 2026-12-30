@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import discord
 import pytest
@@ -7,7 +8,7 @@ from sqlalchemy import select
 
 from bot.discord_helpers import BuriedCardCounter
 from bot.models import PodDraftEvent, PodSignal, PodSignalMember
-from bot.services import pod_active, pod_confirm, pod_launch, pod_signals
+from bot.services import pod_active, pod_confirm, pod_hold_view, pod_launch, pod_signals
 from bot.services.pod_confirm import (
     Attendance,
     confirm_present_players_sync,
@@ -20,6 +21,7 @@ from bot.services.pod_confirm import (
 from bot.services import pod_staging
 from bot.services.pod_staging import Signup, deal_into_plan
 from bot.services.pod_roster_fields import FIELD_VALUE_LIMIT, add_table_plan_fields
+from bot.services.pod_hold_view import can_open_tables
 from bot.services.pod_launch import set_rsvp
 from bot.tasks import pod_draft_reminder as reminder
 from bot.tasks.pod_daily_poll import build_reminder_view
@@ -173,6 +175,21 @@ def test_an_all_confirmed_hold_announces_then_opens_no_sooner_than_t_minus_5(
 
     assert (released == [event_id]) is opens
     assert len(posted) == notices
+
+
+@pytest.mark.parametrize("opened_by, user_id, allowed", [("11", 11, True), ("11", 22, False), (None, 22, False)])
+def test_the_player_who_scheduled_a_pod_can_open_its_tables(
+    session, scheduled_signal, monkeypatch, opened_by, user_id, allowed,
+):
+    scheduled_signal.event_id = _pod_starting_in(session, minutes=8).id
+    scheduled_signal.opened_by = opened_by
+    session.flush()
+    monkeypatch.setattr(pod_launch, "SessionLocal", _session_factory(session))
+    monkeypatch.setattr(pod_hold_view, "is_pod_organizer", _not_an_organizer)
+
+    result = asyncio.run(can_open_tables(None, SimpleNamespace(id=user_id), scheduled_signal.event_id))
+
+    assert result is allowed
 
 
 def test_confirming_stamps_a_member_who_was_already_yes(session, scheduled_signal):
@@ -454,6 +471,10 @@ def _member_count(session, event_id: str, discord_user_id: str) -> int:
         .filter(PodSignal.event_id == event_id, PodSignalMember.discord_user_id == discord_user_id)
         .count()
     )
+
+
+async def _not_an_organizer(_bot, _user) -> bool:
+    return False
 
 
 def _pod_starting_in(session, *, minutes: int) -> PodDraftEvent:

@@ -29,13 +29,13 @@ from bot.commands.messages import (
     MSG_ATTENDEES_LEAD,
     MSG_ATTENDEES_PLACEHOLDER,
     MSG_ATTENDEES_SAVED,
+    MSG_CANNOT_OPEN_TABLES,
     MSG_DECLINE_DONE,
     MSG_DECLINE_PLACEHOLDER,
     MSG_FEATURE_DONE,
     MSG_FEATURE_PLACEHOLDER,
     MSG_NOT_ORGANIZER_ATTENDEES,
     MSG_NOT_ORGANIZER_SHUFFLE,
-    MSG_NOT_ORGANIZER_TABLES,
     MSG_OPEN_TABLES_BUTTON,
     MSG_OPEN_TABLES_DONE,
     MSG_SHUFFLE_DONE,
@@ -43,7 +43,13 @@ from bot.commands.messages import (
 from bot.discord_helpers import run_detached
 from bot.services import pod_active
 from bot.services.pod_confirm import decline_players_sync, set_confirmations_sync
-from bot.services.pod_launch import cancel_release, has_held, is_holding, release_attendance_hold
+from bot.services.pod_launch import (
+    cancel_release,
+    event_opener_sync,
+    has_held,
+    is_holding,
+    release_attendance_hold,
+)
 from bot.services.pod_staging import (
     Signup,
     confirmed_first_roster_sync,
@@ -114,13 +120,14 @@ class OpenTablesButton(
         return cls(match["event_id"])
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        allowed = await can_open_tables(interaction.client, interaction.user, self.event_id)
         if not is_holding(self.event_id):
-            await interaction.response.defer()
             return
-        if not await is_pod_organizer(interaction.client, interaction.user):
-            await interaction.response.send_message(MSG_NOT_ORGANIZER_TABLES, ephemeral=True)
+        if not allowed:
+            await interaction.followup.send(MSG_CANNOT_OPEN_TABLES, ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             MSG_OPEN_TABLES_DONE.format(actor=interaction.user.display_name),
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -130,6 +137,12 @@ class OpenTablesButton(
             f"the early release of {self.event_id}",
         )
         log.info(f"attendance hold on {self.event_id}: opened early by {interaction.user}")
+
+
+async def can_open_tables(bot: discord.Client, user: discord.abc.User, event_id: str) -> bool:
+    if await is_pod_organizer(bot, user):
+        return True
+    return await asyncio.to_thread(event_opener_sync, event_id) == str(user.id)
 
 
 class ShuffleTablesButton(ui.DynamicItem[ui.Button], template=rf"{SHUFFLE_BUTTON_PREFIX}:(?P<event_id>.+)"):
