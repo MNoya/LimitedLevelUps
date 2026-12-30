@@ -12,7 +12,7 @@ import pytest
 
 from bot.config import settings
 from bot.models import PodDraftEvent
-from bot.services import pod_event_settings
+from bot.services import pod_event_settings, pod_format
 
 
 def _session_factory(session):
@@ -36,6 +36,7 @@ def event(session, monkeypatch):
     session.add(row)
     session.commit()
     monkeypatch.setattr("bot.services.pod_event_settings.SessionLocal", _session_factory(session))
+    monkeypatch.setattr("bot.services.pod_format.active_set_code", lambda: "MSH")
     return row
 
 
@@ -71,3 +72,12 @@ def test_an_unset_pick_timer_loads_the_default_for_the_pod_kind(event, session, 
     stored = pod_event_settings.load_sync(event.id)
 
     assert stored[pod_event_settings.PICK_TIMER] == timer
+
+
+def test_a_chaos_pod_defaults_to_the_chaos_pick_timer_however_it_was_created(event, session):
+    event.set_code = pod_format.CHAOS_CODE
+    session.commit()
+
+    stored = pod_event_settings.load_sync(event.id)
+
+    assert stored[pod_event_settings.PICK_TIMER] == pod_format.CHAOS_PICK_TIMER

@@ -15,6 +15,7 @@ from bot.config import settings
 from bot.database import SessionLocal
 from bot.models import PodDraftEvent
 from bot.services.pod_confirm import table_capacity_for
+from bot.services.pod_format import default_pick_timer_for
 
 
 PICK_TIMER = "pick_timer"
@@ -26,11 +27,11 @@ CARDS_PER_PACK = "cards_per_pack"
 MANUAL_OPEN = "manual_open"
 
 
-def defaults(kind: str | None = None) -> dict[str, int | None]:
+def defaults(kind: str | None = None, set_code: str | None = None) -> dict[str, int | None]:
     """A pod nobody has configured. The pack shape defaults to nothing so a set keeps its own collation
     and an imported cube keeps the numbers its list carries."""
     return {
-        PICK_TIMER: standard_pick_timer(mock=kind == "mock"),
+        PICK_TIMER: default_pick_timer_for(set_code, standard=standard_pick_timer(mock=kind == "mock")),
         PICKS_PER_PACK: settings.pod_draft_picks_per_pack,
         PICKS_SET_BY_USER: False,
         MAX_PLAYERS: settings.pod_draft_max_players,
@@ -47,15 +48,16 @@ def standard_pick_timer(*, mock: bool) -> int:
 def load_sync(event_id: str) -> dict[str, int | None]:
     with SessionLocal() as session:
         row = session.execute(
-            select(PodDraftEvent.kind, PodDraftEvent.settings).where(PodDraftEvent.id == event_id)
+            select(PodDraftEvent.kind, PodDraftEvent.set_code, PodDraftEvent.settings)
+            .where(PodDraftEvent.id == event_id)
         ).one_or_none()
     if row is None:
         return defaults()
-    return merged(row.kind, row.settings)
+    return merged(row.kind, row.set_code, row.settings)
 
 
-def merged(kind: str | None, stored: dict | None) -> dict[str, int | None]:
-    return {**defaults(kind), **(stored or {})}
+def merged(kind: str | None, set_code: str | None, stored: dict | None) -> dict[str, int | None]:
+    return {**defaults(kind, set_code), **(stored or {})}
 
 
 def stored_sync(event_id: str) -> dict[str, int | None]:

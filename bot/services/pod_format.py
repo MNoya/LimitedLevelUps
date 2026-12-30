@@ -369,13 +369,16 @@ def pick_2_offered_for(code: str | None) -> bool:
 
 OLDER_SET_PICK_TIMER = 75
 CUBE_PICK_TIMER = 75
+CHAOS_PICK_TIMER = 90
 
 
 def default_pick_timer_for(code: str | None, *, standard: int | None = None) -> int | None:
     """Pick timer a pod defaults to when it switches to `code`: only the latest set uses `standard`.
-    Older sets and cubes each carry their own longer default, so they can move apart later."""
+    Older sets, cubes and Chaos each carry their own longer default, so they can move apart later."""
     if is_latest_set(code):
         return standard
+    if is_chaos(code):
+        return CHAOS_PICK_TIMER
     if is_custom(code):
         return CUBE_PICK_TIMER
     return OLDER_SET_PICK_TIMER

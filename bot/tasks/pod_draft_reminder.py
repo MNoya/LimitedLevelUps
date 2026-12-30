@@ -360,7 +360,7 @@ def _load_event_for_roster_by_id(event_id: str) -> tuple[int, datetime, str, str
         event = session.get(PodDraftEvent, event_id)
         if event is None:
             return None
-        setup = pod_event_settings.merged(event.kind, event.settings)
+        setup = pod_event_settings.merged(event.kind, event.set_code, event.settings)
         return (int(event.discord_thread_id), event.event_time, event.name, event.socket_status,
                 event.set_code, bool(setup[pod_event_settings.MANUAL_OPEN]))
 
