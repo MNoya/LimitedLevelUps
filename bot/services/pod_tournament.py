@@ -71,6 +71,7 @@ from bot.services.ping_roles import (
 )
 from bot.services.pod_roles import find_role
 from bot.services.pod_card_extract import reingest_pod_card_facts
+from bot.services.pod_log_colors import fill_missing_deck_colors
 from bot.services.pod_pairing_select import DEFAULT_PAIRING_MODE
 from bot.services.pod_practice import practice_for_event
 from bot.services.pod_reminder_copy import (
@@ -100,6 +101,7 @@ from bot.services.pod_drafts import (
     finalize_champion as finalize_db,
     get_participant_deck_state,
     list_event_participants_sync,
+    load_event_closed_decklist_sync,
     load_event_id_by_thread_sync,
     load_event_name_sync,
     load_event_pairing_mode_sync,
@@ -1145,16 +1147,29 @@ def build_submit_deck_dm_embed(deck_colors: str | None) -> discord.Embed:
     return discord.Embed(description="🎨 **Submit your deck colors with the dropdown below**")
 
 
+async def settle_deck_colors(manager: "PodDraftManager") -> None:
+    """Once Round 1 results are in and decks are built: save the colors a solid build shows, then ask only the
+    players still without them. A closed decklist pod asks everyone, so a filled color never reveals a deck."""
+    if manager.deck_colors_settled:
+        return
+    manager.deck_colors_settled = True
+    if not await asyncio.to_thread(load_event_closed_decklist_sync, manager.event_id):
+        await fill_missing_deck_colors(manager.event_id, solid_only=True)
+    await send_submit_deck_dms(manager.bot, manager.event_id)
+
+
 async def send_submit_deck_dms(bot_client, event_id: str) -> None:
-    """At Round 1 start: DM each participant a Submit Deck button. Idempotent — skips participants
+    """DM a Submit Deck dropdown to each participant without colors. Idempotent — skips participants
     whose Submit Deck DM is already tracked. DM permission errors are logged and skipped silently."""
     participants = await asyncio.to_thread(_load_participants_with_discord_sync, event_id)
     for p in participants:
+        if p["deck_colors"] is not None:
+            continue
         existing = await asyncio.to_thread(_load_submit_deck_dm_sync, p["participant_id"])
         if existing is not None:
             continue
-        embed = build_submit_deck_dm_embed(p["deck_colors"])
-        view = build_live_deck_color_select_view(p["deck_colors"])
+        embed = build_submit_deck_dm_embed(None)
+        view = build_live_deck_color_select_view(None)
         msg = None
         try:
             user = await fetch_dm_user(bot_client, p["discord_id"])
@@ -1377,6 +1392,8 @@ async def advance_to_round(manager: "PodDraftManager", round_num: int) -> None:
     players = manager.tournament_players
     prior = await asyncio.to_thread(load_matches, manager.event_id)
     await persist_round_entry_artifacts(manager, round_num)
+    if round_num > 1:
+        asyncio.create_task(settle_deck_colors(manager))
     seats = await asyncio.to_thread(load_seat_indexes, manager.event_id)
     if round_num == 1 and manager.pairing_mode != "random":
         seats = await _recover_round1_seats(manager, players, seats)
@@ -1411,8 +1428,8 @@ async def _post_round_message(
     manager: "PodDraftManager", round_num: int, pending_rows: list[tuple[str, str, str]],
     players, prior, seats: dict[str, int],
 ) -> discord.Message | None:
-    """Render and post a round's pairings message, then run the follow-on (pin, pairing DMs, submit-deck
-    DMs, nav link, auto-forfeits). Shared by first-time advancement and the restart-sweep re-post, so a
+    """Render and post a round's pairings message, then run the follow-on (pin, pairing DMs, nav
+    link, auto-forfeits). Shared by first-time advancement and the restart-sweep re-post, so a
     round that landed in the database but never reached the thread heals the same way it was born."""
     thread = await manager._fetch_thread()
     if thread is None:
@@ -1437,8 +1454,6 @@ async def _post_round_message(
     manager.round_messages[round_num] = posted
     await _pin_round_message(posted, round_num)
     await _dm_round_pairings(manager.bot, manager.event_id, round_num, pending_rows, posted.jump_url)
-    if round_num == 1:
-        asyncio.create_task(send_submit_deck_dms(manager.bot, manager.event_id))
     await _attach_round_link(manager, round_num - 1)
     await settle_auto_forfeits(manager.bot, manager.event_id, [mid for mid, _, _ in pending_rows])
     await on_final_round_posted(manager, round_num)
@@ -4404,6 +4419,8 @@ async def maybe_post_championship(manager, *, force: bool = False) -> None:
     """
     if manager.pairing_mode == "team":
         return
+    if force:
+        await _fill_colors_from_draft_log(manager)
     await maybe_post_trophy_hype(manager, force=force)
     if manager.champion_announced:
         return
@@ -4439,6 +4456,8 @@ async def maybe_post_championship(manager, *, force: bool = False) -> None:
             f"announced={len(finishers)} missing={incomplete}"
         )
         return
+    if not force:
+        await _fill_colors_from_draft_log(manager)
 
     if manager.champion_announced:
         return
@@ -4500,6 +4519,11 @@ async def maybe_post_championship(manager, *, force: bool = False) -> None:
     if not force and manager.championship_task is not None and not manager.championship_task.done():
         manager.championship_task.cancel()
     await manager.disconnect_safely()
+
+
+async def _fill_colors_from_draft_log(manager) -> None:
+    if await fill_missing_deck_colors(manager.event_id):
+        await _post_or_update_live_standings(manager)
 
 
 async def maybe_post_trophy_hype(manager, *, force: bool = False) -> None:
@@ -5987,6 +6011,7 @@ async def bracket_advance(manager, source_round: int, *, announce_fill: bool = T
         await _pin_round_message(target_msg, target)
         await _attach_round_link(manager, source_round)
         await persist_round_entry_artifacts(manager, target)
+        asyncio.create_task(settle_deck_colors(manager))
         await on_final_round_posted(manager, target)
     else:
         try:

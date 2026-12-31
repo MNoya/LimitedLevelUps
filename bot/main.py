@@ -147,7 +147,6 @@ from bot.tasks.pod_daily_poll import (
 )
 from bot.services.pod_launch import init_launch, rearm_signals
 from bot.tasks.format_schedule_post import init_format_schedule
-from bot.tasks.pod_deck_colors import init_deck_color_fill
 from bot.tasks.pod_schedule_post import fire_schedule_post, init_pod_schedule_post
 from bot.tasks.format_vote_post import fire_format_vote_tick, init_format_vote
 from bot.services.pod_schedule_controls import PodScheduleView, ViewScheduleButton
@@ -291,7 +290,6 @@ def build_bot(guild_id: int) -> commands.Bot:
         init_table_organizer(bot)
         init_orphan_reaper(bot)
         init_thread_cleanup(bot)
-        init_deck_color_fill(bot)
         init_gateway_watchdog(bot)
         init_build_nudge(bot)
 

@@ -490,6 +490,7 @@ class PodDraftManager:
         self.champion_discord_ids: set[str] = set()
         self.championship_task: asyncio.Task | None = None
         self.deck_nudge_task: asyncio.Task | None = None
+        self.deck_colors_settled = False
         self.deck_ping_task: asyncio.Task | None = None
         self.deck_save_task: asyncio.Task | None = None
         self.final_report_ping_task: asyncio.Task | None = None

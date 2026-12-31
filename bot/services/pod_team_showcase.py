@@ -24,10 +24,12 @@ from bot.services import pod_swiss, pod_team
 from bot.services.peasant_trophy_post import is_peasant, post_peasant_trophies
 from bot.services.pod_active import notify_card_phase, notify_podium_posted
 from bot.services.pod_drafts import normalize_player_name
+from bot.services.pod_log_colors import fill_missing_deck_colors
 from bot.services.pod_team_board import load_team_board_data
 from bot.services.pod_team_flow import (
     TEAM_VICTORY_COLORS,
     load_teams_sync,
+    refresh_team_standings_embed,
     team_record_column,
     team_record_line,
     team_scores,
@@ -92,6 +94,10 @@ async def maybe_post_team_championship(manager: "PodDraftManager", *, force: boo
     if incomplete and not force:
         log.info(f"[TEAM] champion.skip event={event_id} reason=awaiting_showcase_decks missing={incomplete}")
         return
+    await _fill_colors_from_draft_log(manager)
+    deck_data = await asyncio.to_thread(load_event_deck_data_sync, event_id)
+    if manager.champion_announced:
+        return
 
     target = await resolve_chat_target(manager)
     if target is None:
@@ -131,6 +137,11 @@ async def maybe_post_team_championship(manager: "PodDraftManager", *, force: boo
     notify_card_phase(manager.bot, event_id)
     if not force and manager.championship_task is not None and not manager.championship_task.done():
         manager.championship_task.cancel()
+
+
+async def _fill_colors_from_draft_log(manager: "PodDraftManager") -> None:
+    if await fill_missing_deck_colors(manager.event_id):
+        await refresh_team_standings_embed(manager)
 
 
 def _team_result_line(standings, teams: dict[str, str]) -> str:
@@ -268,6 +279,7 @@ async def team_championship_deadline(manager: "PodDraftManager") -> None:
     except asyncio.CancelledError:
         return
     log.info(f"[TEAM] champion.deadline_reached event={manager.event_id}")
+    await _fill_colors_from_draft_log(manager)
     await maybe_post_team_trophy_hype(manager, force=True)
     await maybe_post_team_championship(manager, force=True)
 

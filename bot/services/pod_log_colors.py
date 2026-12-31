@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
 
 import requests
 from sqlalchemy import select, update
@@ -14,6 +15,8 @@ from bot.mana_cost import MANA_COLORS, is_monocolor_castable_hybrid
 from bot.models import PodDraftEvent, PodDraftParticipant
 from bot.scripts.draftmancer_log import walk
 
+log = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class BuildCard:
@@ -23,15 +26,50 @@ class BuildCard:
     is_late_pick: bool
 
 
-def fill_missing_deck_colors_sync(finalized_after: datetime, finalized_before: datetime) -> int:
-    """Set colors from the draft log's saved build for seats that have none, and say how many were set"""
-    builds = _builds_without_colors(finalized_after, finalized_before)
+@dataclass(frozen=True)
+class BuildColors:
+    """Base colors in uppercase, then splashes in lowercase. Solid when the player's answer would hardly differ"""
+    colors: str
+    is_solid: bool
+
+
+async def fill_missing_deck_colors(event_id: str, *, solid_only: bool = False) -> int:
+    """Set colors from the draft log's saved build for the pod's seats that have none, and say how many were set.
+    A failure is only logged, so it never holds back the pod."""
+    try:
+        filled = await asyncio.to_thread(_fill_missing_deck_colors_sync, event_id, solid_only)
+    except Exception:
+        log.warning(f"[DECK] log_colors.error event={event_id}", exc_info=True)
+        return 0
+    log.info(f"[DECK] log_colors.filled event={event_id} seats={filled}")
+    return filled
+
+
+def read_build(build: list[BuildCard], hybrids: set[str]) -> BuildColors | None:
+    """None when the build is not a finished deck"""
+    fewest_spells, most_spells = 21, 28
+    spells = [card for card in build if not card.is_land]
+    if not fewest_spells <= len(spells) <= most_spells:
+        return None
+    counts = _cards_by_color(spells, hybrids)
+    chosen_colors = set()
+    for card in spells:
+        if not card.is_late_pick:
+            chosen_colors.update(card.colors)
+    colors = _base_and_splash(counts, chosen_colors)
+    if not colors:
+        return None
+    return BuildColors(colors, _is_solid(len(spells), counts))
+
+
+def _fill_missing_deck_colors_sync(event_id: str, solid_only: bool) -> int:
+    builds = _builds_without_colors(event_id)
     hybrids = _hybrid_card_names(card for build in builds.values() for card in build)
     seats_by_colors = defaultdict(list)
     for participant_id, build in builds.items():
-        colors = build_colors(build, hybrids)
-        if colors is not None:
-            seats_by_colors[colors].append(participant_id)
+        reading = read_build(build, hybrids)
+        if reading is not None and (reading.is_solid or not solid_only):
+            seats_by_colors[reading.colors].append(participant_id)
     filled = 0
     with SessionLocal() as session:
         for colors, participant_ids in seats_by_colors.items():
@@ -45,28 +83,7 @@ def fill_missing_deck_colors_sync(finalized_after: datetime, finalized_before: d
     return filled
 
 
-def build_colors(build: list[BuildCard], hybrids: set[str]) -> str | None:
-    """Base colors in uppercase, then splashes in lowercase. None when the build is not a finished deck"""
-    fewest_spells, most_spells = 21, 28
-    spells = [card for card in build if not card.is_land]
-    if not fewest_spells <= len(spells) <= most_spells:
-        return None
-    counts = Counter()
-    for card in spells:
-        if card.name not in hybrids:
-            counts.update(card.colors)
-    hybrid_counts = Counter()
-    for card in spells:
-        if card.name in hybrids:
-            hybrid_counts[_most_played(card.colors, counts)] += 1
-    chosen_colors = set()
-    for card in spells:
-        if not card.is_late_pick:
-            chosen_colors.update(card.colors)
-    return _base_and_splash(counts + hybrid_counts, chosen_colors)
-
-
-def _builds_without_colors(finalized_after: datetime, finalized_before: datetime) -> dict[str, list[BuildCard]]:
+def _builds_without_colors(event_id: str) -> dict[str, list[BuildCard]]:
     builds = {}
     with SessionLocal() as session:
         rows = session.execute(
@@ -76,7 +93,7 @@ def _builds_without_colors(finalized_after: datetime, finalized_before: datetime
                 PodDraftParticipant.deck_colors.is_(None),
                 PodDraftParticipant.seat_index.is_not(None),
                 PodDraftEvent.draft_log.is_not(None),
-                PodDraftEvent.finalized_at.between(finalized_after, finalized_before),
+                PodDraftEvent.id == event_id,
             )
         )
         for participant_id, seat, draft_log in rows:
@@ -133,6 +150,25 @@ def _front_face(name: str) -> str:
     return name.split("//")[0].strip()
 
 
+def _cards_by_color(spells: list[BuildCard], hybrids: set[str]) -> Counter:
+    counts = Counter()
+    for card in spells:
+        if card.name not in hybrids:
+            counts.update(card.colors)
+    hybrid_counts = Counter()
+    for card in spells:
+        if card.name in hybrids:
+            hybrid_counts[_most_played(card.colors, counts)] += 1
+    return counts + hybrid_counts
+
+
+def _is_solid(spell_count: int, counts: Counter) -> bool:
+    """A full 40-card deck where no color is close to the line between a splash and a base color"""
+    if not 22 <= spell_count <= 25:
+        return False
+    return not any(3 <= count <= 5 for count in counts.values())
+
+
 def _most_played(colors: tuple[str, ...], counts: Counter) -> str:
     best = colors[0]
     for color in colors:
@@ -141,7 +177,7 @@ def _most_played(colors: tuple[str, ...], counts: Counter) -> str:
     return best
 
 
-def _base_and_splash(counts: Counter, chosen_colors: set[str]) -> str | None:
+def _base_and_splash(counts: Counter, chosen_colors: set[str]) -> str:
     most_cards_in_a_splash = 3
     base = ""
     splash = ""
@@ -150,4 +186,4 @@ def _base_and_splash(counts: Counter, chosen_colors: set[str]) -> str | None:
             base += color
         elif counts[color] > 0 and color in chosen_colors:
             splash += color.lower()
-    return base + splash or None
+    return base + splash

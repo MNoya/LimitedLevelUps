@@ -60,7 +60,6 @@ from bot.services.pod_tournament import (
     load_tournament_players_sync,
     roster_in_seat_order,
     schedule_deck_ping,
-    send_submit_deck_dms,
 )
 from bot.services.pod_voice import build_room_offer_message
 from bot.services.seventeenlands import SeventeenLandsClient
@@ -152,7 +151,6 @@ async def start_team_tournament(manager: "PodDraftManager") -> None:
         await board_messages[0].pin(reason="pod team-draft board")
     except discord.HTTPException:
         log.warning(f"[TEAM] board_pin_failed event={event_id}", exc_info=True)
-    asyncio.create_task(send_submit_deck_dms(manager.bot, event_id))
     await _create_team_threads(manager, board_messages[0], data, seating_png)
 
 

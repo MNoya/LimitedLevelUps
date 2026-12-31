@@ -46,6 +46,7 @@ from bot.services.pod_tournament import (
     load_participant_displays,
     match_was_played,
     maybe_arm_deck_nudge,
+    settle_deck_colors,
     name_with_arena,
     result_needs_announcement,
     result_was_corrected,
@@ -911,6 +912,7 @@ async def _maybe_finalize(event_id: str, data: TeamBoardData) -> bool:
     manager = ACTIVE_POD_MANAGERS.get(event_id)
     if data.pending > 0:
         if manager is not None:
+            asyncio.create_task(settle_deck_colors(manager))
             await maybe_arm_deck_nudge(manager)
         return False
     if manager is None:
