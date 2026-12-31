@@ -84,6 +84,37 @@ def test_the_waitlist_is_called_when_a_player_leaves_right_after_the_start(sessi
     assert sent == [MSG_PRACTICE_NEXT_UP.format(next_up="<@3>")]
 
 
+@pytest.mark.parametrize("declined, roster_cards", [("34", 0), ("4", 1)])
+def test_a_split_table_shows_a_roster_card_only_for_a_waitlist_beyond_the_no_show(
+    session, pod, monkeypatch, declined, roster_cards,
+):
+    session.query(PodSignalMember).filter(PodSignalMember.discord_user_id.in_(list(declined))).update(
+        {"rsvp": pod_signals.RSVP_NO},
+    )
+    session.commit()
+    lobby = {discord_id: HALL_OF_FAME[int(discord_id) - 1] for discord_id in "561"}
+    manager, _sent = _practice_lobby(monkeypatch, lobby)
+    manager.event_name = "TRK Dec 28 ALC Practice 1"
+    manager.reconnect = False
+    manager.lobby_link_message = object()
+    manager.seat_list._shown = None
+    posted = []
+
+    async def record_card(*_args, **_kwargs) -> None:
+        posted.append(True)
+
+    monkeypatch.setattr(pod_seat_list, "show_lobby_roster", record_card)
+
+    async def sub_takes_the_seat() -> None:
+        await manager.seat_list._end_wait_at(datetime.now(timezone.utc))
+        lobby["sub"] = HALL_OF_FAME[6]
+        await manager.seat_list._refresh()
+
+    asyncio.run(sub_takes_the_seat())
+
+    assert len(posted) == roster_cards
+
+
 def test_a_restart_keeps_the_time_to_join_and_the_seats(pod, monkeypatch):
     opened_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     manager, _sent = _practice_lobby(monkeypatch, {"5": HALL_OF_FAME[4]}, link_posted_at=opened_at)
@@ -174,6 +205,18 @@ def test_the_waitlist_takes_the_open_seats_when_the_wait_ends():
 
     assert _ids(lobby.missing) == ["g", "h"]
     assert _ids(lobby.next_up) == ["i", "j"]
+
+
+def test_a_no_show_loses_their_place_to_a_sub_until_they_join(session, pod):
+    no_shows = frozenset({"6"})
+
+    away = seat_plan_sync(EVENT_ID, capacity=4, settled_ids=frozenset("512"), no_show_ids=no_shows)
+    back = seat_plan_sync(
+        EVENT_ID, capacity=4, in_lobby={"6": HALL_OF_FAME[5]}, settled_ids=frozenset("512"), no_show_ids=no_shows,
+    )
+
+    assert _ids(away.seated) == ["5", "1", "2", "3"]
+    assert _ids(back.seated) == ["5", "1", "2", "6"]
 
 
 @pytest.fixture

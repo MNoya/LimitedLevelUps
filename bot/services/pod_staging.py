@@ -290,17 +290,45 @@ def signup_thread_once_family_drafted_sync(event_id: str) -> str | None:
     if len(table_ids) < 2:
         return None
     with SessionLocal() as session:
-        rows = session.execute(
-            select(PodDraftEvent.socket_status, PodSignal.discussion_thread_id)
-            .join(PodSignal, PodSignal.event_id == PodDraftEvent.id, isouter=True)
-            .where(PodDraftEvent.id.in_(table_ids))
-        ).all()
-    if any(status not in DRAFTED_STATUSES for status, _thread_id in rows):
+        statuses = session.execute(
+            select(PodDraftEvent.socket_status).where(PodDraftEvent.id.in_(table_ids))
+        ).scalars().all()
+    if any(status not in DRAFTED_STATUSES for status in statuses):
         return None
-    for _status, thread_id in rows:
-        if thread_id:
-            return thread_id
-    return None
+    return _gathering_thread_sync(table_ids)
+
+
+def parent_thread_sync(event_id: str) -> str | None:
+    table_ids = [pod.event_id for pod in signup_tables_sync(event_id)]
+    return _gathering_thread_sync(table_ids) if len(table_ids) > 1 else None
+
+
+def _gathering_thread_sync(table_ids: list[str]) -> str | None:
+    with SessionLocal() as session:
+        return session.execute(
+            select(PodSignal.discussion_thread_id)
+            .where(PodSignal.event_id.in_(table_ids), PodSignal.discussion_thread_id.is_not(None))
+        ).scalars().first()
+
+
+def uncommitted_signups_sync(event_id: str) -> list[Signup]:
+    table_ids = [pod.event_id for pod in signup_tables_sync(event_id)]
+    with SessionLocal() as session:
+        rows = session.execute(
+            select(
+                PodSignalMember.discord_user_id, PodSignalMember.display_name, PodSignalMember.rsvp,
+                PodSignalMember.confirmed_at,
+            )
+            .join(PodSignal, PodSignal.id == PodSignalMember.signal_id)
+            .where(PodSignal.event_id.in_(table_ids), PodSignalMember.rsvp.in_((RSVP_YES, RSVP_MAYBE)))
+            .order_by(PodSignalMember.created_at)
+        ).all()
+    committed_ids = {discord_id for discord_id, _name, rsvp, at in rows if rsvp == RSVP_YES and at is not None}
+    uncommitted: dict[str, Signup] = {}
+    for discord_id, name, _rsvp, _at in rows:
+        if discord_id not in committed_ids:
+            uncommitted.setdefault(discord_id, Signup(discord_id, name, False))
+    return list(uncommitted.values())
 
 
 @dataclass(frozen=True)

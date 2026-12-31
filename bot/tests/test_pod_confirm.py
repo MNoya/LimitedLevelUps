@@ -244,6 +244,16 @@ def test_the_roster_card_closes_its_seats_at_the_start_time(minutes_out, closed)
     assert [seat.disabled for seat in seats] == [closed, closed]
 
 
+@pytest.mark.parametrize("is_split, offered", [(False, True), (True, False)])
+def test_a_split_pod_has_no_open_tables_button(monkeypatch, is_split, offered):
+    monkeypatch.setitem(pod_active.ATTENDANCE_HOLDS, "evt-1", False)
+
+    view = build_reminder_view("evt-1", confirming=True, is_split=is_split)
+
+    ids = [item.item.custom_id for item in view.children if hasattr(item, "item")]
+    assert ("podopentables:evt-1" in ids) is offered
+
+
 @pytest.mark.parametrize("messages, buried", [(0, False), (9, False), (10, True), (25, True)])
 def test_card_counts_as_buried_only_after_enough_was_said(messages, buried):
     counter = BuriedCardCounter()

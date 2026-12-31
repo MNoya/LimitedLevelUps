@@ -69,6 +69,7 @@ from bot.services.pod_drafts import new_drafter_column
 from bot.services.pod_practice import practice_for_event, qualified_ids_for_event
 from bot.services.pod_roster_fields import add_roster_fields, add_table_plan_fields
 from bot.services.pod_signals import RSVP_MAYBE, RSVP_NO, RSVP_YES
+from bot.services.pod_staging import pod_is_numbered
 from bot.services.pod_table_organizer import name_list
 from bot.tasks.pod_flex_card import flex_card_counter, leading_codes, sync_flex_card
 
@@ -86,7 +87,7 @@ log = logging.getLogger(__name__)
 
 _bot: commands.Bot | None = None
 
-ReminderViewBuilder = Callable[[str, bool, bool, bool, "tuple[str, ...] | None"], "discord.ui.View"]
+ReminderViewBuilder = Callable[[str, bool, bool, bool, "tuple[str, ...] | None", bool], "discord.ui.View"]
 _reminder_view_builder: ReminderViewBuilder | None = None
 
 
@@ -276,6 +277,7 @@ def reminder_embed(
 
 def _build_reminder_view(
     event_id: str, event_time: datetime, opens_by_hand: bool = False, flex_race: FlexRace | None = None,
+    is_split: bool = False,
 ) -> "discord.ui.View | None":
     """The reminder's buttons. The seat button is Confirm on every pod, busy or not: the ask is what turns
     a signup from days ago into a seat somebody has answered for, and a pod of six needs that answer as much
@@ -288,7 +290,7 @@ def _build_reminder_view(
         return None
     flex_codes = leading_codes(flex_race) if flex_race is not None else None
     return _reminder_view_builder(
-        event_id, True, gathering_is_over(event_id, event_time), opens_by_hand, flex_codes,
+        event_id, True, gathering_is_over(event_id, event_time), opens_by_hand, flex_codes, is_split,
     )
 
 
@@ -305,11 +307,13 @@ async def show_lobby_roster(
     loaded = await asyncio.to_thread(_load_event_for_roster_by_id, event_id)
     if loaded is None:
         return
-    thread_id, event_time, _name, _status, _set_code, opens_by_hand = loaded
+    thread_id, event_time, name, _status, _set_code, opens_by_hand = loaded
     thread = await _fetch_thread(thread_id)
     if thread is None:
         return
-    view = None if from_queue else _build_reminder_view(event_id, event_time, opens_by_hand)
+    view = None
+    if not from_queue:
+        view = _build_reminder_view(event_id, event_time, opens_by_hand, is_split=pod_is_numbered(name))
     existing = await _find_roster_reminder(thread, event_id)
     if not repost:
         if existing is None:

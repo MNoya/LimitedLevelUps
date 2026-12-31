@@ -72,7 +72,7 @@ def test_a_table_planned_at_nine_locks_at_ten(seated, still_open, capped_to):
         mgr.open_rider_window(9, ["<@1>"])
         await mgr._maybe_lock_planned_table()
         window_open = bool(mgr.rider_seats_held)
-        mgr._close_rider_window()
+        mgr.close_rider_window()
         return window_open
 
     window_open = asyncio.run(_open_then_lock())

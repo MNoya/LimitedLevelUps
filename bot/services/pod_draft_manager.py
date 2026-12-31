@@ -46,7 +46,6 @@ from bot.commands.messages import (
     MSG_POD_RESTARTED,
     MSG_POD_RESTARTING,
     MSG_POD_TOO_FEW_PLAYERS,
-    MSG_RIDER_SEATS_OPEN,
 )
 from bot.config import settings
 from bot.database import SessionLocal
@@ -69,6 +68,7 @@ from bot.services.lobby_embed import (
     render_ready_check_progress,
     roster_hold_detail,
     roster_hold_hint,
+    seats_open_text,
     stopped_reason,
     waiting_roster,
 )
@@ -87,6 +87,7 @@ from bot.services.pod_confirm import POD_AIM, confirm_present_players_sync, plan
 from bot.services.pod_seat_link import link_signed_up_seats_sync, signup_matches_sync
 from bot.services.pod_seat_list import PracticeSeatList
 from bot.services.pod_staging import claim_seated_players_sync, confirmed_first_roster_sync, pod_is_numbered
+from bot.services.pod_sub_call import replace_moved_players
 from bot.services.pod_table_trim import Seat, seats_to_remove
 from bot.services import pod_disconnect
 from bot.services import pod_self_destruct
@@ -2197,6 +2198,10 @@ class PodDraftManager:
         if confirmed:
             log.info(f"[LOBBY] confirmed_by_arrival event={self.event_id} players={confirmed}")
 
+    @property
+    def has_left_the_lobby(self) -> bool:
+        return self._draft_start_in_flight or self.drafting or self.draft_complete
+
     async def _claim_from_sibling_tables(self, seated_ids: list[str]) -> None:
         if not seated_ids or self.drafting or not pod_is_numbered(self.event_name):
             return
@@ -2204,10 +2209,14 @@ class PodDraftManager:
         if not sibling_ids:
             return
         log.info(f"[LOBBY] claimed_from_siblings event={self.event_id} siblings={sibling_ids}")
+        moved_ids = self.seat_list.called_sub_ids & frozenset(seated_ids)
         for sibling_id in sibling_ids:
             sibling = ACTIVE_POD_MANAGERS.get(sibling_id)
-            if sibling is not None:
-                await sibling.refresh_lobby_now()
+            if sibling is None:
+                continue
+            await sibling.refresh_lobby_now()
+            if moved_ids:
+                run_detached(replace_moved_players(sibling, moved_ids), f"the sub call of {sibling.event_name}")
         self._schedule_lobby_refresh()
 
     async def admit_to_thread(self, member: discord.Member) -> tuple[bool, bool]:
@@ -3199,7 +3208,7 @@ class PodDraftManager:
             log.info(f"[LOBBY] rider_window_short event={self.event_id} planned={planned}")
             await self._ask_the_riders_in()
             return
-        self._close_rider_window()
+        self.close_rider_window()
         if seated > planned:
             log.info(f"[LOBBY] rider_window_outgrown event={self.event_id} seated={seated} planned={planned}")
             return
@@ -3222,22 +3231,19 @@ class PodDraftManager:
             return
         mentions = " ".join(self.rider_mentions)
         open_seats = max(self.rider_seats_held, POD_AIM) - len(self.player_session_users())
-        self._close_rider_window()
+        self.close_rider_window()
         thread = await self._fetch_thread()
         if thread is None:
             return
         try:
             await thread.send(
-                MSG_RIDER_SEATS_OPEN.format(
-                    count=emojis.mana_number(max(open_seats, 1)), mentions=mentions,
-                    url=self.draftmancer_url,
-                ),
+                seats_open_text(max(open_seats, 1), mentions, self.draftmancer_url),
                 allowed_mentions=discord.AllowedMentions(users=True),
             )
         except discord.HTTPException:
             log.warning(f"[LOBBY] rider_window_send_failed event={self.event_id}", exc_info=True)
 
-    def _close_rider_window(self) -> None:
+    def close_rider_window(self) -> None:
         self.rider_seats_held = 0
         if self._rider_window_task is not None:
             self._rider_window_task.cancel()

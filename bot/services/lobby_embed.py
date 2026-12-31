@@ -25,6 +25,7 @@ from bot.commands.messages import (
     MSG_FLEX_PICK_SIGN_UP,
     MSG_FLEX_PICK_TAKEN_BACK,
     MSG_ORGANIZER_HELP,
+    MSG_SEATS_OPEN,
     MSG_SET_CODE_PLACEHOLDER,
 )
 from bot.discord_helpers import add_two_column_field, command_line, plural, quote_block, run_detached
@@ -750,6 +751,12 @@ def hold_notice_view(event_id: str) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     view.add_item(hold_leave_button(event_id))
     return view
+
+
+def seats_open_text(open_seats: int, mentions: str, draftmancer_url: str) -> str:
+    return MSG_SEATS_OPEN.format(
+        count=emojis.mana_number(open_seats), plural=plural(open_seats), mentions=mentions, url=draftmancer_url,
+    )
 
 
 def table_free_view() -> discord.ui.View:

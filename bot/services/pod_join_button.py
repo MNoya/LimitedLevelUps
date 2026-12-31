@@ -72,7 +72,8 @@ class JoinDraftButton(ui.DynamicItem[ui.Button], template=rf"{JOIN_BUTTON_PREFIX
         A slot running one table needs no routing at all, and says so in the pod's own name: a pod is
         unnumbered until a second one opens. Only a numbered pod pays for resolving which table has room,
         and that press acknowledges first so the work never races the three seconds Discord allows. So does a
-        practice pod, whose waitlist gets its place in line and no link."""
+        practice pod, whose waitlist gets its place in line and no link. A sub the table called gets its link, and
+        arriving in the lobby is what moves them."""
         handle, event_id, pod_name = await asyncio.to_thread(
             _join_context, self.session_id, str(interaction.user.id),
         )
@@ -81,6 +82,11 @@ class JoinDraftButton(ui.DynamicItem[ui.Button], template=rf"{JOIN_BUTTON_PREFIX
                 MSG_LINK_ARENA_PROMPT, view=build_link_arena_view(), ephemeral=True,
             )
             _record_press(interaction, event_id, self.session_id, outcome="unlinked")
+            return
+        manager = ACTIVE_POD_MANAGERS.get(event_id)
+        if manager is not None and manager.seat_list.expects_sub(str(interaction.user.id)):
+            await interaction.response.send_message(format_join_line(self.session_id, handle), ephemeral=True)
+            _record_press(interaction, event_id, self.session_id, outcome="called")
             return
         if event_id is None or not (pod_is_numbered(pod_name) or _keeps_a_waitlist(event_id)):
             await interaction.response.send_message(
@@ -260,9 +266,9 @@ def _record_press(
     lives on a filesystem Railway throws away on redeploy; the log line goes to stdout, which Railway
     keeps per deployment and can still be read back weeks later.
 
-    `outcome` says which of the five a press was: unlinked and sent to link Arena, linked on a pod
-    running one table, routed to a table on a pod running several, switched to a different table than
-    the one the button was pressed in, or waitlisted on a full practice table."""
+    `outcome` says which of the six a press was: unlinked and sent to link Arena, called as a sub by this
+    table, linked on a pod running one table, routed to a table on a pod running several, switched to a
+    different table than the one the button was pressed in, or waitlisted on a full practice table."""
     audit.event(
         "pod_join_draft", user_id=str(interaction.user.id), event_id=event_id,
         session_id=session_id, outcome=outcome, table=table,

@@ -33,6 +33,7 @@ from bot.services.pod_reminder_copy import MSG_MAKE_ROOM, ROSTER_REMINDER_MARK
 from bot.services.pod_roster_fields import add_table_plan_fields
 from bot.services.pod_signals import KIND_QUEUE
 from bot.services.pod_staging import Signup, confirmed_first_roster_sync, pod_is_numbered
+from bot.services.pod_sub_call import call_for_a_sub
 from bot.services.pod_table_organizer import name_list
 from bot.services.pod_table_trim import Seat
 from bot.tasks.pod_draft_reminder import show_lobby_roster
@@ -56,7 +57,7 @@ class SeatPlan:
 
 def seat_plan_sync(
     event_id: str, capacity: int, in_lobby: dict[str, str] | None = None, settled_ids: frozenset[str] = frozenset(),
-    lobby_is_full: bool = False,
+    lobby_is_full: bool = False, no_show_ids: frozenset[str] = frozenset(),
 ) -> SeatPlan:
     """The seats of one table and its waitlist, from the players who confirmed or are in the Draftmancer lobby.
 
@@ -69,9 +70,12 @@ def seat_plan_sync(
         qualified = qualified_ids_for_event(event.name, event.set_code, event.event_time) if event else frozenset()
         kind = session.execute(select(PodSignal.kind).where(PodSignal.event_id == event_id)).scalar_one_or_none()
     attendance = attendance_for_event_sync(event_id)
-    held_ids = frozenset(in_lobby or ()) if lobby_is_full else frozenset()
+    present_ids = frozenset(in_lobby or ())
+    held_ids = present_ids if lobby_is_full else frozenset()
+    given_up_ids = no_show_ids - present_ids
     players.sort(key=lambda player: (
-        player.discord_id not in settled_ids, player.discord_id not in qualified, player.discord_id not in held_ids,
+        player.discord_id in given_up_ids, player.discord_id not in settled_ids,
+        player.discord_id not in qualified, player.discord_id not in held_ids,
     ))
     return SeatPlan(
         tuple(players[:capacity]), tuple(players[capacity:]), qualified, attendance.new_drafters, attendance.pinned,
@@ -119,6 +123,7 @@ class PracticeSeatList:
 
     def __init__(self, manager) -> None:
         self.manager = manager
+        self.called_sub_ids: frozenset[str] = frozenset()
         self._shown: dict | None = None
         self._ask: discord.Message | None = None
         self._ask_text: str | None = None
@@ -127,6 +132,7 @@ class PracticeSeatList:
         self._called_ids: frozenset[str] = frozenset()
         self._asked_ids: frozenset[str] = frozenset()
         self._settled_ids: frozenset[str] = frozenset()
+        self._no_show_ids: frozenset[str] = frozenset()
         self._wait_has_no_end = False
         self._wait_task: asyncio.Task | None = None
         self._refresh_lock = asyncio.Lock()
@@ -160,7 +166,7 @@ class PracticeSeatList:
 
     def _lobby_is_open(self) -> bool:
         manager = self.manager
-        if manager.abandoned or manager.drafting or manager.draft_complete or manager.ready_check_active:
+        if manager.abandoned or manager.has_left_the_lobby or manager.ready_check_active:
             return False
         return manager.lobby_link_message is not None or manager.reconnect
 
@@ -172,13 +178,22 @@ class PracticeSeatList:
 
     async def waitlist_position(self, discord_id: str) -> int | None:
         """The player's place in line, counted from one. None while they hold a seat or the lobby is not open"""
-        if self.manager.practice_table_hold() is None or not self._lobby_is_open():
-            return None
-        lobby = await self._read_lobby()
-        for position, player in enumerate(lobby.plan.waitlist, start=1):
+        for position, player in enumerate(await self.waitlist(), start=1):
             if player.discord_id == discord_id:
                 return position
         return None
+
+    async def waitlist(self) -> tuple[Signup, ...]:
+        if self.manager.practice_table_hold() is None or not self._lobby_is_open():
+            return ()
+        lobby = await self._read_lobby()
+        return lobby.plan.waitlist
+
+    def expects_sub(self, discord_id: str) -> bool:
+        return discord_id in self.called_sub_ids and self._has_room()
+
+    async def players_waiting(self) -> tuple[Signup, ...]:
+        return tuple(player for player in await self.waitlist() if player.discord_id not in self._no_show_ids)
 
     async def _refresh(self) -> None:
         async with self._refresh_lock:
@@ -195,9 +210,7 @@ class PracticeSeatList:
         called = [player for player in lobby.missing if player.discord_id in self._called_ids]
         picks_up_after_restart = self.manager.reconnect and self._shown is None
         embed = seat_list_embed(self.manager.event_name, self.manager.set_code, lobby)
-        split_without_waitlist = pod_is_numbered(self.manager.event_name) and not lobby.plan.waitlist
-        needs_card = self._shown is not None or not split_without_waitlist
-        if needs_card and self._shown != embed.to_dict():
+        if self._needs_card(lobby.plan) and self._shown != embed.to_dict():
             seats_moved = seated_ids != self._seated_ids and bool(lobby.plan.waitlist)
             await show_lobby_roster(
                 self.manager.event_id, embed, repost=seats_moved and not picks_up_after_restart,
@@ -208,6 +221,11 @@ class PracticeSeatList:
             await self._show_ask(leaving, lobby.missing, called)
         self._seated_ids = seated_ids
         self._waitlist_ids = frozenset(player.discord_id for player in lobby.plan.waitlist)
+
+    def _needs_card(self, plan: SeatPlan) -> bool:
+        if self._shown is not None or not pod_is_numbered(self.manager.event_name):
+            return True
+        return any(player.discord_id not in self._no_show_ids for player in plan.waitlist)
 
     async def _show_ask(self, leaving: list[Signup], arriving: list[Signup], called: list[Signup]) -> None:
         """Who has to leave the lobby or can join it, as a message of its own that goes away once it is done"""
@@ -252,6 +270,7 @@ class PracticeSeatList:
             self._wait_has_no_end = True
         elif lobby.present_ids:
             self._settled_ids = lobby.present_ids
+            self._no_show_ids = frozenset(player.discord_id for player in lobby.missing)
         else:
             self._wait_task = None
             return
@@ -268,6 +287,7 @@ class PracticeSeatList:
             self._wait_has_no_end = True
             return
         self._settled_ids = lobby.present_ids | {player.discord_id for player in lobby.next_up}
+        self._no_show_ids = frozenset(player.discord_id for player in lobby.missing)
         text = wait_over_text(lobby)
         thread = await self.manager._fetch_thread()
         if text is None or thread is None or not self._lobby_is_open():
@@ -276,7 +296,17 @@ class PracticeSeatList:
         retire_hold_notice(self.manager)
         await self._refresh()
         log.info(f"[LOBBY] practice_wait_over event={self.manager.event_id} missing={len(lobby.missing)}")
-        await thread.send(text, view=table_free_view(), allowed_mentions=discord.AllowedMentions(users=True))
+        view = table_free_view()
+        if lobby.open_seats > 0:
+            if not self._lobby_is_open() or not self._has_room():
+                return
+            call = await call_for_a_sub(self.manager, lobby.open_seats, lobby.next_up, lobby.plan.qualified_ids)
+            text = f"{text}\n{call}"
+            view = None
+        await thread.send(text, view=view, allowed_mentions=discord.AllowedMentions(users=True))
+
+    def _has_room(self) -> bool:
+        return len(self.manager.player_session_users()) < self.manager.max_players
 
     async def _read_lobby(self) -> SeatedLobby:
         manager = self.manager
@@ -287,7 +317,7 @@ class PracticeSeatList:
         in_lobby = players_in_lobby(seats, signups, dict(classified))
         plan = await asyncio.to_thread(
             seat_plan_sync, manager.event_id, manager.max_players, in_lobby, self._settled_ids,
-            lobby_is_full=len(seats) >= manager.max_players,
+            lobby_is_full=len(seats) >= manager.max_players, no_show_ids=self._no_show_ids,
         )
         return SeatedLobby(plan, frozenset(in_lobby), manager.max_players, len(seats))
 
@@ -346,10 +376,7 @@ def wait_over_text(lobby: SeatedLobby) -> str | None:
         return None
     if lobby.open_seats == 0:
         return MSG_PRACTICE_LOBBY_FULL
-    text = MSG_PRACTICE_WAIT_OVER.format(missing=name_list([f"**{player.display_name}**" for player in lobby.missing]))
-    if not lobby.next_up:
-        return text
-    return f"{text}\n{MSG_PRACTICE_NEXT_UP.format(next_up=_mentions(lobby.next_up))}"
+    return MSG_PRACTICE_WAIT_OVER.format(missing=name_list([f"**{player.display_name}**" for player in lobby.missing]))
 
 
 def _mentions(players: list[Signup]) -> str:

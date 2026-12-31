@@ -1261,7 +1261,7 @@ async def open_interest_prompt_from_card(interaction: discord.Interaction) -> No
 
 def build_reminder_view(
     event_id: str, confirming: bool = False, closed: bool = False, shuffles: bool = False,
-    flex_codes: tuple[str, ...] | None = None,
+    flex_codes: tuple[str, ...] | None = None, is_split: bool = False,
 ) -> discord.ui.View:
     """The roster reminder's controls, carrying the event id so they resolve the pod after a restart.
 
@@ -1275,11 +1275,12 @@ def build_reminder_view(
     seat_state = REMINDER_CONFIRM_STATE if confirming else RSVP_YES
     view.add_item(ReminderRsvpButton(seat_state, event_id, disabled=closed))
     view.add_item(ReminderRsvpButton(RSVP_NO, event_id, disabled=closed))
-    for item in build_hold_items(
-        event_id, confirming=confirming, held=pod_launch.has_held(event_id),
-        holding=pod_launch.is_holding(event_id) and not closed, shuffles=shuffles,
-    ):
-        view.add_item(item)
+    if not is_split:
+        for item in build_hold_items(
+            event_id, confirming=confirming, held=pod_launch.has_held(event_id),
+            holding=pod_launch.is_holding(event_id) and not closed, shuffles=shuffles,
+        ):
+            view.add_item(item)
     if flex_codes is not None and not closed:
         for item in flex_vote_items(event_id, flex_codes):
             view.add_item(item)

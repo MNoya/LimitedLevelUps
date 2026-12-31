@@ -1,6 +1,6 @@
 # ALC Practice pods
 
-Last updated: 2026-12-28. Update this date whenever a rule below changes.
+Last updated: 2026-12-31. Update this date whenever a rule below changes.
 
 ALC Practice pods help players prepare for the Arena Limited Championship on 2027-01-16 and 2027-01-17, which drafts Reality Fracture (`FRA`) and Star Trek (`TRK`). They are pod drafts where players qualified for the event sit first and the table always holds 8, like the event itself.
 
@@ -19,6 +19,8 @@ Where this document and the code disagree, the code is right. Bot messages are n
 | Pending | Said Yes but isn't confirmed |
 | Waitlist | Confirmed, but past the 8th seat of an ALC table |
 | Final | The moment after which nobody can lose a seat to another player |
+| No-show | Had a seat when seats became final and wasn't in the lobby |
+| Later table | A table of the same signup with a higher number, ALC or normal |
 
 ## When they happen
 
@@ -84,11 +86,40 @@ What the planner makes, from `practice_plan` in `bot/services/pod_confirm.py`:
 
 **At the split:** Table 1 gets its own thread and the old card becomes a board of all tables. Pending players and Maybes go to the last table.
 
-**When seats become final:** players who aren't in the lobby lose their seats, and the waitlist takes them in order. Whoever is in the lobby is safe from then on, also from qualified players.
+**When seats become final:** players who aren't in the lobby lose their seats, and the waitlist takes them in order. Whoever is in the lobby is safe from then on, also from qualified players. A no-show goes to the end of the line, and can still take a seat that is free when they arrive. If the table is short, it calls for a sub.
 
 **After a bot restart:** the bot reads the opening time back from its own lobby message. If seats were already final, it keeps the seats of whoever is in the lobby.
 
-**Queues are different:** everyone who joined counts as confirmed, and the lobby opens as soon as 8 join. Seats never become final by time, so a qualified player can take a non-qualified seat until the Ready Check. The Ready Check still waits for a missing qualified player for at most 5 minutes.
+**Queues are different:** they never call for a sub. Everyone who joined counts as confirmed, and the lobby opens as soon as 8 join. Seats never become final by time, so a qualified player can take a non-qualified seat until the Ready Check. The Ready Check still waits for a missing qualified player for at most 5 minutes.
+
+## Calling for a sub
+
+This does what an Organizer often does by hand: look at who is at which table and ask the right person to move. It is a best guess, made once per table. It only asks. Nobody is moved, removed or blocked by it, and players can always sort it out in chat.
+
+It runs when an ALC table's seats become final, at least one seat holder is missing, the lobby isn't full and at least 6 players are in or called from its waitlist. The bot asks the first group below that has someone, and moves on to the next group only if seats are still left:
+
+1. **Waitlist** of any table of the signup, in order. One player per seat.
+2. **Qualified players on a later table**, in signup order, one per seat. A full table of qualified players matters more than two mixed ones.
+3. **Pending players and Maybes** of every table, all at once.
+
+- The first to join gets the seat. Players already in a Draftmancer lobby are never asked in groups 1 and 3.
+- **A later table keeps its players** when it has exactly 8, when its Ready Check is running or its draft started, or when it has more than 8 and would be left with an odd number.
+- Only a later table gives players up. Otherwise two short tables would ask each other.
+- **After the move**, the roster follows the player and the table they left calls for a sub of its own, from groups 1 and 3.
+- **Nobody to ask:** the call goes once, without pings, to the thread where the signup gathered.
+- If looking up the other tables fails, the bot still posts the call and pings the table's own waitlist.
+
+| Table 1 and Table 2 when seats are final | Who is asked |
+|---|---|
+| 7, with 1 on the waitlist | The waitlisted player |
+| 7 and 7, or 7 and 6 | The first qualified player on Table 2 |
+| 7 and 9 | The first qualified player on Table 2 |
+| 6 and 10 | The first two qualified players on Table 2 |
+| 7 and 10 | Pending players and Maybes |
+| 7 and 8 | Pending players and Maybes |
+| 7, and Table 2 in a Ready Check | Pending players and Maybes |
+
+**Why a table of 6 gives a player up:** on 2026-12-24 and 2026-12-30, Table 1 had 7 and players moved someone from a later table of about 6. Both later tables found another player in a few minutes.
 
 ## Who gets pinged
 
@@ -102,6 +133,8 @@ The rule behind all of this: never invite anyone past the 8th seat.
 | Direct message with the link | The same players. Maybes get it too, only with one table and a seat open |
 | "Waiting on", once, in the last 5 minutes before the start | Names the missing players. Pings them if the lobby has been open for 4 minutes. Includes pending players only while a seat is open |
 | A seat opens | Pings the next player on the waitlist |
+| Seats are final and the table is short | Pings the players from "Calling for a sub", with the link and no button |
+| A table gave a player up | The same call in its own thread, in place of the message 2 minutes after the start |
 | A qualified player needs a seat in a full lobby | Pings the player who has to leave |
 | 2 minutes after the start, after a split, table still short and no waitlist | Pings pending players and Maybes. It happens earlier on a table planned for fewer than 8, once its confirmed players are in the lobby |
 
@@ -110,7 +143,7 @@ The rule behind all of this: never invite anyone past the 8th seat.
 | Button | Result |
 |---|---|
 | Confirm | Confirms on the player's own table, from any card. Refused after the start once the lobby is open |
-| Join Draft | Confirms and gives the personal link. On the waitlist, it says the player's place and gives no link. If a normal pod of the same signup has a seat, it moves the player there |
+| Join Draft | Confirms and gives the personal link. On the waitlist, it says the player's place and gives no link. If a normal pod of the same signup has a seat, it moves the player there. A player the table called as a sub gets its link |
 | Leave | Gives up the seat, removes the player from the lobby and calls the next one |
 | Leave Draftmancer | Shown when the bot asks someone to make room. It only leaves the lobby, and the reply says if another table has a seat |
 | 📋, Organizers | Marks players as confirmed or out |
@@ -142,6 +175,9 @@ If Johnny does nothing, Zeno keeps the seat.
 - A player who only says in chat that they are leaving keeps the seat until an Organizer marks them as out or seats become final.
 - Joining the lobby confirms only players whose Draftmancer name is linked to a Discord account.
 - A player called from the waitlist can be asked to leave minutes later for a late qualified player. The owner accepted this.
+- Each table calls for a sub once. If the players it asked don't come, or another player leaves later, an Organizer takes over.
+- Maybes are pinged together, so a non-qualified one can take the seat before a qualified one.
+- Queue pods don't call for a sub. Ten of them started 5 to 28 minutes late between 2026-12-26 and 2026-12-30. The idea is on the board.
 - `!pod` counts players in the lobby, not confirmed ones, so it can ask for players when 8 are confirmed. The owner decided not to change it.
 
 ## Where the code lives
@@ -152,6 +188,7 @@ If Johnny does nothing, Zeno keeps the seat.
 | Table sizes | `practice_plan` in `bot/services/pod_confirm.py` |
 | Seat order, tables of one signup, which table a press goes to | `bot/services/pod_staging.py` |
 | Seats and waitlist while the lobby is open | `bot/services/pod_seat_list.py` |
+| Who is asked to be a sub | `bot/services/pod_sub_call.py` |
 | When seats are final, Ready Check wait, confirming by joining | `practice_table_hold` and the functions next to it in `bot/services/pod_draft_manager.py` |
 | Opening the lobby and who gets pinged | `open_ondemand_lobby` and `_lobby_rosters` in `bot/services/pod_launch.py` |
 | Splitting into tables | `bot/commands/pod_stage.py` |
@@ -162,7 +199,7 @@ If Johnny does nothing, Zeno keeps the seat.
 | Review post | `bot/services/practice_review_post.py`, `bot/services/practice_pick_highlights.py` |
 | Site board | `PRACTICE_BOARDS` in `frontend/src/data/podFormats.ts` |
 
-Tests that hold the rules: `test_pod_confirm.py`, `test_pod_seat_list.py`, `test_pod_split_tables.py`, `test_pod_rider_window.py` and `test_pod_practice.py` in `bot/tests`.
+Tests that hold the rules: `test_pod_confirm.py`, `test_pod_seat_list.py`, `test_pod_split_tables.py`, `test_pod_rider_window.py`, `test_pod_practice.py`, `test_pod_sub_call.py` and `test_pod_sub_scenarios.py` in `bot/tests`. The last one plays a split from the end of the wait to the move, with real rosters.
 
 Previews on the test server: `!test tables` for the roster cards, `!test seatlist` for the lobby messages in order, `!test practicehold` for the Ready Check wait.
 
@@ -176,7 +213,7 @@ Previews on the test server: `!test tables` for the roster cards, `!test seatlis
 
 1. Ask the owner whether to keep it for a later championship. A new run only needs a new entry in `PRACTICE_RUNS` and `PRACTICE_BOARDS`.
 2. Decide on the site board. It is the only page that groups these pods, and it reads old pods by name, so deleting it hides nothing else.
-3. Delete `pod_practice.py`, `practice_pods.py`, `pod_seat_list.py`, `practice_review_post.py`, `practice_pick_highlights.py`, their tests and previews, the `ALC_BUCKET` in `pod_signals.py` and the role in `ping_roles.py`. Then search for `practice` and remove each branch.
+3. Delete `pod_practice.py`, `practice_pods.py`, `pod_seat_list.py`, `pod_sub_call.py`, `practice_review_post.py`, `practice_pick_highlights.py`, their tests and previews, the `ALC_BUCKET` in `pod_signals.py` and the role in `ping_roles.py`. Then search for `practice` and remove each branch.
 4. `signup_tables_sync` goes back to being `pod_family_sync`, because only practice signups split into pods with two names.
 5. Delete this file.
 

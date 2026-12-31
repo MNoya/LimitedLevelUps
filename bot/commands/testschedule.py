@@ -20,7 +20,7 @@ import discord
 from discord.ext import commands
 
 from bot.commands.pod_rsvp import build_rsvp_embed
-from bot.commands.messages import MSG_ON_WAITLIST
+from bot.commands.messages import MSG_ON_WAITLIST, MSG_SUB_CALLED
 from bot.commands.pod_schedule import MSG_PRACTICE_OVER
 from bot.commands.test_group import HALL_OF_FAME, test_group
 from bot.config import settings
@@ -31,6 +31,7 @@ from bot.services.lobby_embed import (
     MSG_PRACTICE_TABLE_FREE,
     hold_notice_view,
     practice_table_held_text,
+    seats_open_text,
     table_free_view,
 )
 from bot.services.pod_confirm import Attendance, card_tables
@@ -263,10 +264,12 @@ async def setup(bot: commands.Bot) -> None:
             lobby_ask_text(waitlist_took_a_seat.leaving, waitlist_took_a_seat.missing, called=[]), view=ask_view,
             allowed_mentions=discord.AllowedMentions.none(),
         )
-        await ctx.send(
-            wait_over_text(seat_holder_never_came), view=table_free_view(),
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
+        await ctx.send(wait_over_text(waitlist_took_a_seat), view=table_free_view())
+        draftmancer_url = "https://draftmancer.com/?session=preview"
+        no_show = wait_over_text(seat_holder_never_came)
+        await ctx.send(f"{no_show}\n{seats_open_text(1, f'**{HALL_OF_FAME[8]}**', draftmancer_url)}")
+        await ctx.send(f"{no_show}\n{MSG_SUB_CALLED.format(thread=ctx.channel.mention)}")
+        await ctx.send(seats_open_text(1, ctx.channel.mention, draftmancer_url))
 
     @test_group.command(name="rolegrant")
     @commands.is_owner()

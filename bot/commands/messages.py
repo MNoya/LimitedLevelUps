@@ -63,7 +63,8 @@ MSG_LOBBY_WAITING = (
     "⌛{count} in Draftmancer, waiting on {names}\n"
     "Use **Start Ready Check** on the pinned card once everyone is present"
 )
-MSG_RIDER_SEATS_OPEN = "➡️ {count} seats open at this table {mentions}\nJoin here: <{url}>"
+MSG_SEATS_OPEN = "➡️ {count} seat{plural} open at this table {mentions}\nJoin here: <{url}>"
+MSG_SUB_CALLED = "📣 Called for a sub in {thread}"
 
 MSG_CONFIRM_NOT_A_POD = "Run `!confirm` inside a pod draft thread"
 MSG_CONFIRM_POD_STARTED = "This pod has already opened its lobby"
