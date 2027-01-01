@@ -12,7 +12,7 @@ from conversations import DATA, Channel, load_labels, question_text
 LOG_FILE = DATA / "trial_log.json"
 REPORT_FILE = DATA / "trial_report.md"
 FAILURE = re.compile(r"build-nudge: (title|format) failed, (.+)$")
-LOG_LINE = re.compile(r"build-nudge: (would nudge|helped) (https://\S+/(\d+)) format=(\w+) title=(.+)$")
+LOG_LINE = re.compile(r"build-nudge: (would nudge|helped|asks nothing) (https://\S+/(\d+)) format=(\w+) title=(.+)$")
 
 
 def main() -> None:
@@ -89,9 +89,10 @@ def report(decisions: dict[str, dict], failures: dict[str, str]) -> str:
         f"- AI calls that failed: {counts(failures.values()) or 'none'}",
         f"- Labels: {counts((item['decision'], labels.get(key, 'unlabeled')) for key, item in decisions.items())}",
     ]
-    for heading, chosen in (("Would nudge", nudges), ("Helped", decisions.keys() - nudges.keys())):
+    for decision in ("would nudge", "asks nothing", "helped"):
+        chosen = [question_id for question_id, item in decisions.items() if item["decision"] == decision]
         columns = "| Question | Label | Format | Title | Direct help after | Post |"
-        lines += ["", f"## {heading}", "", columns, "|---|---|---|---|---|---|"]
+        lines += ["", f"## {decision.capitalize()}", "", columns, "|---|---|---|---|---|---|"]
         for question_id in sorted(chosen):
             item = decisions[question_id]
             minutes = minutes_to_direct_help(channel, question_id)

@@ -12,7 +12,7 @@ from bot.discord_helpers import channel_matching_name, first_image_url
 from bot.services.build_questions import NUDGE_AFTER, ChatMessage, find_questions, needs_nudge, to_chat_message
 from bot.services.deck_format import guess_deck_format
 from bot.services.deck_posts import follow_ups, question_text
-from bot.services.deck_title import deck_title
+from bot.services.deck_title import ask_for_title, asks_nothing, title_from_answer
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class BuildNudger:
             question = player_messages[due.id]
             try:
                 unanswered = needs_nudge(due, messages) and not await helped_in_thread(question, until=now)
-                await log_decision(question, "would nudge" if unanswered else "helped")
+                await log_decision(question, unanswered)
             except Exception:
                 log.exception(f"build-nudge: question {due.id} failed")
 
@@ -66,7 +66,7 @@ class BuildNudger:
         ]
 
 
-async def log_decision(question: discord.Message, decision: str) -> None:
+async def log_decision(question: discord.Message, unanswered: bool) -> None:
     image_url = first_image_url(question)
     deck_format = await asyncio.to_thread(guess_deck_format, image_url, settings) if image_url else None
     try:
@@ -74,8 +74,18 @@ async def log_decision(question: discord.Message, decision: str) -> None:
     except discord.HTTPException:
         posts = [question]
     text = question_text(posts, clean=True)
-    title = await asyncio.to_thread(deck_title, text, question.author.display_name, settings)
+    answer = await asyncio.to_thread(ask_for_title, text, settings)
+    title = title_from_answer(answer, question.author.display_name) if answer else None
+    decision = nudge_decision(unanswered, answer)
     log.info(f"build-nudge: {decision} {question.jump_url} format={deck_format} title={title!r}")
+
+
+def nudge_decision(unanswered: bool, title_answer: str | None) -> str:
+    if not unanswered:
+        return "helped"
+    if title_answer is not None and asks_nothing(title_answer):
+        return "asks nothing"
+    return "would nudge"
 
 
 def is_player_message(message: discord.Message) -> bool:

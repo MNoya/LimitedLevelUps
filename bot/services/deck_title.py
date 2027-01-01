@@ -15,6 +15,11 @@ COLOR_LETTERS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "
 
 
 def deck_title(question: str, player: str, settings: Settings) -> str | None:
+    answer = ask_for_title(question, settings)
+    return title_from_answer(answer, player) if answer else None
+
+
+def ask_for_title(question: str, settings: Settings) -> str | None:
     if not question.strip() or not workers_ai_configured(settings):
         return None
     messages = [
@@ -22,18 +27,25 @@ def deck_title(question: str, player: str, settings: Settings) -> str | None:
         {"role": "user", "content": f"<post>\n{question}\n</post>"},
     ]
     try:
-        answer = ask_workers_ai(messages, settings, model="@cf/google/gemma-4-26b-a4b-it", max_tokens=60, timeout_s=10)
-        title = clean_title(answer)
-        return with_player_name(title, player) if title else None
+        return ask_workers_ai(messages, settings, model="@cf/google/gemma-4-26b-a4b-it", max_tokens=60, timeout_s=10)
     except WORKERS_AI_ERRORS as error:
         log.warning(f"build-nudge: title failed, {failure_reason(error)}")
         return None
 
 
+def asks_nothing(answer: str) -> bool:
+    return answer.strip(" \n\"'.").upper() == "NONE"
+
+
+def title_from_answer(answer: str, player: str) -> str | None:
+    title = clean_title(answer)
+    return with_player_name(title, player) if title else None
+
+
 def clean_title(answer: str) -> str | None:
     max_title = 80
     title = " ".join(answer.split()).strip("\"'")
-    if not title or title.upper() == "NONE" or len(title) > max_title:
+    if not title or asks_nothing(answer) or len(title) > max_title:
         return None
     title = normalize_color_pairs(title)
     return title[0].upper() + title[1:]
