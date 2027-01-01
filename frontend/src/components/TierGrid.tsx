@@ -79,7 +79,7 @@ export const columnPipSize = (code: string, pipSize: number) => (code === "M" ? 
 
 // When a set has no consensus list, the grid is built from grader lists alone: the popup
 // compares each grader's grade instead of showing a single consensus grade.
-const ComparisonContext = createContext(false);
+export const ComparisonContext = createContext(false);
 const DataPlacementContext = createContext(false);
 const DataDeckContext = createContext<string | null>(null);
 const WinRateContext = createContext(false);
@@ -570,7 +570,7 @@ export const PREVIEW_W = 260;
 export const PREVIEW_RATIO = 1.4;
 export const PREVIEW_GAP = 12;
 export const PREVIEW_EXTRAS_H = 60;
-const PREVIEW_MAT = "#161b26";
+export const PREVIEW_MAT = "#161b26";
 const CARD_MAT_INSET = 14;
 const PREVIEW_TAB = "#232c3d";
 
@@ -806,7 +806,7 @@ export function CardBarFrame({
   );
 }
 
-function GradesPanel({
+export function GradesPanel({
   card,
   dataGrade,
   dataGradeHidden = false,
@@ -919,7 +919,7 @@ function GradeCell({
 
 // Tabs clip to the panel's top edge instead of taking a row, so a flagged card's
 // panel is the same height as every other card's.
-function CardFlagTabs({ card }: { card: TierCard }) {
+export function CardFlagTabs({ card }: { card: TierCard }) {
   const flags = cardFlags(card);
   if (flags.length === 0) {
     return null;

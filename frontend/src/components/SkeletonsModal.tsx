@@ -1,10 +1,11 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { Link, useLocation, useNavigate, type To } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { ModalNavButton } from "./ModalNavButton";
 import { Pips } from "./ManaPips";
-import { CARD_FRAME_HOVER, CardImage, CardImageMapProvider, CardPreviewProvider, StackColumn } from "./pod/review/ReviewCard";
+import { CARD_FRAME_HOVER, CardImageMapProvider, CardPreviewContext, StackColumn } from "./pod/review/ReviewCard";
+import { CardPreviewProvider } from "./pod/review/CardPreview";
 import { useCardImageMap } from "../data/cardImages";
 import { skeletonLayout, type Skeleton } from "../data/skeletons";
 import { useIsMobile } from "../lib/use-is-mobile";
@@ -141,17 +142,16 @@ function ColumnGrid({ columns, isMobile }: { columns: ArtifactCard[][]; isMobile
 }
 
 function SkeletonColumn({ cards, reveal }: { cards: ArtifactCard[]; reveal: number }) {
+  const openPreview = useContext(CardPreviewContext);
   if (cards.length === 0) {
     return <div />;
   }
   return (
     <StackColumn
-      count={cards.length}
+      cards={cards}
       reveal={reveal}
       cardClassName={CARD_FRAME_HOVER}
-      cardAt={(i) => cards[i]}
-      tapToPreview
-      renderCard={(i) => <CardImage card={cards[i]} />}
+      onCardClick={openPreview ?? undefined}
     />
   );
 }

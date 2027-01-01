@@ -1,5 +1,7 @@
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -25,14 +27,12 @@ import { ArrowRight, GoSidebarCollapse, TbCards } from "../../Icons";
 import {
   CARD_FRAME,
   CARD_FRAME_HOVER,
-  CardGradeOverlay,
   CardImage,
   CardImageMapProvider,
-  CardPreviewProvider,
-  KEEPS_PREVIEW,
   ReviewSetProvider,
   StackColumn,
 } from "./ReviewCard";
+import { CardGradeOverlay, CardPreviewProvider, CardWindow, KEEPS_PREVIEW, type OpenedCard } from "./CardPreview";
 import { cardImageSources, useCardImageMap } from "../../../data/cardImages";
 import { highlightEventLabel } from "../EventLabel";
 import { AAvatar } from "../../Brand";
@@ -43,6 +43,8 @@ import { cleanPodEventName, stripDiscriminator } from "../../../data/utils";
 import type { ArtifactCard, PodDraftArtifact } from "../../../types/leaderboard";
 
 type RevealMode = "revealed" | "click";
+
+const OpenCardContext = createContext<(card: ArtifactCard, siblings: ArtifactCard[]) => void>(() => undefined);
 
 const PASS_DIRS = [1, -1, 1];
 
@@ -132,6 +134,9 @@ export function DraftReviewMOCS({
   const [splitTypes, setSplitTypes] = usePersistentBool("draftReviewSplitTypes", true);
   const [showGrades, setShowGrades] = usePersistentBool("draftReviewShowGrades", false);
   const [deckPopupSeat, setDeckPopupSeat] = useState<number | null>(null);
+  const [openedCard, setOpenedCard] = useState<OpenedCard | null>(null);
+  const openCard = useCallback((card: ArtifactCard, siblings: ArtifactCard[]) => setOpenedCard({ card, siblings }), []);
+  const windowOpen = deckPopupSeat != null || openedCard != null;
   const viewportHeight = useViewportHeight();
   const [zoom, setZoom] = usePersistentState<Zoom>("draftReviewBoosterZoom", "fit");
   const [fitCardWidth, setFitCardWidth] = useState(BOOSTER_CARD_WIDTH);
@@ -197,7 +202,7 @@ export function DraftReviewMOCS({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (deckPopupSeat != null || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
+      if (windowOpen || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
         return;
       }
       const t = e.target;
@@ -225,7 +230,7 @@ export function DraftReviewMOCS({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handlePrev, handleNext, awaitingReveal, changeReveal, revealMode, deckPopupSeat]);
+  }, [handlePrev, handleNext, awaitingReveal, changeReveal, revealMode, windowOpen]);
 
   useEffect(() => {
     const upcoming = nextCoord(views, seat, pack, pick);
@@ -306,6 +311,7 @@ export function DraftReviewMOCS({
     <ReviewSetProvider value={artifact.set}>
     <CardImageMapProvider value={cardImages}>
     <CardPreviewProvider setCode={meta.setCode} followKey={`${position}/${followsPick}`} followCard={pickedCard}>
+    <OpenCardContext.Provider value={openCard}>
     <div className="fixed inset-0 z-50 flex select-none flex-col bg-bg text-text">
       <MobileTopBar
         setSymbol={setSymbol}
@@ -486,7 +492,9 @@ export function DraftReviewMOCS({
           onNext={() => setDeckPopupSeat((s) => (s == null ? s : (s + 1) % N))}
         />
       )}
+      {openedCard && <CardWindow opened={openedCard} setCode={meta.setCode} onChange={setOpenedCard} />}
     </div>
+    </OpenCardContext.Provider>
     </CardPreviewProvider>
     </CardImageMapProvider>
     </ReviewSetProvider>
@@ -1059,19 +1067,31 @@ function BoosterGrid({
     <div className="flex flex-wrap content-start justify-center" style={gridStyle}>
       {cards.map((card, i) => (
         <div key={i} className="w-[calc((100%-16px)/3)] sm:w-[calc((100%-24px)/4)] lg:w-[var(--booster-card-w)]">
-          <BoosterCard card={card} picked={pickedPositions.includes(i)} showGrades={showGrades} />
+          <BoosterCard card={card} pack={cards} picked={pickedPositions.includes(i)} showGrades={showGrades} />
         </div>
       ))}
     </div>
   );
 }
 
-function BoosterCard({ card, picked, showGrades }: { card: ArtifactCard; picked: boolean; showGrades: boolean }) {
+function BoosterCard({
+  card,
+  pack,
+  picked,
+  showGrades,
+}: {
+  card: ArtifactCard;
+  pack: ArtifactCard[];
+  picked: boolean;
+  showGrades: boolean;
+}) {
+  const openCard = useContext(OpenCardContext);
   return (
     <div
+      onClick={() => openCard(card, pack)}
       className={cn(
         CARD_FRAME,
-        "relative [container-type:inline-size]",
+        "relative cursor-pointer [container-type:inline-size]",
         "transition-transform duration-150 hover:z-10 hover:scale-[1.04]",
         picked && "p0p1-card-selected z-10 scale-[1.03] hover:scale-[1.05]",
       )}
@@ -1274,7 +1294,13 @@ function RecapSection({
         )}
       >
         {boosterCards.map((card, i) => (
-          <BoosterCard key={i} card={card} picked={shown && view.takenPositions.includes(i)} showGrades={showGrades} />
+          <BoosterCard
+            key={i}
+            card={card}
+            pack={boosterCards}
+            picked={shown && view.takenPositions.includes(i)}
+            showGrades={showGrades}
+          />
         ))}
       </div>
     </section>
@@ -1827,17 +1853,17 @@ function SideboardPane({
   cardWidth: number;
   reveal: number;
 }) {
+  const openCard = useContext(OpenCardContext);
   return (
     <div className="flex shrink-0 flex-col">
       <div className="themed-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-2 pl-0.5 pr-2">
         <StackColumn
-          count={cards.length}
+          cards={cards}
           reveal={reveal}
           width={cardWidth}
           cardClassName={CARD_FRAME_HOVER}
           glowIndexes={lastIndexes(cards.length, markCount)}
-          cardAt={(i) => cards[i]}
-          renderCard={(i) => <CardImage card={cards[i]} />}
+          onCardClick={openCard}
         />
       </div>
     </div>
@@ -1993,6 +2019,7 @@ function OrderStrip({
   cardWidth: number;
   reveal: number;
 }) {
+  const openCard = useContext(OpenCardContext);
   const positions = rows.reduce((max, r) => Math.max(max, r.length), 0);
   let lastRow = -1;
   for (let r = 0; r < rows.length; r++) {
@@ -2015,8 +2042,9 @@ function OrderStrip({
             {stack.map(({ card, ri }, di) => (
               <div
                 key={di}
+                onClick={() => openCard(card, stack.map((entry) => entry.card))}
                 className={cn(
-                  "absolute w-full",
+                  "absolute w-full cursor-pointer",
                   CARD_FRAME,
                   di < stack.length - 1 && "covered-card",
                   ri === lastRow && glowCols.includes(i) && "review-last-pick z-10",
@@ -2038,8 +2066,9 @@ function OrderStrip({
           {sideboard.map((card, di) => (
             <div
               key={di}
+              onClick={() => openCard(card, sideboard)}
               className={cn(
-                "absolute w-full",
+                "absolute w-full cursor-pointer",
                 CARD_FRAME,
                 di < sideboard.length - 1 && "covered-card",
                 glowSide.includes(di) && "review-last-pick z-10",
@@ -2078,19 +2107,19 @@ function Pool({
   cardWidth?: number;
   reveal?: number;
 }) {
+  const openCard = useContext(OpenCardContext);
   const column = (key: string, entries: PoolEntry[], glowing: number[]) => {
     const group = lastPicksAtBottom(entries, glowing);
     return (
       <StackColumn
         key={key}
-        count={group.length}
+        cards={group.map((entry) => entry.card)}
         reveal={reveal}
         width={cardWidth}
         className="shrink-0"
         cardClassName={CARD_FRAME_HOVER}
         glowIndexes={group.flatMap((e, i) => (glowing.includes(e.idx) ? [i] : []))}
-        cardAt={(i) => group[i].card}
-        renderCard={(i) => <CardImage card={group[i].card} />}
+        onCardClick={openCard}
       />
     );
   };
