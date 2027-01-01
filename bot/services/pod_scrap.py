@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone
 
 import discord
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from bot.database import SessionLocal
 from bot.discord_helpers import run_detached
@@ -20,7 +20,6 @@ from bot.services.pod_replays import capture_event_replays
 from bot.services.pod_team_board import load_team_board_data, refresh_board_messages, sync_round_reveals
 from bot.services.pod_team_flow import team_final_standings
 from bot.services.pod_tournament import (
-    SKIPPED_SENTINEL,
     TOURNAMENT_REHYDRATE_WINDOW,
     RoundResultsView,
     find_pinned_round_messages,
@@ -30,6 +29,7 @@ from bot.services.pod_tournament import (
     load_tournament_players_sync,
     lock_round_dms,
     mark_championship_posted_sync,
+    mark_open_matches_not_played,
     render_round_states,
     rewrite_final_records,
     round_embed,
@@ -78,7 +78,7 @@ async def scrap_pod_event(bot, event_id: str, *, actor: str) -> str | None:
 
 
 def settle_scrapped_pod_sync(event_id: str) -> None:
-    _mark_open_matches_not_played(event_id)
+    mark_open_matches_not_played(event_id)
     if load_event_pairing_mode_sync(event_id) == "team":
         _write_team_records(event_id)
     else:
@@ -94,16 +94,6 @@ async def _settle_live_pod(manager: PodDraftManager) -> None:
         manager.champion_announced = True
         manager.trophy_hype_posted = True
     await save_final_decks_and_card_stats(manager)
-
-
-def _mark_open_matches_not_played(event_id: str) -> None:
-    with SessionLocal() as session:
-        session.execute(
-            update(PodDraftMatch)
-            .where(PodDraftMatch.event_id == event_id, PodDraftMatch.winner_name.is_(None))
-            .values(winner_name=SKIPPED_SENTINEL, score="0-0", reported_at=datetime.now(timezone.utc))
-        )
-        session.commit()
 
 
 def _write_team_records(event_id: str) -> None:

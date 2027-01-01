@@ -2172,6 +2172,29 @@ async def drop_player(
         await asyncio.to_thread(rewrite_final_records, scene.event_id)
 
 
+async def finish_without_open_matches(bot_client, event_id: str) -> None:
+    unplayed = await asyncio.to_thread(mark_open_matches_not_played, event_id)
+    manager = ACTIVE_POD_MANAGERS.get(event_id)
+    round_message = manager.round_messages.get(TOTAL_ROUNDS) if manager else None
+    await _refresh_round_message_after_edit(bot_client, round_message, event_id, TOTAL_ROUNDS, unplayed)
+    if await asyncio.to_thread(load_event_pairing_mode_sync, event_id) == "team":
+        await settle_team_board_for_event(bot_client, event_id)
+    else:
+        await _maybe_advance(bot_client, event_id, TOTAL_ROUNDS)
+
+
+def mark_open_matches_not_played(event_id: str) -> list[str]:
+    with SessionLocal() as session:
+        match_ids = session.execute(
+            update(PodDraftMatch)
+            .where(PodDraftMatch.event_id == event_id, PodDraftMatch.winner_name.is_(None))
+            .values(winner_name=SKIPPED_SENTINEL, score="0-0", reported_at=datetime.now(timezone.utc))
+            .returning(PodDraftMatch.id)
+        ).scalars().all()
+        session.commit()
+    return list(match_ids)
+
+
 async def build_round_editor(
     event_id: str, round_num: int, round_message: discord.Message | None,
 ) -> "FixPairingView | None":
