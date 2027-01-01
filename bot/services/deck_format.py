@@ -5,9 +5,9 @@ import json
 import logging
 import re
 from collections import Counter
-from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 
 import requests
 
@@ -17,6 +17,8 @@ from bot.services.workers_ai import WORKERS_AI_ERRORS, ask_workers_ai, failure_r
 from bot.sets import ALL_SETS, active_set_code, seed_for_code
 
 log = logging.getLogger(__name__)
+
+OLDER_SET_CARDS_FILE = Path(__file__).parents[1] / "data" / "older_set_cards.json"
 
 
 class DeckFormat(StrEnum):
@@ -31,7 +33,7 @@ def guess_deck_format(image_url: str, settings: Settings) -> DeckFormat | None:
     try:
         names = _read_card_names(image_url, settings)
         latest_set = active_set_code()
-        return format_of_cards(names, _sets_by_card(latest_set, settings), _real_card_names(), latest_set)
+        return format_of_cards(names, cards_by_known_set(latest_set, settings), _real_card_names(), latest_set)
     except WORKERS_AI_ERRORS as error:
         log.warning(f"build-nudge: format failed, {failure_reason(error)}")
         return None
@@ -82,19 +84,21 @@ def _read_card_names(image_url: str, settings: Settings) -> list[str]:
     return [re.sub(r"^[\s\-*\d.]+", "", line) for line in text.splitlines() if line.strip()]
 
 
-def _sets_by_card(latest_set: str, settings: Settings) -> dict[str, set[str]]:
-    files = [json.loads(path.read_text()) for path in BAKED_CARD_STATS_DIR.glob("*.json")]
-    baked = {file["set"] for file in files}
+def cards_by_known_set(latest_set: str, settings: Settings) -> dict[str, set[str]]:
+    cards_by_set = json.loads(OLDER_SET_CARDS_FILE.read_text())
+    for path in BAKED_CARD_STATS_DIR.glob("*.json"):
+        file = json.loads(path.read_text())
+        cards_by_set[file["set"]] = file["cards"]
     kv = CardStatsKv.from_settings(settings)
-    for set_code in _recent_sets(latest_set):
-        live = kv.read(set_code) if kv is not None and set_code not in baked else None
+    for set_code in _released_sets(latest_set):
+        live = kv.read(set_code) if kv is not None and set_code not in cards_by_set else None
         if live is not None:
-            files.append(live)
+            cards_by_set[set_code] = live["cards"]
     sets_by_card: dict[str, set[str]] = {}
-    for file in files:
-        for name in file["cards"]:
+    for set_code, names in cards_by_set.items():
+        for name in names:
             for face in {name, *name.split(" // ")}:
-                sets_by_card.setdefault(normalize_card_name(face), set()).add(file["set"])
+                sets_by_card.setdefault(normalize_card_name(face), set()).add(set_code)
     return sets_by_card
 
 
@@ -120,7 +124,6 @@ def _scryfall_card_names() -> frozenset[str]:
     return frozenset(names)
 
 
-def _recent_sets(latest_set: str) -> list[str]:
-    recent = timedelta(days=180)
+def _released_sets(latest_set: str) -> list[str]:
     latest_start = seed_for_code(latest_set).start_date
-    return [seed.code for seed in ALL_SETS if timedelta(0) <= latest_start - seed.start_date <= recent]
+    return [seed.code for seed in ALL_SETS if seed.start_date <= latest_start]

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from bot.services.deck_format import DeckFormat, format_of_cards, normalize_card_name
+from types import SimpleNamespace
+
+from bot.services.deck_format import DeckFormat, cards_by_known_set, format_of_cards, normalize_card_name
 
 SETS_BY_CARD = {
     normalize_card_name("He's Dead, Jim"): {"TRK"},
@@ -45,3 +47,14 @@ def test_too_few_readable_cards_make_no_guess():
     names = ["Oko, Thief of Crowns", "Crabomination", "Misread Name", "Another Misread"]
 
     assert format_of_cards(names, SETS_BY_CARD, REAL_NAMES, latest_set="TRK") is None
+
+
+def test_an_older_set_without_17lands_stats_is_not_a_cube():
+    names = ["Mogis's Favor", "Omen of the Dead", "Mire Triton", "Warbriar Blessing", "Wolfwillow Haven"]
+    without_live_stats = SimpleNamespace(
+        cloudflare_account_id=None, cloudflare_kv_namespace_id=None, cloudflare_kv_token=None,
+    )
+
+    sets_by_card = cards_by_known_set("TRK", without_live_stats)
+
+    assert format_of_cards(names, sets_by_card, REAL_NAMES, latest_set="TRK") == DeckFormat.OLDER
