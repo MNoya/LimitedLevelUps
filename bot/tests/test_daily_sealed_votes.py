@@ -66,14 +66,13 @@ def test_a_past_pool_takes_votes_from_players_who_did_not_build_it(vote_sql, ses
     session.commit()
 
 
-def test_a_vote_on_today_s_pool_without_your_own_build_is_refused(vote_sql, session):
+def test_today_s_pool_takes_votes_from_players_who_did_not_build_it(vote_sql, session):
     open_vote_window(session)
     today = sql_today(session)
     _, builder = fill_pool(session, today)
 
-    with pytest.raises(DBAPIError):
-        session.add(DailySealedVote(user_id=uuid.uuid4(), day=today, build_key=build_key(builder)))
-        session.commit()
+    session.add(DailySealedVote(user_id=uuid.uuid4(), day=today, build_key=build_key(builder)))
+    session.commit()
 
 
 def test_a_vote_for_your_own_build_is_refused(vote_sql, session):
@@ -222,6 +221,7 @@ def vote_sql(engine):
     votes = load_migration("v8o1t2e3d4s5_daily_sealed_votes")
     no_self_vote = load_migration("n0s3lfv0te01_daily_sealed_no_self_vote")
     same_day = same_day_vote()
+    without_build = load_migration("n0bu1ldv0te1_daily_sealed_vote_without_build")
     with engine.begin() as conn:
         for statement in (
             builds.TODAY_FUNCTION_SQL,
@@ -230,6 +230,7 @@ def vote_sql(engine):
             no_self_vote.VOTE_CHECK_SQL,
             same_day.VOTE_OPENS_AT_FUNCTION_SQL,
             same_day.VOTE_CHECK_SQL,
+            without_build.VOTE_CHECK_SQL,
             votes.BEST_BUILDS_SQL,
             same_day.BEST_BUILDS_SQL,
         ):

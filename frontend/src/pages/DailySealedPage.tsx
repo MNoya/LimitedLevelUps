@@ -203,22 +203,23 @@ const useBuilderView = (
     isSuccess: ownBuildLoaded,
     isPending: ownBuildPending,
   } = useOwnDailySealedBuild(pool.day, !!user);
-  const awaitingOwnBuild = authLoading || (!!user && ownBuildPending);
+  const { data: days, isPending: daysPending } = useDailySealedDays();
+  const voteOpen = votePhase(pool.day, dayBuildCount(days, pool.day)) === "voting";
+  const awaitingAccess = authLoading || (!!user && ownBuildPending) || daysPending;
   const builder = useBuilder(pool.cards, `daily-sealed:v2:${pool.day}`, ownBuild);
   const submitted = !!ownBuild;
-  const resultsAvailable = submitted || !isToday;
-  const resultsShown = resultsAvailable || (awaitingOwnBuild && screen.breakdown);
+  const resultsAvailable = submitted || !isToday || voteOpen;
+  const resultsShown = resultsAvailable || (awaitingAccess && screen.breakdown);
   const sentToBuilder = useRef(false);
   useEffect(() => {
-    if (sentToBuilder.current || !isToday || !ownBuildLoaded || submitted || choseHere.current || !screen.breakdown) {
+    if (sentToBuilder.current || awaitingAccess || resultsAvailable || choseHere.current || !screen.breakdown) {
       return;
     }
     sentToBuilder.current = true;
     setAnchor(null);
     chooseScreen({ ...screen, breakdown: false });
-  }, [isToday, ownBuildLoaded, submitted, screen.breakdown]);
+  }, [awaitingAccess, resultsAvailable, screen.breakdown]);
   const { data: builds, isPending: buildsPending } = useDailySealedBuilds(pool.day, resultsAvailable);
-  const { data: days } = useDailySealedDays();
   const { data: sets } = useSets();
   const save = useSaveDailySealedBuild(pool.day);
   const phase = votePhase(pool.day, Math.max(builds?.length ?? 0, dayBuildCount(days, pool.day)));
