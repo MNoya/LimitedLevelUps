@@ -31,11 +31,14 @@ def test_an_unfinished_deck_gives_no_colors():
 @pytest.mark.parametrize("cards, is_solid", [
     ({"U": 12, "B": 11}, True),
     ({"U": 12, "B": 9, "R": 2}, True),
-    ({"U": 12, "B": 8, "R": 3}, False),
+    ({"U": 12, "B": 8, "R": 3}, True),
+    ({"G": 14, "B": 5, "U": 2, "R": 1}, True),
+    ({"U": 20, "B": 3}, False),
+    ({"U": 14, "B": 4, "R": 4}, False),
     ({"U": 10, "B": 8, "R": 5}, False),
     ({"U": 14, "B": 13}, False),
 ])
-def test_a_build_is_solid_when_it_is_a_full_deck_and_no_color_is_a_close_call(cards, is_solid):
+def test_a_build_is_solid_when_its_other_colors_settle_a_close_one(cards, is_solid):
     assert read_build(_build(cards), set()).is_solid == is_solid
 
 
@@ -59,7 +62,7 @@ def test_only_seats_without_colors_are_filled(session, monkeypatch):
 
 @pytest.mark.parametrize("red_cards, closed_decklist, colors, asked", [
     (11, False, "BR", []),
-    (4, False, None, [HALL_OF_FAME[1]]),
+    (3, False, None, [HALL_OF_FAME[1]]),
     (11, True, None, [HALL_OF_FAME[1]]),
 ])
 def test_only_players_without_a_solid_build_are_asked_for_colors(

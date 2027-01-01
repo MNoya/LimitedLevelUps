@@ -172,6 +172,17 @@ def test_deck_ping_mentions_each_owing_player_once():
     assert text.count("<@3>") == 1
 
 
+def test_deck_ping_asks_each_player_only_for_what_they_owe():
+    text = build_deck_ping((["1"], ["2"]), (["3"], ["3"]), "https://limitedlevelups.com/pods/pod-7")
+
+    request_by_player = {}
+    for request in text.split("\n\n"):
+        for player in ("<@1>", "<@2>", "<@3>"):
+            if player in request:
+                request_by_player[player] = ("screenshot" in request, "colors" in request)
+    assert request_by_player == {"<@1>": (True, False), "<@2>": (False, True), "<@3>": (True, True)}
+
+
 def test_deck_ping_drops_podium_header_once_post_is_clear():
     text = build_deck_ping(([], []), (["3"], ["3"]), "https://limitedlevelups.com/pods/pod-7")
     assert PODIUM_DECK_HEADER not in text

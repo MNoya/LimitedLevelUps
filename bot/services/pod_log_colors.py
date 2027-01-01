@@ -163,10 +163,18 @@ def _cards_by_color(spells: list[BuildCard], hybrids: set[str]) -> Counter:
 
 
 def _is_solid(spell_count: int, counts: Counter) -> bool:
-    """A full 40-card deck where no color is close to the line between a splash and a base color"""
+    """A full 40-card deck where the other colors settle whether a close color is a splash or a base color"""
     if not 22 <= spell_count <= 25:
         return False
-    return not any(3 <= count <= 5 for count in counts.values())
+    close_counts = [count for count in counts.values() if 3 <= count <= 5]
+    if not close_counts:
+        return True
+    if len(close_counts) > 1:
+        return False
+    clear_base_colors = sum(count > 5 for count in counts.values())
+    is_second_base_color = clear_base_colors == 1 and close_counts[0] >= 4
+    is_splash_beside_two_colors = clear_base_colors == 2 and close_counts[0] == 3
+    return is_second_base_color or is_splash_beside_two_colors
 
 
 def _most_played(colors: tuple[str, ...], counts: Counter) -> str:

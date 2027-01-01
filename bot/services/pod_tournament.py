@@ -225,17 +225,14 @@ def build_deck_ping(blocking: DeckPingAudience, other: DeckPingAudience, pod_url
     lines = []
     if block_shots or block_colors:
         lines.append(PODIUM_DECK_HEADER)
-    if screenshot_ids and colors_ids:
-        lines.append("\nPlease post your deck screenshot, and submit colors with the button below")
-    elif screenshot_ids:
-        lines.append("\nPlease post your deck screenshot")
-    else:
-        lines.append("\nSubmit colors with the button below")
     if both:
+        lines.append("\nPlease post your deck screenshot, and submit colors with the button below")
         lines.append(f"📸+🎨 {_mention_run(both)}")
     if only_shots:
+        lines.append("\nPlease post your deck screenshot")
         lines.append(f"📸 {_mention_run(only_shots)}")
     if only_colors:
+        lines.append("\nSubmit colors with the button below")
         lines.append(f"🎨 {_mention_run(only_colors)}")
     lines.append("")
     lines.append(_pod_page_deck_line(pod_url))
