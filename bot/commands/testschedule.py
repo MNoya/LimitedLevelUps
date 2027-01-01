@@ -357,6 +357,8 @@ def _rally_states(thread_url: str) -> list[tuple[str, pod_rally.RallyTarget]]:
         pod_rally.KIND_GATHERING, name, thread_url, yes=5, event_time=slot)))
     states.append(("Gathering, short of a full table", pod_rally.RallyTarget(
         pod_rally.KIND_GATHERING, name, thread_url, yes=6, maybe=2, event_time=slot)))
+    states.append(("Queue with only its opener", pod_rally.RallyTarget(
+        pod_rally.KIND_QUEUE_SIGNAL, "MSH Aug 1 Pod Draft Queue", thread_url, yes=1)))
     states.append(("Open queue, no start time", pod_rally.RallyTarget(
         pod_rally.KIND_QUEUE_SIGNAL, "MSH Aug 1 Pod Draft Queue", thread_url, yes=3)))
     states.append(("Second table collecting claims", pod_rally.RallyTarget(

@@ -32,6 +32,7 @@ from bot.commands.pod_queue import (
     queue_closed_now_reason,
     queue_conflict_text,
     queue_inactivity_close_reason,
+    queue_reopened_text,
     removed_to_draft_text,
     sync_vote_card,
 )
@@ -925,6 +926,15 @@ async def setup(bot: commands.Bot) -> None:
             await ctx.send(removed_to_draft_text(
                 _ROSTER_NAMES[:count], "TRK Dec 28 Early ALC Practice 2", str(ctx.channel.id), str(ctx.guild.id),
             ))
+
+    @test_group.command(name="queuereopened")
+    @commands.is_owner()
+    async def test_queuereopened(ctx: commands.Context) -> None:
+        """Owner-only. Post the message a called pod's thread gets when it goes back to being a queue"""
+        for removed_ids, player_count in (([str(ctx.author.id), str(ctx.bot.user.id)], 6), ([str(ctx.author.id)], 7)):
+            await ctx.send(
+                queue_reopened_text(removed_ids, player_count), allowed_mentions=discord.AllowedMentions.none(),
+            )
 
 
 _FAKE_VOTER_ID = 900000000000000000

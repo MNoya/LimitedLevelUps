@@ -92,6 +92,8 @@ RALLY_QUEUE = (
     "{manat} [**Sign up here**]({jump_url})"
 )
 
+RALLY_QUEUE_JUST_OPENED = "{hello}{name} is open {manat} [**Sign up here**]({jump_url})"
+
 RALLY_TABLE = (
     "{hello}{name} needs **{needed} more player{plural}** to fire, {seated} waiting "
     "{manat} [**Join here**]({jump_url})"

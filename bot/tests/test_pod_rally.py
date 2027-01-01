@@ -188,6 +188,13 @@ def test_a_running_draft_does_not_hide_a_pod_gathering_for_later(registry, table
     assert target is later
 
 
+@pytest.mark.parametrize("players, asks_for_more", [(1, False), (2, True)])
+def test_a_queue_asks_for_more_players_once_someone_joins_its_opener(players, asks_for_more):
+    queue = RallyTarget(pod_rally.KIND_QUEUE_SIGNAL, "FRA Pod Draft Queue", "url", yes=players)
+
+    assert ("more player" in pod_rally.build_rally_line(queue)) is asks_for_more
+
+
 def test_a_lobby_waiting_on_its_confirmed_players_is_not_short(registry, tables, no_gathering):
     registry["a"] = FakeManager("TRK Table 1", 1, "sess-a", seated=6, on_the_way=2)
     registry["b"] = FakeManager("TRK Table 2", 2, "sess-b", seated=5, on_the_way=2)

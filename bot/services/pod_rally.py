@@ -26,7 +26,9 @@ from bot.models import PodDraftEvent
 from bot.services import pod_format, pod_launch
 from bot.services.pod_active import ACTIVE_POD_MANAGERS, ACTIVE_TABLE_VIEWS
 from bot.services.pod_drafts import draftmancer_url_for
-from bot.services.pod_reminder_copy import RALLY_LOBBY, RALLY_LOBBY_WAITING, RALLY_QUEUE, RALLY_TABLE
+from bot.services.pod_reminder_copy import (
+    RALLY_LOBBY, RALLY_LOBBY_WAITING, RALLY_QUEUE, RALLY_QUEUE_JUST_OPENED, RALLY_TABLE,
+)
 from bot.services.pod_schedule import (
     build_recruiting_message,
     build_underfill_fired_message,
@@ -196,6 +198,11 @@ def build_rally_line(target: RallyTarget) -> str:
     if target.kind == KIND_GATHERING:
         return build_recruiting_message(
             target.name, target.yes, aim, target.event_time, target.url, target.maybe,
+        )
+    if target.kind == KIND_QUEUE_SIGNAL and target.yes <= 1:
+        return RALLY_QUEUE_JUST_OPENED.format(
+            hello=emojis.prefix("chordoHello"), name=render_pod_name(target.name),
+            manat=emojis.get("manat"), jump_url=target.url,
         )
     if target.kind == KIND_QUEUE_SIGNAL:
         needed = max(1, settings.pod_queue_fire_threshold - target.yes)

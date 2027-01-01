@@ -802,6 +802,54 @@ def queue_id_for_event_sync(event_id: str) -> str | None:
         ).scalar_one_or_none()
 
 
+def reopenable_queue_id_sync(event_id: str) -> str | None:
+    """The queue that made this pod, unless players opened another queue of its format since"""
+    with SessionLocal() as session:
+        signal = session.execute(
+            select(PodSignal).where(PodSignal.event_id == event_id, PodSignal.kind == pod_signals.KIND_QUEUE)
+        ).scalar_one_or_none()
+        if signal is None:
+            return None
+        open_signals = session.execute(
+            select(PodSignal).where(
+                PodSignal.guild_id == signal.guild_id, PodSignal.kind == pod_signals.KIND_QUEUE,
+                PodSignal.status == pod_signals.STATUS_OPEN,
+            )
+        ).scalars().all()
+        set_code = _signal_format(signal).upper()
+        if any(_signal_format(other).upper() == set_code for other in open_signals):
+            return None
+        return signal.id
+
+
+def reopen_queue_sync(signal_id: str, in_lobby: dict[str, str]) -> list[str]:
+    """Turn a called pod back into the open queue it came from and delete the pod. Only the players in the lobby,
+    by Discord id, keep their place. Reopening pings the role, so it uses up the queue's one ping. Returns the Discord
+    ids of the players who lost their place."""
+    with SessionLocal() as session:
+        signal = session.get(PodSignal, signal_id)
+        event = session.get(PodDraftEvent, signal.event_id)
+        removed_ids = []
+        signed_up_ids = set()
+        for member in list(signal.members):
+            signed_up_ids.add(member.discord_user_id)
+            if member.discord_user_id not in in_lobby:
+                if member.rsvp != pod_signals.RSVP_NO:
+                    removed_ids.append(member.discord_user_id)
+                session.delete(member)
+        for discord_id, name in in_lobby.items():
+            if discord_id not in signed_up_ids:
+                session.add(PodSignalMember(signal_id=signal.id, discord_user_id=discord_id, display_name=name))
+        signal.status = pod_signals.STATUS_OPEN
+        signal.discussion_thread_id = event.discord_thread_id
+        signal.event_id = None
+        signal.last_activity_at = signal.one_more_pinged_at = datetime.now(timezone.utc)
+        session.flush()
+        session.delete(event)
+        session.commit()
+        return removed_ids
+
+
 def set_queue_thread_sync(signal_id: str, thread_id: str) -> None:
     with SessionLocal() as session:
         signal = session.get(PodSignal, signal_id)

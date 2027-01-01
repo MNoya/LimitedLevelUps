@@ -6,6 +6,7 @@ from bot.services.pod_table_organizer import (
     OFFER_PICK_2_LOBBY,
     OFFER_PICK_2_SIGNUPS,
     OFFER_TEAM_DRAFT,
+    REOPEN_QUEUE,
     TableSnapshot,
     decide,
 )
@@ -15,6 +16,7 @@ def _snapshot(**overrides) -> TableSnapshot:
     fields = dict(
         in_draftmancer=0, ceiling=8, minutes_to_start=-5, settled_minutes=5,
         pick_2_set=True, pick_2_offered=False, team_set=True, team_offered=False, missing_called=True,
+        players_to_start=6, from_queue=False,
     )
     fields.update(overrides)
     return TableSnapshot(**fields)
@@ -54,3 +56,20 @@ def test_the_missing_players_are_named_once_five_minutes_out(minutes_to_start, m
     )
 
     assert decide(snapshot) == expected
+
+
+@pytest.mark.parametrize("overrides, reopens", [
+    (dict(in_draftmancer=5), True),
+    (dict(in_draftmancer=6), False),
+    (dict(in_draftmancer=7, players_to_start=8), True),
+    (dict(in_draftmancer=8, players_to_start=8), False),
+    (dict(in_draftmancer=4, players_to_start=4), False),
+    (dict(in_draftmancer=0), False),
+    (dict(in_draftmancer=5, minutes_to_start=-14), False),
+    (dict(in_draftmancer=5, settled_minutes=1), False),
+    (dict(in_draftmancer=5, from_queue=False), False),
+])
+def test_a_called_pod_goes_back_to_a_queue_when_its_lobby_stays_short(overrides, reopens):
+    snapshot = _snapshot(**{"from_queue": True, "minutes_to_start": -15, **overrides})
+
+    assert (decide(snapshot) == REOPEN_QUEUE) is reopens

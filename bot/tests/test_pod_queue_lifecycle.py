@@ -15,6 +15,7 @@ from bot.services import pod_launch, pod_queue_line, pod_rally, pod_signals
 from bot.services.pod_queue_line import QueueChatLines
 from bot.services.pod_queue_vote import QueueVotes, build_vote_embed
 from bot.services.pod_rally import KIND_GATHERING, RallyTarget
+from bot.services.pod_table_trim import Seat
 from bot.services.pod_schedule import ALC_PRACTICE_ROLE_NAME, CHAT_ANNOUNCE_MARKER, POD_QUEUE_ROLE_NAME
 
 CARD_ID = "9001"
@@ -46,6 +47,59 @@ def test_started_pod_keeps_the_card_and_thread_of_its_queue(session, queue_id):
     assert (event.discord_thread_id, event.card_message_id) == (THREAD_ID, CARD_ID)
     assert started.event_id == event_id
     assert started.thread_id is None
+
+
+def test_a_reopened_queue_keeps_only_the_players_who_came_to_the_lobby(session, queue_id):
+    for discord_id, name in zip(("11", "12", "13"), HALL_OF_FAME):
+        pod_launch.set_membership_sync(CARD_ID, pod_signals.QUEUE_BUCKET, discord_id, name)
+    event_id = _called_pod(queue_id)
+
+    removed_ids = pod_launch.reopen_queue_sync(queue_id, {"11": HALL_OF_FAME[0], "14": HALL_OF_FAME[3]})
+
+    queue = pod_launch.queue_snapshot_sync(queue_id)
+    assert queue.is_open
+    assert set(queue.player_ids) == {"11", "14"}
+    assert set(removed_ids) == {"12", "13"}
+    assert (queue.thread_id, queue.event_id) == (THREAD_ID, None)
+    assert session.get(PodDraftEvent, event_id) is None
+
+
+def test_reopening_closes_the_lobby_and_tells_both_groups_of_players(queue_id, monkeypatch):
+    for discord_id, name in zip(("11", "12"), HALL_OF_FAME):
+        pod_launch.set_membership_sync(CARD_ID, pod_signals.QUEUE_BUCKET, discord_id, name)
+    manager = SimpleNamespace(
+        event_id=_called_pod(queue_id), has_left_the_lobby=False, ready_check_active=False,
+        room_seats=AsyncMock(return_value=[Seat("u1", "Arena#1", "11")]),
+        classified_session_users=AsyncMock(return_value=[("Arena#1", HALL_OF_FAME[0])]),
+        abandon_session=AsyncMock(),
+    )
+    thread = FakeThread()
+    monkeypatch.setattr(pod_queue, "_queue_thread", AsyncMock(return_value=thread))
+    monkeypatch.setattr(pod_queue, "_request_renders", lambda bot, signal_id: None)
+
+    ping = AsyncMock()
+    monkeypatch.setattr(pod_queue.queue_chat_lines, "sync", ping)
+    monkeypatch.setattr(pod_queue, "find_role", lambda guild, role_name: role_name)
+
+    asyncio.run(pod_queue.reopen_queue(SimpleNamespace(get_guild=lambda guild_id: None), manager, queue_id))
+
+    manager.abandon_session.assert_awaited_once()
+    assert thread.sent == [pod_queue.queue_reopened_text(["12"], 1)]
+    assert thread.name == pod_launch.queue_snapshot_sync(queue_id).name
+    assert ping.await_args.kwargs == {"ping_role": POD_QUEUE_ROLE_NAME}
+    assert not pod_launch.claim_one_more_ping_sync(queue_id, 0)
+
+
+@pytest.mark.parametrize("other_format, reopens", [("FRA", False), ("TRK", True)])
+def test_a_called_pod_stays_when_its_format_has_a_new_queue(session, queue_id, other_format, reopens):
+    event_id = _called_pod(queue_id)
+    session.add(PodSignal(
+        kind=pod_signals.KIND_QUEUE, bucket=pod_signals.QUEUE_BUCKET, guild_id="7", channel_id="70",
+        message_id="9100", signal_date=date(2026, 12, 10), status=pod_signals.STATUS_OPEN, set_code=other_format,
+    ))
+    session.commit()
+
+    assert (pod_launch.reopenable_queue_id_sync(event_id) is not None) is reopens
 
 
 def test_a_starting_draft_takes_its_players_off_open_queues(session, queue_id):
@@ -332,12 +386,21 @@ class FakeThread:
     def __init__(self):
         self.sent = []
         self.archived = False
+        self.name = None
+        self.parent = SimpleNamespace(threads=[])
 
     async def send(self, content=None, **_kwargs):
         self.sent.append(content)
 
-    async def edit(self, archived):
+    async def edit(self, archived=False, name=None):
         self.archived = archived
+        self.name = name
+
+
+def _called_pod(queue_id):
+    pod_launch.claim_fire_sync(queue_id)
+    queue = pod_launch.queue_snapshot_sync(queue_id)
+    return pod_launch._record_queue_pod_sync(queue, "FRA", OPENED_AT, "FRA Dec 10 Bonus Pod", THREAD_ID)
 
 
 def _schedule_pod(session, set_code, event_time):

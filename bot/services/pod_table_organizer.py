@@ -23,12 +23,14 @@ PICK_2_TABLE = 4
 MIN_LOBBY_TO_ASK = 2
 SETTLED_MINUTES = 2
 CALL_MISSING_LEAD_MIN = 5
+REOPEN_QUEUE_AFTER_MIN = 15
 
 NOTHING = "nothing"
 CALL_MISSING = "call_missing"
 OFFER_PICK_2_SIGNUPS = "offer_pick_2_signups"
 OFFER_PICK_2_LOBBY = "offer_pick_2_lobby"
 OFFER_TEAM_DRAFT = "offer_team_draft"
+REOPEN_QUEUE = "reopen_queue"
 
 
 @dataclass(frozen=True)
@@ -36,7 +38,8 @@ class TableSnapshot:
     """One minute's reading of a pod.
 
     `ceiling` is everyone who could still walk in, so it counts maybes, and a lobby holding more than its
-    roster counts the room. `settled_minutes` is how long the lobby count has held still."""
+    roster counts the room. `settled_minutes` is how long the lobby count has held still. `players_to_start` is
+    the smallest table this pod drafts with."""
 
     in_draftmancer: int
     ceiling: int
@@ -47,6 +50,8 @@ class TableSnapshot:
     team_set: bool
     team_offered: bool
     missing_called: bool
+    players_to_start: int
+    from_queue: bool
 
 
 def decide(snapshot: TableSnapshot) -> str:
@@ -62,6 +67,8 @@ def decide(snapshot: TableSnapshot) -> str:
             return OFFER_PICK_2_SIGNUPS
     if snapshot.minutes_to_start > 0 or snapshot.settled_minutes < SETTLED_MINUTES:
         return NOTHING
+    if _queue_pod_stalled(snapshot):
+        return REOPEN_QUEUE
     if _asks_team_draft(snapshot) and snapshot.in_draftmancer == TEAM_VOTE_POD_SIZE:
         return OFFER_TEAM_DRAFT
     if _asks_pick_2(snapshot) and snapshot.in_draftmancer == PICK_2_TABLE:
@@ -73,6 +80,12 @@ def name_list(names: list[str]) -> str:
     if len(names) < 3:
         return " and ".join(names)
     return ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def _queue_pod_stalled(snapshot: TableSnapshot) -> bool:
+    waited_long_enough = snapshot.minutes_to_start <= -REOPEN_QUEUE_AFTER_MIN
+    lobby_is_short = 0 < snapshot.in_draftmancer < snapshot.players_to_start
+    return snapshot.from_queue and waited_long_enough and lobby_is_short
 
 
 def _asks_pick_2(snapshot: TableSnapshot) -> bool:

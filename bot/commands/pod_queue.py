@@ -40,6 +40,7 @@ from bot.services.pod_practice import (
 from bot.services.pod_queue_line import queue_chat_lines
 from bot.services.pod_queue_vote import QueueVotes
 from bot.services.pod_roles import find_role, grant_pod_drafters, role_mention
+from bot.services.pod_seat_list import players_in_lobby
 from bot.services.pod_schedule import CHAT_ANNOUNCE_MARKER, POD_QUEUE_ROLE_NAME
 from bot.services.pod_slot import pod_display_name, practice_pod_display_name
 from bot.services.pod_settings_view import (
@@ -63,6 +64,7 @@ from bot.services.pod_signals import (
     should_fire,
     teardown_at,
 )
+from bot.services.pod_staging import confirmed_first_roster_sync
 from bot.services.pod_table_organizer import name_list
 from bot.sets import active_set_code
 
@@ -91,6 +93,9 @@ QUEUE_OPENED_ANON = "Queue opened {when}"
 QUEUE_PLAYERS = "Players ({count}/{threshold})"
 QUEUE_THREAD_INTRO = "💬 Chat while it fills"
 QUEUE_REMOVED_TO_DRAFT = "➡️ {names} removed from the queue, drafting in [**{pod}**]({url})"
+QUEUE_REOPENED_MISSING = "⌛ {names} did not join the draft"
+QUEUE_REOPENED_ONE_NEEDED = "⚡ Queue reopened - 1 more player needed"
+QUEUE_REOPENED_NEEDED = "⚡ Queue reopened - {count} more players needed"
 QUEUE_PING_QUIET_MINUTES = 30
 QUEUE_PING_PLAYERS_NEEDED = (3, 1)
 
@@ -548,6 +553,50 @@ async def _launch_pod(bot: commands.Bot, signal_id: str) -> None:
         await set_event_pick_timer(event_id, queue.pick_timer)
 
 
+async def reopen_queue(bot: commands.Bot, manager, signal_id: str) -> None:
+    """Close the lobby of a called pod that never filled and open its queue again with the players who came"""
+    seats, signups, classified = await asyncio.gather(
+        manager.room_seats(), asyncio.to_thread(confirmed_first_roster_sync, manager.event_id),
+        manager.classified_session_users(),
+    )
+    in_lobby = players_in_lobby(seats, signups, dict(classified))
+    if not in_lobby or manager.has_left_the_lobby or manager.ready_check_active:
+        return
+    await manager.abandon_session()
+    removed_ids = await asyncio.to_thread(pod_launch.reopen_queue_sync, signal_id, in_lobby)
+    log.info(f"reopened queue {signal_id} from pod {manager.event_id}: kept {len(in_lobby)}, removed {removed_ids}")
+    teardown = teardown_at(datetime.now(timezone.utc), settings.pod_queue_inactivity_minutes)
+    pod_launch.arm_queue_teardown(bot, signal_id, teardown)
+    _request_renders(bot, signal_id)
+    queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, signal_id)
+    await _ping_for_players(bot, bot.get_guild(int(queue.guild_id)), queue)
+    thread = await _queue_thread(bot, queue)
+    if thread is None:
+        return
+    try:
+        await thread.send(
+            queue_reopened_text(removed_ids, len(queue.player_ids)),
+            allowed_mentions=discord.AllowedMentions(users=True),
+        )
+        await _set_thread_buttons(bot, queue, live=True)
+        await thread.edit(name=pod_launch.dedupe_thread_name(thread.parent, queue.name)[:100])
+    except discord.HTTPException:
+        log.warning(f"could not update the thread of reopened queue {signal_id}", exc_info=True)
+
+
+def queue_reopened_text(removed_ids: list[str], player_count: int) -> str:
+    players_needed = settings.pod_queue_fire_threshold - player_count
+    lines = []
+    if removed_ids:
+        names = name_list([f"<@{discord_id}>" for discord_id in removed_ids])
+        lines.append(QUEUE_REOPENED_MISSING.format(names=names))
+    if players_needed == 1:
+        lines.append(QUEUE_REOPENED_ONE_NEEDED)
+    else:
+        lines.append(QUEUE_REOPENED_NEEDED.format(count=players_needed))
+    return "\n".join(lines)
+
+
 def _launched_pod_name(set_code: str, event_time: datetime, practice: PracticeRun | None) -> str:
     if practice is not None:
         return practice_pod_display_name(set_code, event_time, practice)
@@ -679,8 +728,12 @@ async def _ping_when_close(
     if not claimed:
         return
     queue = await asyncio.to_thread(pod_launch.queue_snapshot_sync, state.signal_id)
+    await _ping_for_players(bot, guild, queue)
+
+
+async def _ping_for_players(bot: commands.Bot, guild: discord.Guild | None, queue: QueueSnapshot) -> None:
     role_name = queue.practice.role_name if queue.practice is not None else POD_QUEUE_ROLE_NAME
-    await queue_chat_lines.sync(bot, state.signal_id, ping_role=find_role(guild, role_name))
+    await queue_chat_lines.sync(bot, queue.signal_id, ping_role=find_role(guild, role_name))
 
 
 class DraftLauncherView(discord.ui.View):

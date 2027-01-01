@@ -11,6 +11,7 @@ itself.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -18,15 +19,20 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord.ext import commands
 
+from bot.commands.pod_queue import reopen_queue
+from bot.config import settings
 from bot.discord_helpers import seat_mention
 from bot.services import pod_format
 from bot.services.pod_active import ACTIVE_POD_MANAGERS
-from bot.services.pod_launch import fetch_pod_thread
+from bot.services.pod_launch import fetch_pod_thread, reopenable_queue_id_sync
+from bot.services.pod_staging import pod_is_numbered
 from bot.services.pod_table_organizer import (
     CALL_MISSING,
     OFFER_PICK_2_LOBBY,
     OFFER_PICK_2_SIGNUPS,
     OFFER_TEAM_DRAFT,
+    PICK_2_TABLE,
+    REOPEN_QUEUE,
     TableSnapshot,
     decide,
     name_list,
@@ -79,7 +85,8 @@ async def organize_pod(bot: commands.Bot, manager) -> None:
     await manager.promote_round_robin_offer()
     await manager.offer_held_ready_check()
     watch = _settled(manager)
-    snapshot = _snapshot(manager, watch)
+    queue_id = await asyncio.to_thread(reopenable_queue_id_sync, manager.event_id)
+    snapshot = _snapshot(manager, watch, from_queue=queue_id is not None and not pod_is_numbered(manager.event_name))
     action = decide(snapshot)
     if action == CALL_MISSING:
         watch.missing_called = True
@@ -93,6 +100,9 @@ async def organize_pod(bot: commands.Bot, manager) -> None:
     elif action == OFFER_TEAM_DRAFT:
         log.info(f"[ORGANIZER] team_draft event={manager.event_id}")
         await manager.offer_team_vote(TEAM_VOTE_POD_SIZE)
+    elif action == REOPEN_QUEUE:
+        log.info(f"[ORGANIZER] reopen_queue event={manager.event_id} seated={snapshot.in_draftmancer}")
+        await reopen_queue(bot, manager, queue_id)
 
 
 async def _call_missing(bot: commands.Bot, manager) -> None:
@@ -132,7 +142,7 @@ def _settled(manager) -> _Watch:
     return watch
 
 
-def _snapshot(manager, watch: _Watch) -> TableSnapshot:
+def _snapshot(manager, watch: _Watch, *, from_queue: bool) -> TableSnapshot:
     now = datetime.now(timezone.utc)
     roster = len(manager.rsvps_yes) + len(manager.rsvps_unconfirmed) + len(manager.rsvps_maybe)
     return TableSnapshot(
@@ -147,4 +157,13 @@ def _snapshot(manager, watch: _Watch) -> TableSnapshot:
             manager.team_vote_offered or manager.pairing_mode == "team" or manager.pairing_set_by_user
         ),
         missing_called=watch.missing_called,
+        players_to_start=_players_to_start(manager),
+        from_queue=from_queue,
     )
+
+
+def _players_to_start(manager) -> int:
+    if manager.pairing_mode == "roundrobin":
+        return PICK_2_TABLE
+    waits_for_full_table = manager.practice_table_hold() is not None and manager.pairing_mode != "team"
+    return settings.pod_queue_fire_threshold if waits_for_full_table else settings.pod_draft_min_ready_players
