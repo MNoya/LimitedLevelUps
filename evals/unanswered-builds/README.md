@@ -5,7 +5,9 @@ These check the three decisions of the What's the Build nudge against real quest
 | What | Script | How it's judged |
 |---|---|---|
 | Did anyone help within the hour? | `score.py` | Scored against labels |
+| Does the post ask for anything? | `check_asks_nothing.py` | Scored against labels |
 | Which format is the deck? | `check_formats.py` | By eye |
+| How many nudges would arrive together? | `check_load.py` | Counted from past messages |
 | What is the thread called? | `check_titles.py` | Code checks, labels and a Haiku judge |
 
 ## No player content in git
@@ -22,6 +24,8 @@ python evals/unanswered-builds/download.py              # messages, about 3 minu
 python evals/unanswered-builds/download.py --images     # screenshots, only for the labeling page
 python evals/unanswered-builds/score.py
 python evals/unanswered-builds/check_formats.py 16
+python evals/unanswered-builds/check_asks_nothing.py    # uses the free AI allowance
+python evals/unanswered-builds/check_load.py
 python evals/unanswered-builds/check_titles.py --write-again
 ```
 
@@ -34,8 +38,9 @@ python evals/unanswered-builds/check_titles.py --write-again
 | `train` | 30 | Reading failures and improving the rule |
 | `test` | 30 | Checking an improvement |
 | `fresh`, `older` | 80 | Unseen, for the final score. Don't read their failures to improve the rule |
+| `week` | 23 | The log-only week of 2026-12-24. Its failures were read on 2026-12-31, so it no longer counts as unseen |
 
-`by` says who labeled each one. The owner did 23 and Claude Opus the rest, before seeing any score.
+`by` says who labeled each one. The owner did 46, including all of `week`, and Claude Opus the rest, before seeing any score.
 
 - **Precision:** of the nudges sent, how many were deserved
 - **Recall:** of the unanswered questions, how many got a nudge
@@ -73,6 +78,47 @@ On the 80 unseen questions, 28 of which deserved a nudge:
 | Sonnet 5.6 | 90% | 93% |
 
 One or two questions of difference mean nothing at this size. The format guess was right on 14 of 16 screenshots.
+
+## Results, 2026-12-31
+
+The log-only week, labeled by the owner: the bot's rule had 75% precision and 100% recall, with 9 of 12 nudges deserved. All three wrong nudges went to players who were not asking for help.
+
+An unanswered post is now skipped when the title model answers `NONE`, which means the post asks nothing. `check_asks_nothing.py` compares both on every label:
+
+| Set | Deserved before | Deserved after | Deserved ones lost |
+|---|---|---|---|
+| `train` | 10 of 11 | 9 of 10 | 1 |
+| `test` | 13 of 14 | 13 of 14 | 0 |
+| `fresh` | 16 of 18 | 16 of 18 | 0 |
+| `older` | 9 of 10 | 8 of 8 | 1 |
+| `week` | 9 of 12 | 9 of 10 | 0 |
+| **All** | **57 of 65** | **55 of 60** | **2** |
+
+A failed call or a post without text still gets a nudge. The week's 20 titles were all good for the owner. The format guess was right on 16 of 18 screenshots. Both mistakes were Theros decks called cube, because the bot had no card list for that set.
+
+`bot/data/older_set_cards.json` now has the card names of the older Arena sets without 17lands stats in the repo, from Scryfall. Both Theros decks are now right. On 133 labeled screenshots, no other guess changed.
+
+Two title prompts were tried on 60 posts and not kept: a rule against joining two questions, and two more examples. The examples fixed 3 of 5 weak titles and made several good ones flatter. The title prompt also decides whether a post asks for anything, so run `check_asks_nothing.py` after any change to it.
+
+## Busy days, to solve before release
+
+The nudge was built and tested in a quiet week. When many players ask and few get an answer, as on the first days of a set, the bot could post many nudges in a row, each one pinging a different player. That would look like spam.
+
+`check_load.py` counts it on past messages. From 2026-10-01 to 2026-12-31, which includes the Star Trek release but not the first two days of Reality Fracture:
+
+| | With the help players really got | If nobody answered anyone |
+|---|---|---|
+| Most nudges in 5 minutes | 2 | 3 |
+| Most nudges in 1 hour | 3 | 6 |
+| Most nudges in 12 hours | 9 | 28 |
+| Busiest day | 11 | 40 |
+
+Before the first release day with the nudge on:
+
+- Decide what happens when several nudges are due together. The owner's idea is one message that mentions every waiting player, with buttons that answer each one differently.
+- Decide if there is a limit per hour or per day, and who is nudged first.
+- Run `check_load.py` again with the next release day in the data.
+- Test five nudges due in the same check on the test server.
 
 ## The log-only trial
 

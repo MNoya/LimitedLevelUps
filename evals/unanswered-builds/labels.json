@@ -566,5 +566,99 @@
    "label": "nudge",
    "by": "opus"
   }
+ },
+ "week": {
+  "1586647716312916144": {
+   "label": "not_a_question",
+   "by": "owner"
+  },
+  "1585823456346505248": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1587667012744904785": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1586369565661601896": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1587689608093761678": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1588148557649547346": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1588237804897575096": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1587782369233084537": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1586634618570801233": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1588206448805027901": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1586029607402868809": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1586196503846850740": {
+   "label": "not_a_question",
+   "by": "owner"
+  },
+  "1586534911815458848": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1586591960171413636": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1587579881582231674": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1587222292331495456": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1587606169881415891": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1586490056238043178": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1586013646545494036": {
+   "label": "nudge",
+   "by": "owner"
+  },
+  "1586189671506124840": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1585950095776551013": {
+   "label": "not_a_question",
+   "by": "owner"
+  },
+  "1586766962346696865": {
+   "label": "helped",
+   "by": "owner"
+  },
+  "1586632213095518314": {
+   "label": "helped",
+   "by": "owner"
+  }
  }
 }

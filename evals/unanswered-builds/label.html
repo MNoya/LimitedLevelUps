@@ -42,7 +42,7 @@ let cases = []
 let labels = {}
 let opusLabels = {}
 let reveal = {}
-let revealed = false
+let revealed = true
 let position = 0
 
 const element = (tag, className, text) => {
@@ -52,14 +52,17 @@ const element = (tag, className, text) => {
   return node
 }
 
+const shownName = (pseudonym) => revealed ? reveal[cases[position].id].names[pseudonym] : pseudonym
+
 const messageNode = (message, hidden, isQuestion) => {
   const node = element('div', 'message', '')
   if (message.author === 'ASKER') { node.classList.add('asker') }
   if (isQuestion) { node.classList.add('question') }
-  const reply = message.replies_to ? ` replying to ${message.replies_to}` : ''
-  node.append(element('div', 'meta', `${message.author}${revealed ? ` (${hidden.name})` : ''}${reply}   ${message.minutes} min`))
+  const reply = message.replies_to ? ` replying to ${shownName(message.replies_to)}` : ''
+  node.append(element('div', 'meta', `${shownName(message.author)}${reply}   ${message.minutes} min`))
   const images = message.images ? `[${message.images} image${message.images > 1 ? 's' : ''}] ` : ''
-  node.append(document.createTextNode(images + message.text))
+  const text = message.text.replace(/@(ASKER|P\d+)\b/g, (mention, pseudonym) => `@${shownName(pseudonym)}`)
+  node.append(document.createTextNode(images + text))
   for (const file of hidden.images) {
     const image = document.createElement('img')
     image.src = `/images/${file}`
@@ -98,7 +101,6 @@ const render = () => {
 
 const move = (step) => {
   position = Math.max(0, Math.min(cases.length - 1, position + step))
-  revealed = false
   render()
   window.scrollTo(0, 0)
 }

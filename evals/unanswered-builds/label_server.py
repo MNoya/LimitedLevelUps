@@ -30,9 +30,20 @@ PORT = 8791
 def main() -> None:
     LabelHandler.set_name = sys.argv[1]
     LabelHandler.channel = Channel()
+    LabelHandler.names = display_names(LabelHandler.channel)
     LabelHandler.allowed_hosts = (f"localhost:{PORT}", f"{local_network_address()}:{PORT}")
     print("Open", " or ".join(f"http://{host}" for host in LabelHandler.allowed_hosts), flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), LabelHandler).serve_forever()
+
+
+def display_names(channel: Channel) -> dict[int, str]:
+    names = {}
+    for message in channel.raw.values():
+        replied = message.get("referenced_message")
+        people = [message["author"], *message["mentions"], *([replied["author"]] if replied else [])]
+        for person in people:
+            names[int(person["id"])] = person.get("global_name") or person["username"]
+    return names
 
 
 def local_network_address() -> str:
@@ -45,6 +56,7 @@ class LabelHandler(BaseHTTPRequestHandler):
     allowed_hosts: tuple[str, ...] = ()
     set_name: str
     channel: Channel
+    names: dict[int, str]
 
     def do_GET(self) -> None:
         if self.headers.get("Host") not in self.allowed_hosts:
@@ -135,16 +147,17 @@ class LabelHandler(BaseHTTPRequestHandler):
 
     def _hidden(self, conversation: Conversation) -> dict:
         return {
+            "names": {
+                pseudonym: self.names.get(user_id, pseudonym)
+                for user_id, pseudonym in conversation.pseudonyms.items()
+            },
             "before": [self._details(message.id) for message in conversation.before],
             "question": self._details(conversation.question.id),
             "after": [self._details(message.id) for message in conversation.after],
         }
 
     def _details(self, message_id: int) -> dict:
-        raw = self.channel.raw[message_id]
-        author = raw["author"]
-        images = [attachment["id"] for attachment in image_attachments(raw)]
-        return {"name": author.get("global_name") or author["username"], "images": images}
+        return {"images": [attachment["id"] for attachment in image_attachments(self.channel.raw[message_id])]}
 
     def _send_image(self) -> None:
         match = IMAGE_PATH.fullmatch(self.path)
