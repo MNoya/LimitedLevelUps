@@ -33,7 +33,9 @@ import {
   useCardStats,
   useDataGradeView,
   useHideArt,
+  useWinRateChoice,
   TIER_LIST_MOBILE_BREAKPOINT,
+  WIN_RATE_DESKTOP_BREAKPOINT,
   useTierList,
   withFilterParams,
   type TierFilters,
@@ -42,6 +44,7 @@ import {
 export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolean }) {
   const { data: sets } = useSets();
   const isMobile = useIsMobile(TIER_LIST_MOBILE_BREAKPOINT);
+  const narrowDesktop = useIsMobile(WIN_RATE_DESKTOP_BREAKPOINT);
   const { setCode, pair } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const filters = useMemo(() => filtersFromParams(searchParams), [searchParams]);
@@ -49,6 +52,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
     setSearchParams((params) => withFilterParams(params, next), { replace: true });
   };
   const [hideArt, setHideArt] = useHideArt();
+  const [winRateChoice, setWinRateChoice] = useWinRateChoice();
   const [storedDataGrades, storeDataGrades] = useDataGradeView();
   const gradesParam = searchParams.get("grades");
   const dataGrades = gradesParam ? gradesParam === "17l" : storedDataGrades;
@@ -94,6 +98,10 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
   const decks = cardStats?.decks ?? [];
   const deck = placeByData && chosenDeck && decks.includes(chosenDeck) ? chosenDeck : null;
   const gradeToggle = cardStats?.hasGrades ? { dataGrades, setDataGrades, decks, deck, setDeck } : {};
+  const winRatesFit = isMobile || !narrowDesktop;
+  const showWinRates = winRatesFit && (winRateChoice ?? (isMobile && placeByData));
+  const winRateToggle =
+    cardStats?.hasGrades && winRatesFit ? { showWinRates, setShowWinRates: setWinRateChoice } : {};
   const dataSource = placeByData && cardStats ? { setCode: current, updatedAt: cardStats.updatedAt } : null;
   const statsUpdatedAt = cardStats?.hasGrades ? cardStats.updatedAt : undefined;
   const filterOptions = useMemo(() => tierFilterOptions(current, tierData), [current, tierData]);
@@ -214,6 +222,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
                       setHideArt={setHideArt}
                       onSearch={() => setSearchOpen(true)}
                       {...gradeToggle}
+                      {...winRateToggle}
                       stacked
                     />
                   </div>
@@ -277,6 +286,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
                       setHideArt={setHideArt}
                       onSearch={() => setSearchOpen(true)}
                       {...gradeToggle}
+                      {...winRateToggle}
                       maxWidth={filterBarLayout.filterSpace}
                       onMinWidth={filterBarLayout.setMinFilterWidth}
                     />
@@ -307,6 +317,7 @@ export function TierListPage({ skeletonsOpen = false }: { skeletonsOpen?: boolea
               hideArt={hideArt}
               dataGrades={placeByData}
               deck={deck}
+              showWinRates={showWinRates}
               stickyTop={headerHeight}
             />
           ) : (

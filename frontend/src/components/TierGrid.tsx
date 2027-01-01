@@ -82,6 +82,7 @@ export const columnPipSize = (code: string, pipSize: number) => (code === "M" ? 
 const ComparisonContext = createContext(false);
 const DataPlacementContext = createContext(false);
 const DataDeckContext = createContext<string | null>(null);
+const WinRateContext = createContext(false);
 
 export function TierGrid({
   setCode,
@@ -92,6 +93,7 @@ export function TierGrid({
   hideArt,
   dataGrades = false,
   deck = null,
+  showWinRates = false,
   stickyTop,
 }: {
   setCode: string;
@@ -102,6 +104,7 @@ export function TierGrid({
   hideArt: boolean;
   dataGrades?: boolean;
   deck?: string | null;
+  showWinRates?: boolean;
   stickyTop: number;
 }) {
   const { data, isLoading, isError } = useTierList(uid, graders);
@@ -161,11 +164,13 @@ export function TierGrid({
     <ComparisonContext.Provider value={comparison}>
       <DataPlacementContext.Provider value={Boolean(placeByData)}>
       <DataDeckContext.Provider value={placeByData ? deck : null}>
+      <WinRateContext.Provider value={showWinRates}>
       {isMobile ? (
         <MobileTiers setCode={setCode} byKey={byKey} filters={filters} hideArt={hideArt} stickyTop={stickyTop} />
       ) : (
         <DesktopGrid setCode={setCode} byKey={byKey} filters={filters} hideArt={hideArt} stickyTop={stickyTop} />
       )}
+      </WinRateContext.Provider>
       </DataDeckContext.Provider>
       </DataPlacementContext.Provider>
     </ComparisonContext.Provider>
@@ -663,7 +668,8 @@ function CardBar({
   const trend = placedByData ? null : card.trend;
   const deck = useContext(DataDeckContext);
   const cardStats = useCardStats(setCode);
-  const winRate = mobile && placedByData ? deckGihWr(cardStats?.statsFor(card.name), deck) : null;
+  const showWinRate = useContext(WinRateContext);
+  const winRate = showWinRate ? deckGihWr(cardStats?.statsFor(card.name), deck) : null;
 
   const enterPreview = () => {
     hovering.current = true;

@@ -260,6 +260,7 @@ export const EMPTY_FILTERS: TierFilters = {
 };
 
 export const TIER_LIST_MOBILE_BREAKPOINT = 1024;
+export const WIN_RATE_DESKTOP_BREAKPOINT = 1440;
 
 const FILTER_PARAMS: Record<keyof TierFilters, string> = {
   rarities: "rarity",
@@ -453,14 +454,23 @@ export function tierFilterOptions(setCode: string, loadedCards: TierCard[] | und
 
 export const useHideArt = () => usePersistedFlag("tierListHideArt");
 export const useDataGradeView = () => usePersistedFlag("tierListDataGrades");
+export const useWinRateChoice = () => usePersistedChoice("tierListWinRates");
 
 function usePersistedFlag(storageKey: string): [boolean, (value: boolean) => void] {
-  const [flag, setFlag] = useState(() => window.localStorage.getItem(storageKey) === "1");
+  const [choice, setChoice] = usePersistedChoice(storageKey);
+  return [choice ?? false, setChoice];
+}
+
+function usePersistedChoice(storageKey: string): [boolean | null, (value: boolean) => void] {
+  const [choice, setChoice] = useState(() => {
+    const stored = window.localStorage.getItem(storageKey);
+    return stored === null ? null : stored === "1";
+  });
   const update = (value: boolean) => {
-    setFlag(value);
+    setChoice(value);
     window.localStorage.setItem(storageKey, value ? "1" : "0");
   };
-  return [flag, update];
+  return [choice, update];
 }
 
 const ONE_HOUR = 60 * 60 * 1000;

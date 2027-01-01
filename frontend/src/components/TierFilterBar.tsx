@@ -31,6 +31,8 @@ export function TierFilterBar({
   decks = [],
   deck = null,
   setDeck,
+  showWinRates = false,
+  setShowWinRates,
   stacked = false,
   maxWidth,
   onMinWidth,
@@ -47,6 +49,8 @@ export function TierFilterBar({
   decks?: string[];
   deck?: string | null;
   setDeck?: (deck: string | null) => void;
+  showWinRates?: boolean;
+  setShowWinRates?: (value: boolean) => void;
   stacked?: boolean;
   maxWidth?: number;
   onMinWidth?: (width: number) => void;
@@ -217,18 +221,30 @@ export function TierFilterBar({
   );
 
   const gradesGroup = setDataGrades ? (
-    <FilterGroup label="GRADES" stacked={stacked} joined>
-      <IconToggle active={!dataGrades} onClick={() => setDataGrades(false)} label="Show cards by LLU grade" narrow>
-        <span className="px-1 text-[12px] font-semibold">LLU</span>
-      </IconToggle>
-      <IconToggle
-        active={Boolean(dataGrades)}
-        onClick={() => setDataGrades(true)}
-        label="Show cards by 17Lands stats"
-        narrow
-      >
-        <span className="px-1 text-[12px] font-semibold">17L</span>
-      </IconToggle>
+    <FilterGroup label="GRADES" stacked={stacked}>
+      <div className={cn("flex", JOINED)}>
+        <IconToggle active={!dataGrades} onClick={() => setDataGrades(false)} label="Show cards by LLU grade" narrow>
+          <span className="px-1 text-[12px] font-semibold">LLU</span>
+        </IconToggle>
+        <IconToggle
+          active={Boolean(dataGrades)}
+          onClick={() => setDataGrades(true)}
+          label="Show cards by 17Lands stats"
+          narrow
+        >
+          <span className="px-1 text-[12px] font-semibold">17L</span>
+        </IconToggle>
+      </div>
+      {setShowWinRates && (
+        <IconToggle
+          active={showWinRates}
+          onClick={() => setShowWinRates(!showWinRates)}
+          label={showWinRates ? "Hide GIH WR" : "Show GIH WR"}
+          narrow
+        >
+          <span className="text-[15px] font-semibold">%</span>
+        </IconToggle>
+      )}
     </FilterGroup>
   ) : null;
 
@@ -307,14 +323,14 @@ export function TierFilterBar({
           <div className="col-span-2 flex items-end justify-between sm:contents">
             {setGroup}
             {trendGroup}
-            {gradesGroup}
             {artGroup}
             {searchGroup}
           </div>
         </div>
-        <div className="flex flex-wrap items-end justify-center gap-x-3 gap-y-3 sm:contents">
-          {colorGroup}
+        <div className="flex flex-wrap items-end justify-center gap-x-4 gap-y-3 sm:contents">
+          {gradesGroup}
           {deckGroup}
+          {colorGroup}
         </div>
       </div>
     );
