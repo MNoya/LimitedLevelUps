@@ -313,7 +313,7 @@ export const VoteSkeleton = ({ phone, railWidth }: { phone: boolean; railWidth: 
   );
   const deck = (
     <div className="flex flex-col gap-4 py-3">
-      <Block className="h-7 w-72" />
+      {!phone && <Block className="h-7 w-72" />}
       <PileRow sizes={BREAKDOWN_PILE_SIZES} />
     </div>
   );

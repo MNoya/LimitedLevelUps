@@ -23,7 +23,16 @@ import { CardPreview, PHONE_PILE_WIDTH, type CardActions } from "../cards";
 import { useWidth } from "../elementSize";
 import { PILE_GAP, PileBoard } from "../piles";
 import { cn } from "../../../lib/utils";
-import { entriesOf, HeaderLabel, OversizeTag, TypeTally, VoteButton, VoteDock } from "./ballotParts";
+import {
+  BuildTypeTally,
+  entriesOf,
+  HeaderLabel,
+  isOversize,
+  OversizeTag,
+  TypeTally,
+  VoteButton,
+  VoteDock,
+} from "./ballotParts";
 import { VoteCardFacts, VoteCardHint, VoteCardPanel } from "./VoteCardFacts";
 
 export const SideBySide = ({
@@ -77,8 +86,10 @@ export const SideBySide = ({
 
   if (total === 1) {
     const build = builds[0];
-    const notable = new Set([...playedIndexes(pool, build)].filter((index) => !sharedSet.has(index)));
+    const isYours = !!view.yourBuild && sameBuild(view.yourBuild, build);
     const played = [...playedIndexes(pool, build)];
+    const railHidesCrops = phone && !single;
+    const notable = railHidesCrops ? signature : new Set(played.filter((index) => !sharedSet.has(index)));
     const rows = alignedZone(pool.cards, played, "mana", false, LAND_PILE).map((row) =>
       row.map((pile) => notableInFront(pile, notable)),
     );
@@ -87,14 +98,14 @@ export const SideBySide = ({
     const singleWidth = phone ? PHONE_PILE_WIDTH : fittedBoardCardWidth(width, rows, false);
     return (
       <div ref={ref} className={stackClass}>
-        <div className={cn("flex min-h-9 items-center gap-5", phone && "pl-3")}>
-          <Pips colors={build.colors} size={17} />
-          <TypeTally entries={[...entriesOf(view, played), ...view.basicCardsOf(build.basics)]} />
-          <OversizeTag build={build} />
-          {view.yourBuild && sameBuild(view.yourBuild, build) && (
-            <HeaderLabel className="ml-auto text-gold">YOURS</HeaderLabel>
-          )}
-        </div>
+        {(!phone || isYours || isOversize(build)) && (
+          <div className={cn("flex min-h-9 items-center gap-5", phone && "pl-3")}>
+            {!phone && <Pips colors={build.colors} size={17} />}
+            {!phone && <BuildTypeTally view={view} build={build} />}
+            <OversizeTag build={build} />
+            {isYours && <HeaderLabel className="ml-auto text-gold">YOURS</HeaderLabel>}
+          </div>
+        )}
         <CardsScroll phone={phone}>
           <PileBoard
             zone="side"
@@ -110,9 +121,7 @@ export const SideBySide = ({
           />
         </CardsScroll>
         {preview}
-        {!(view.yourBuild && sameBuild(view.yourBuild, build)) && (
-          <VoteDock view={view} buildKey={build.buildKey} phone={phone} />
-        )}
+        {!isYours && <VoteDock view={view} buildKey={build.buildKey} phone={phone} />}
       </div>
     );
   }
@@ -120,7 +129,7 @@ export const SideBySide = ({
   return (
     <div ref={ref} className={stackClass}>
       <div className={cn("flex min-h-9 items-center gap-5", phone && "pl-3")}>
-        <Pips colors={groupColorNotation(builds)} size={17} />
+        {!phone && <Pips colors={groupColorNotation(builds)} size={17} />}
         <TypeTally entries={[...entriesOf(view, shared), ...view.basicCardsOf(sharedBasics)]} />
         <span className="flex items-baseline gap-1.5 rounded border border-border2 bg-surface px-2.5 py-1">
           <span className="font-num text-[15px] text-text">{shared.length + basicCount(sharedBasics)}</span>

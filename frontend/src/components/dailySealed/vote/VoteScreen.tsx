@@ -12,7 +12,7 @@ import { scryfallWebp } from "../../../data/scryfallImage";
 import type { BuilderView } from "../../../pages/DailySealedPage";
 import { setAnchor } from "../Breakdown";
 import { VoteSkeleton } from "../BuilderSkeleton";
-import { RAIL_WIDTH } from "./ballotParts";
+import { BuildTypeTally, RAIL_WIDTH } from "./ballotParts";
 import { SideBySide } from "./SideBySide";
 import { VoteCardFacts, VoteCardPanel, type CardFacts } from "./VoteCardFacts";
 import { anchoredBuildKey, VOTE_TAB_ANCHOR, voteBuildAnchor } from "./voteAnchor";
@@ -176,6 +176,9 @@ const AccordionRail = ({
         const pair = mainColors(pairOptions[0].ballot.pair);
         const holdsChosen = pairOptions.includes(chosen);
         const open = !folded.has(pair) && (holdsChosen || (!phone && opened.has(pair)));
+        const showsCrops = open && (!phone || pairOptions.length > 1);
+        const deckUnderHeader = phone && open && holdsChosen;
+        const tallied = deckUnderHeader && chosen.ballot.builds.length === 1 ? chosen.ballot.builds[0] : null;
         const builds = pairOptions.reduce((sum, option) => sum + option.ballot.builds.length, 0);
         const fold = () => {
           setFolded((current) => toggled(current, pair, true));
@@ -214,15 +217,24 @@ const AccordionRail = ({
                 >
                   {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 </span>
-                <Pips colors={pairOptions.length > 1 ? pair : pairOptions[0].ballot.pair} size={17} />
-                <span className="ml-auto">
+                <span className="shrink-0">
+                  <Pips colors={pairOptions.length > 1 ? pair : pairOptions[0].ballot.pair} size={17} />
+                </span>
+                {tallied && (
+                  <BuildTypeTally
+                    view={view}
+                    build={tallied}
+                    className="min-w-0 flex-1 flex-wrap justify-end gap-x-3 gap-y-0.5"
+                  />
+                )}
+                <span className="ml-auto shrink-0">
                   <span className="relative flex items-center">
                     {!open && pairOptions.some((option) => holdsVote(view, option)) && <VotedMark />}
                     <CountPill count={builds} active={holdsChosen} />
                   </span>
                 </span>
               </button>
-              {open && (
+              {showsCrops && (
                 <div className="flex flex-col border-t border-border/70 bg-bg/40 py-1">
                   {pairOptions.map((option) => (
                     <button
@@ -252,7 +264,7 @@ const AccordionRail = ({
                 </div>
               )}
             </div>
-            {phone && open && holdsChosen && <div className="py-2">{phoneDeck}</div>}
+            {deckUnderHeader && <div className="pb-2">{phoneDeck}</div>}
           </Fragment>
         );
       })}
