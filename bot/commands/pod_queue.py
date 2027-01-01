@@ -629,7 +629,9 @@ async def sync_vote_card(bot: commands.Bot, signal_id: str) -> None:
     thread = await _queue_thread(bot, queue)
     if thread is None:
         return
-    asking = queue.is_open and len(queue.names) >= settings.pod_draft_min_ready_players
+    waits_for_full_table = queue.practice is not None
+    can_start_early = len(queue.names) >= settings.pod_draft_min_ready_players and not waits_for_full_table
+    asking = queue.is_open and can_start_early
     try:
         async with VOTE_LOCKS[queue.message_id]:
             cards = await pod_queue_vote.open_vote_cards(thread, bot.user.id)

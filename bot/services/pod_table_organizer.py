@@ -44,6 +44,7 @@ class TableSnapshot:
     settled_minutes: float
     pick_2_set: bool
     pick_2_offered: bool
+    team_set: bool
     team_offered: bool
     missing_called: bool
 
@@ -61,7 +62,7 @@ def decide(snapshot: TableSnapshot) -> str:
             return OFFER_PICK_2_SIGNUPS
     if snapshot.minutes_to_start > 0 or snapshot.settled_minutes < SETTLED_MINUTES:
         return NOTHING
-    if snapshot.in_draftmancer == TEAM_VOTE_POD_SIZE and not snapshot.team_offered:
+    if _asks_team_draft(snapshot) and snapshot.in_draftmancer == TEAM_VOTE_POD_SIZE:
         return OFFER_TEAM_DRAFT
     if _asks_pick_2(snapshot) and snapshot.in_draftmancer == PICK_2_TABLE:
         return OFFER_PICK_2_LOBBY
@@ -76,3 +77,7 @@ def name_list(names: list[str]) -> str:
 
 def _asks_pick_2(snapshot: TableSnapshot) -> bool:
     return snapshot.pick_2_set and not snapshot.pick_2_offered
+
+
+def _asks_team_draft(snapshot: TableSnapshot) -> bool:
+    return snapshot.team_set and not snapshot.team_offered

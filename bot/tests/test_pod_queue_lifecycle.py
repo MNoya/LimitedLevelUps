@@ -213,6 +213,20 @@ def test_a_vote_can_only_start_a_queue_that_still_has_six(queue_id, players, cla
     assert pod_launch.claim_fire_with_players_sync(queue_id, 6) is claimed
 
 
+@pytest.mark.parametrize("notify_role, asked", [(POD_QUEUE_ROLE_NAME, True), (ALC_PRACTICE_ROLE_NAME, False)])
+def test_only_a_normal_queue_votes_to_start_with_six(session, queue_id, monkeypatch, notify_role, asked):
+    session.get(PodSignal, queue_id).notify_role = notify_role
+    session.commit()
+    _fill_queue(6)
+    thread = FakeThread()
+    monkeypatch.setattr(pod_queue, "_queue_thread", AsyncMock(return_value=thread))
+    monkeypatch.setattr(pod_queue.pod_queue_vote, "open_vote_cards", AsyncMock(return_value=[]))
+
+    asyncio.run(pod_queue.sync_vote_card(SimpleNamespace(user=SimpleNamespace(id=BOT_ID)), queue_id))
+
+    assert bool(thread.sent) is asked
+
+
 def test_votes_read_back_off_the_card_and_a_majority_starts():
     votes = QueueVotes()
     for voter in ("1", "2", "3"):
@@ -319,7 +333,7 @@ class FakeThread:
         self.sent = []
         self.archived = False
 
-    async def send(self, content, **_kwargs):
+    async def send(self, content=None, **_kwargs):
         self.sent.append(content)
 
     async def edit(self, archived):

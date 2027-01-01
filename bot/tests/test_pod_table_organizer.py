@@ -14,7 +14,7 @@ from bot.services.pod_table_organizer import (
 def _snapshot(**overrides) -> TableSnapshot:
     fields = dict(
         in_draftmancer=0, ceiling=8, minutes_to_start=-5, settled_minutes=5,
-        pick_2_set=True, pick_2_offered=False, team_offered=False, missing_called=True,
+        pick_2_set=True, pick_2_offered=False, team_set=True, team_offered=False, missing_called=True,
     )
     fields.update(overrides)
     return TableSnapshot(**fields)
@@ -33,6 +33,7 @@ def _snapshot(**overrides) -> TableSnapshot:
     (dict(in_draftmancer=4, pick_2_set=False), NOTHING),
     (dict(in_draftmancer=4, pick_2_offered=True), NOTHING),
     (dict(in_draftmancer=6, team_offered=True), NOTHING),
+    (dict(in_draftmancer=6, team_set=False), NOTHING),
 ])
 def test_the_organizer_offers_the_shape_the_room_can_play(overrides, expected):
     snapshot = _snapshot(**overrides)

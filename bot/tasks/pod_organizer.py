@@ -142,6 +142,7 @@ def _snapshot(manager, watch: _Watch) -> TableSnapshot:
         settled_minutes=(now - watch.since).total_seconds() / 60,
         pick_2_set=pod_format.pick_2_offered_for(manager.set_code) and manager.pairing_mode != "roundrobin",
         pick_2_offered=manager.round_robin_vote_offered,
+        team_set=manager.practice_table_hold() is None,
         team_offered=(
             manager.team_vote_offered or manager.pairing_mode == "team" or manager.pairing_set_by_user
         ),

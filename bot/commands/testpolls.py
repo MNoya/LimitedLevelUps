@@ -79,7 +79,7 @@ from bot.services.ping_roles import (
 )
 from bot.listeners.quick_links import flashback_season_body, flashback_season_view
 from bot.services.championship_dates import plan_for, season_start
-from bot.services.pod_schedule import POD_QUEUE_ROLE_NAME
+from bot.services.pod_schedule import ALC_PRACTICE_ROLE_NAME, POD_QUEUE_ROLE_NAME
 from bot.services.pod_signals import (
     KIND_POLL,
     SLOT_EARLY,
@@ -853,15 +853,16 @@ async def setup(bot: commands.Bot) -> None:
 
     @test_group.command(name="draft")
     @commands.is_owner()
-    async def test_draft(ctx: commands.Context, fill: int = 0, votes: int = 0) -> None:
+    async def test_draft(ctx: commands.Context, fill: int = 0, votes: int = 0, practice: bool = False) -> None:
         """Owner-only. Open a live start-now queue in this channel with you in it, plus `fill` fake players.
         Each fake player joins through the real path, so a full `fill` starts the pod. A `fill` of 5 puts six in
         the queue, which asks the Start now or Wait vote in its thread; `votes` prefills that many Start votes,
-        so 3 leaves the start to your own press."""
+        so 3 leaves the start to your own press. `practice` opens an ALC Practice queue, which never asks the vote."""
         if not isinstance(ctx.channel, discord.TextChannel):
             await ctx.send("Run `!test draft` in a server text channel")
             return
-        queue = await post_queue(ctx.bot, ctx.channel, ctx.author, notify_role=POD_QUEUE_ROLE_NAME, ping=True)
+        notify_role = ALC_PRACTICE_ROLE_NAME if practice else POD_QUEUE_ROLE_NAME
+        queue = await post_queue(ctx.bot, ctx.channel, ctx.author, notify_role=notify_role, ping=True)
         if queue is None:
             await ctx.send("Could not post the queue. Check the logs")
             return
