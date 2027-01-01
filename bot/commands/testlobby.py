@@ -1785,6 +1785,7 @@ def _settings_preview_finished_view() -> PodSettingsView:
     return PodSettingsView(
         current_code=None, current_mode=DEFAULT_PAIRING_MODE, current_seating="random",
         on_manage_rounds=_settings_preview_manage_rounds, on_cancel=_settings_preview_cancel_noop,
+        on_scrap=_settings_preview_cancel_noop,
         on_closed_decklist=_settings_preview_noop, current_closed_decklist=False,
         link_targets_provider=_settings_preview_link_targets, on_link=_settings_preview_on_link,
         event_name="Pod Draft Preview",

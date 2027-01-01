@@ -62,6 +62,10 @@ CANCEL_PROMPT = (
     "This permanently deletes **{name}**: participants, matches, replays and the leaderboard page. "
     "This can't be undone"
 )
+SCRAP_PROMPT = (
+    "🏁 **Scrap Pod** ends it now and keeps the results\n"
+    "🗑️ **Delete Event** erases everything"
+)
 CANCEL_PROMPT_MOCK = "This closes **{name}** and deletes its draft page"
 
 RESTART_PROMPT = "This stops the draft and reopens the lobby. Every pick made so far is lost"
@@ -100,6 +104,10 @@ def link_notice(actor: str, member_mention: str, arena_name: str) -> str:
 
 def cancel_notice(actor: str) -> str:
     return f"{actor} canceled the draft"
+
+
+def scrap_notice(actor: str) -> str:
+    return f"{actor} scrapped the pod. All reported results will be counted"
 
 
 def timer_notice(actor: str, seconds: int) -> str:
@@ -204,7 +212,7 @@ class PodSettingsView(ui.View):
                  on_link: LinkApply | None = None,
                  on_manage_rounds: Callable[[discord.Interaction], Awaitable[None]] | None = None,
                  on_restart: CancelApply | None = None,
-                 on_cancel: CancelApply | None = None,
+                 on_cancel: CancelApply | None = None, on_scrap: CancelApply | None = None,
                  on_reschedule: Apply | None = None, current_start: datetime | None = None,
                  on_description: DescriptionApply | None = None, current_description: str | None = None,
                  on_event_name: EventNameApply | None = None,
@@ -244,6 +252,7 @@ class PodSettingsView(ui.View):
         self.on_manage_rounds = on_manage_rounds
         self.on_restart = on_restart
         self.on_cancel = on_cancel
+        self.on_scrap = on_scrap
         self.on_reschedule = on_reschedule
         self.current_start = current_start
         self.on_description = on_description
@@ -1015,9 +1024,11 @@ class _CancelDraftButton(ui.Button):
         view: PodSettingsView = self.view
         event_name = view.event_name or "this pod draft"
         prompt = CANCEL_PROMPT_MOCK if view.mock else CANCEL_PROMPT
+        if view.on_scrap is not None:
+            prompt = SCRAP_PROMPT
         await interaction.response.send_message(
             prompt.format(name=event_name),
-            view=_CancelConfirmView(view.on_cancel, event_name, view.notice_channel),
+            view=_CancelConfirmView(view.on_cancel, event_name, view.notice_channel, on_scrap=view.on_scrap),
             ephemeral=True,
         )
 
@@ -1026,22 +1037,37 @@ class _CancelConfirmView(ui.View):
     def __init__(
         self, on_cancel: CancelApply, event_name: str,
         notice_channel: discord.abc.Messageable | None = None,
+        *, on_scrap: CancelApply | None = None,
     ) -> None:
         super().__init__(timeout=60)
         self.on_cancel = on_cancel
+        self.on_scrap = on_scrap
         self.event_name = event_name
         self.notice_channel = notice_channel
+        if on_scrap is None:
+            self.remove_item(self.scrap)
+
+    @ui.button(label="Scrap Pod", style=discord.ButtonStyle.primary, emoji="🏁")
+    async def scrap(self, interaction: discord.Interaction, button: ui.Button) -> None:
+        self.stop()
+        await interaction.response.edit_message(content=f"🏁 **{self.event_name}** scrapped", view=None)
+        run_detached(
+            self._end_pod(interaction, self.on_scrap, scrap_notice), f"the pod scrap from {interaction.user.id}")
 
     @ui.button(label="Delete Event", style=discord.ButtonStyle.danger, emoji="🗑️")
     async def confirm(self, interaction: discord.Interaction, button: ui.Button) -> None:
+        self.stop()
         await interaction.response.edit_message(content=f"🗑️ **{self.event_name}** deleted", view=None)
-        run_detached(self._tear_down(interaction), f"the pod cancel from {interaction.user.id}")
+        run_detached(
+            self._end_pod(interaction, self.on_cancel, cancel_notice), f"the pod cancel from {interaction.user.id}")
 
-    async def _tear_down(self, interaction: discord.Interaction) -> None:
-        err = await self.on_cancel(interaction)
+    async def _end_pod(
+        self, interaction: discord.Interaction, end: CancelApply, notice: Callable[[str], str],
+    ) -> None:
+        err = await end(interaction)
         if err:
             await interaction.followup.send(f"⚠️ {err}", ephemeral=True)
             return
         channel = self.notice_channel or interaction.channel
         if channel is not None:
-            await channel.send(cancel_notice(actor_label(interaction)))
+            await channel.send(notice(actor_label(interaction)))

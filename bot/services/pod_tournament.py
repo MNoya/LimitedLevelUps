@@ -3867,7 +3867,7 @@ async def _grace_expire(manager, round_num: int) -> None:
         except Exception:
             log.warning(f"[FINALIZE] grace.lock_view_error round={round_num}", exc_info=True)
 
-    await _lock_round_dms(manager.bot, manager.event_id, round_num)
+    await lock_round_dms(manager.bot, manager.event_id, round_num)
 
     if round_num >= TOTAL_ROUNDS and not manager.finalized:
         await finalize_tournament(manager)
@@ -3880,7 +3880,7 @@ async def _grace_expire(manager, round_num: int) -> None:
     manager.grace_task = None
 
 
-async def _lock_round_dms(bot_client, event_id: str, round_num: int) -> None:
+async def lock_round_dms(bot_client, event_id: str, round_num: int) -> None:
     """Strip the result-dropdown view from every tracked pairing DM for this round."""
     rows = await asyncio.to_thread(_dm_rows_for_round_sync, event_id, round_num)
     for row in rows:
@@ -4964,7 +4964,7 @@ async def rehydrate_active_tournaments(bot) -> None:
         manager.draft_complete = True
         thread = await manager._fetch_thread()
         if thread is not None and bot.user is not None:
-            manager.round_messages = await _find_pinned_round_messages(thread, bot.user)
+            manager.round_messages = await find_pinned_round_messages(thread, bot.user)
             manager.standings_message = await _find_pinned_standings(thread, bot.user, row["name"])
             if manager.pairing_mode == "team":
                 from bot.services.pod_team_board import find_reveal_messages
@@ -5228,7 +5228,7 @@ async def _find_pinned_standings(thread, bot_user, event_name: str) -> discord.M
     return None
 
 
-async def _find_pinned_round_messages(thread, bot_user) -> dict[int, discord.Message]:
+async def find_pinned_round_messages(thread, bot_user) -> dict[int, discord.Message]:
     """Rediscover round-pairings messages pinned by an earlier manager (pre-restart), keyed by round
     number parsed from the embed title, so a rehydrated tournament can edit and lock prior rounds in
     place instead of losing the references on restart."""

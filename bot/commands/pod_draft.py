@@ -84,6 +84,7 @@ from bot.services.seeding_table import seeding_block
 from bot.sets import active_set_code
 from bot.tasks.pod_draft_reminder import event_rsvps
 from bot.services.pod_roles import role_member_ids
+from bot.services.pod_scrap import can_scrap_sync, scrap_pod_event
 from bot.services.pod_settings_view import PodSettingsView
 from bot.services.pod_table_trim import Seat
 from bot.services.pod_tournament import (
@@ -876,6 +877,11 @@ async def build_pod_settings_view(
         async def on_cancel(inter: discord.Interaction) -> str | None:
             return await cancel_pod_event(event_id, actor=actor_label(inter))
 
+    on_scrap = None
+    if on_cancel is not None and await asyncio.to_thread(can_scrap_sync, event_id):
+        async def on_scrap(inter: discord.Interaction) -> str | None:
+            return await scrap_pod_event(bot, event_id, actor=actor_label(inter))
+
     on_reschedule = None
     on_description = None
     on_event_name = None
@@ -919,7 +925,7 @@ async def build_pod_settings_view(
         kick_targets_provider=kick_targets_provider, on_kick=on_kick,
         link_targets_provider=link_targets_provider, on_link=on_link,
         on_manage_rounds=on_manage_rounds, on_restart=on_restart,
-        on_cancel=on_cancel, on_reschedule=on_reschedule, current_start=current_start,
+        on_cancel=on_cancel, on_scrap=on_scrap, on_reschedule=on_reschedule, current_start=current_start,
         on_description=on_description, current_description=current_description,
         on_event_name=on_event_name,
         on_closed_decklist=None if mock else on_closed_decklist,
