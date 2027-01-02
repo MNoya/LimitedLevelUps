@@ -8,7 +8,8 @@ from sqlalchemy import func, select
 from bot.commands.punt import punt
 from bot.commands.test_group import HALL_OF_FAME
 from bot.models import Player, Punt
-from bot.services.punts import elapsed_parts, exact_elapsed_parts, last_server_punt, record_punt
+from bot.services.elapsed import elapsed_parts, exact_elapsed_parts
+from bot.services.punts import last_server_punt, record_punt
 from bot.services.self_reported_events import get_or_create_player
 
 

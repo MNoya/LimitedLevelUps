@@ -12,7 +12,8 @@ from bot import audit
 from bot.database import SessionLocal
 from bot.discord_helpers import extract_avatar_hash, first_image_url
 from bot.services.pod_backfill import strip_cdn_dims
-from bot.services.punts import LastPunt, RecordedPunt, elapsed_parts, exact_elapsed_parts, last_server_punt, record_punt
+from bot.services.elapsed import elapsed_parts, exact_elapsed_parts, spoken_elapsed
+from bot.services.punts import LastPunt, RecordedPunt, last_server_punt, record_punt
 from bot.services.self_reported_events import get_or_create_player
 
 logger = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ def recorded_message(recorded: RecordedPunt, reaction: str, noun: str, streak: s
     if recorded.since_previous is None:
         incident = MSG_PUNT_FIRST_INCIDENT
     else:
-        elapsed = _spoken_elapsed(elapsed_parts(recorded.since_previous))
+        elapsed = spoken_elapsed(elapsed_parts(recorded.since_previous)) or UNDER_A_MINUTE
         streak_text = _sentence_case(streak.format(elapsed=elapsed))
         incident = MSG_PUNT_INCIDENT.format(noun=noun, number=recorded.number, streak=streak_text)
     return f"{reaction}\n{incident}"
@@ -88,16 +89,10 @@ def recorded_message(recorded: RecordedPunt, reaction: str, noun: str, streak: s
 def last_punt_message(last: LastPunt | None, now: datetime, line: str) -> str:
     if last is None:
         return MSG_PUNT_NONE
-    elapsed = _spoken_elapsed(exact_elapsed_parts(now - last.created_at))
+    elapsed = spoken_elapsed(exact_elapsed_parts(now - last.created_at)) or UNDER_A_MINUTE
     punter = discord.utils.escape_markdown(last.punter)
     headline = _sentence_case(line.format(elapsed=elapsed, number=last.number, punter=punter))
     return f"{headline}\n{MSG_PUNT_ADD_YOURS}"
-
-
-def _spoken_elapsed(parts: list[tuple[int, str]]) -> str:
-    if not parts:
-        return UNDER_A_MINUTE
-    return " ".join(f"{amount} {unit}{'' if amount == 1 else 's'}" for amount, unit in parts)
 
 
 def _sentence_case(text: str) -> str:

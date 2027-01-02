@@ -66,6 +66,7 @@ from bot.services.lobby_embed import (
 )
 from sqlalchemy import select
 
+from bot.services.elapsed import exact_elapsed_parts, spoken_elapsed
 from bot.services.pod_active import ACTIVE_POD_MANAGERS, active_manager_for_channel, waitlist_position
 from bot.models import PodDraftEvent, PodSignal
 from bot.services import championship
@@ -187,7 +188,7 @@ MSG_HOLD_LEAVE_NOT_HELD = "Only the players named above can use this button"
 MSG_BAD_TIME = "Enter a future time like +1h, 9 PM, 21:00, or tomorrow 8:30pm"
 THREAD_NOTE_TITLE = "🕐 Pod Draft Rescheduled by {actor}"
 THREAD_NOTE_BODY = "New time: <t:{unix}:F> (<t:{unix}:R>)\n" + MSG_DRAFTMANCER_LINK_LEAD
-MSG_CLASHING_MAYBE = "🤷 {player} moved to **Maybe** after confirming {other}"
+MSG_CLASHING_MAYBE = "🤷 {player} moved to **Maybe** after confirming {other} ({gap} this pod)"
 MSG_CLASHING_SWITCH_BACK = "✅ {player} moved from Maybe to **Confirmed**"
 
 LauncherRefresh = Callable[[commands.Bot, date], Awaitable[None]]
@@ -1403,9 +1404,22 @@ async def _announce_clashing_maybe(
     if thread is None:
         return
     try:
-        await thread.send(MSG_CLASHING_MAYBE.format(player=user.display_name, other=confirmed_link))
+        await thread.send(MSG_CLASHING_MAYBE.format(
+            player=user.display_name, other=confirmed_link, gap=clash_gap(pod.confirmed_starts_after),
+        ))
     except discord.HTTPException:
         log.warning(f"could not post the clash notice in thread {thread.id}", exc_info=True)
+
+
+def clash_gap(confirmed_starts_after: timedelta) -> str:
+    minutes_apart = round(confirmed_starts_after / timedelta(minutes=1))
+    if minutes_apart == 0:
+        return "same time as"
+    parts = exact_elapsed_parts(timedelta(minutes=abs(minutes_apart)))
+    apart = spoken_elapsed(parts)
+    if len(parts) > 1:
+        apart = re.sub(r"minutes?$", "min", apart)
+    return f"{apart} after" if minutes_apart > 0 else f"{apart} before"
 
 
 async def switch_back_clash_notice(

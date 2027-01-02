@@ -13,6 +13,7 @@ from bot.commands.pod_rsvp import (
     POD_CAPACITY,
     TIME_LABEL,
     build_rsvp_embed,
+    clash_gap,
     parse_new_time,
     refresh_roster_fields,
 )
@@ -514,6 +515,17 @@ def test_closing_a_registered_embed_without_a_time_keeps_only_its_heading():
     assert closed.description == (open_embed.description or "").split("\n", 1)[0]
     assert closed.description.startswith("###")
     assert len(closed.fields) == len(open_embed.fields)
+
+
+@pytest.mark.parametrize(("minutes", "expected"), [
+    (120, "2 hours after"),
+    (-90, "1 hour 30 min before"),
+    (0, "same time as"),
+])
+def test_clash_gap_places_the_confirmed_pod_relative_to_the_other(minutes, expected):
+    gap = clash_gap(timedelta(minutes=minutes))
+
+    assert gap == expected
 
 
 def _signup(session, discord_user_id: str) -> PodSignalMember:

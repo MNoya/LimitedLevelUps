@@ -61,19 +61,3 @@ def record_punt(
     session.flush()
     since_previous = created_at - last_at if last_at is not None else None
     return RecordedPunt(number=count + 1, since_previous=since_previous)
-
-
-def elapsed_parts(span: timedelta) -> list[tuple[int, str]]:
-    span = max(span, timedelta(0))
-    minutes = int(span.total_seconds() // 60)
-    if span < timedelta(hours=1):
-        return [(minutes, "minute")] if minutes else []
-    if span < timedelta(hours=48):
-        return [(minutes // 60, "hour")]
-    return [(span.days, "day")]
-
-
-def exact_elapsed_parts(span: timedelta) -> list[tuple[int, str]]:
-    span = max(span, timedelta(0))
-    amounts = [(span.days, "day"), (span.seconds // 3600, "hour"), (span.seconds % 3600 // 60, "minute")]
-    return [(amount, unit) for amount, unit in amounts if amount]

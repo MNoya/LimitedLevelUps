@@ -451,6 +451,7 @@ class ClashingSignup:
     event_id: str
     name: str
     card_message_id: str
+    confirmed_starts_after: timedelta
 
 
 def clashing_signups_sync(event_id: str, discord_user_id: str) -> list[ClashingSignup]:
@@ -474,7 +475,7 @@ def clashing_signups_sync(event_id: str, discord_user_id: str) -> list[ClashingS
             return []
         window = timedelta(minutes=CLASH_WINDOW_MINUTES)
         rows = session.execute(
-            select(PodDraftEvent.id, PodDraftEvent.name, PodSignal.message_id)
+            select(PodDraftEvent.id, PodDraftEvent.name, PodSignal.message_id, PodDraftEvent.event_time)
             .join(PodSignal, PodSignal.event_id == PodDraftEvent.id)
             .join(PodSignalMember, PodSignalMember.signal_id == PodSignal.id)
             .where(
@@ -489,7 +490,10 @@ def clashing_signups_sync(event_id: str, discord_user_id: str) -> list[ClashingS
             )
             .order_by(PodDraftEvent.event_time)
         ).all()
-    return [ClashingSignup(clashing_id, name, card_message_id) for clashing_id, name, card_message_id in rows]
+    return [
+        ClashingSignup(clashing_id, name, card_message_id, confirmed_start - clashing_start)
+        for clashing_id, name, card_message_id, clashing_start in rows
+    ]
 
 
 def _even_sizes(total: int) -> list[int]:
